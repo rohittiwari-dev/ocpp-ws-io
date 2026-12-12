@@ -1,136 +1,132 @@
 # Contributing to ocpp-ws-io
 
-First off, thank you for considering contributing to **ocpp-ws-io**! Every contribution helps make OCPP development better for everyone.
+Thank you for considering a contribution to **ocpp-ws-io**. Every fix, test and doc page makes OCPP development better for everyone.
 
-Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before participating.
+Please read our [Code of Conduct](CODE_OF_CONDUCT.md) before taking part. Report security problems as [SECURITY.md](SECURITY.md) describes, never in a public issue.
 
 ## Table of Contents
 
-- [Getting Started](#getting-started)
-- [Development Setup](#development-setup)
-- [How to Contribute](#how-to-contribute)
-- [Pull Request Process](#pull-request-process)
-- [Commit Convention](#commit-convention)
-- [Code Style](#code-style)
+- [Repository layout](#repository-layout)
+- [Development setup](#development-setup)
+- [How to contribute](#how-to-contribute)
+- [Pull request process](#pull-request-process)
+- [Commit convention](#commit-convention)
+- [Code style](#code-style)
 - [Testing](#testing)
-- [Release Process](#release-process)
+- [Documentation](#documentation)
+- [Working with AI agents](#working-with-ai-agents)
+- [Release process](#release-process)
 
-## Getting Started
+## Repository layout
 
-This project is a **monorepo** managed with [Turborepo](https://turbo.build/) and npm workspaces:
+A monorepo with [Bun](https://bun.sh/) workspaces and [Turborepo](https://turbo.build/):
 
 ```
 ocpp-ws-io/
 ├── packages/
-│   ├── ocpp-ws-io/       # Core library
-│   └── ocpp-logger/      # Structured logger (WIP)
+│   ├── ocpp-ws-io/       # The library: client, server, browser client, adapters,
+│   │                     # framework bindings, plugins, smart-charge, proxy, ocpp CLI
+│   └── ocpp-ws-board/    # Monitoring UI and backend integration
 ├── apps/
-│   └── docs/             # Documentation site
+│   ├── docs/             # Documentation site (MDX in content/docs)
+│   └── backend/          # Sample CSMS built on the library
+├── .agents/              # Intent, design, rules and brain map for AI agents
+└── .claude/              # Claude Code settings, hooks and project skills
 ```
 
-## Development Setup
+## Development setup
 
 ### Prerequisites
 
-- **Node.js** ≥ 18.0.0
-- **npm** ≥ 10.x
+- **Node.js** 20 or later (CI tests 20, 22, 24 and 26)
+- **Bun** at the version in the root `package.json` (`packageManager`)
 - **Git**
 
 ### Setup
 
 ```bash
-# 1. Fork and clone the repository
 git clone https://github.com/<your-username>/ocpp-ws-io.git
 cd ocpp-ws-io
-
-# 2. Install dependencies
-npm install
-
-# 3. Build all packages
-npm run build
-
-# 4. Run tests
-npm test
+bun install
+bun run build
+bun run test
 ```
 
-### Useful Commands
+### Useful commands
 
-| Command                                        | Description                     |
-| ---------------------------------------------- | ------------------------------- |
-| `npm run build`                                | Build all packages              |
-| `npm test`                                     | Run all tests                   |
-| `npm run dev`                                  | Start dev mode (all packages)   |
-| `npm run lint`                                 | Lint all packages               |
-| `npm test -w packages/ocpp-ws-io`              | Run tests for core package only |
-| `npm run test:watch -w packages/ocpp-ws-io`    | Watch mode for core tests       |
-| `npm run test:coverage -w packages/ocpp-ws-io` | Run tests with coverage         |
+| Command (repository root) | What it does |
+| --- | --- |
+| `bun run build` | Build every package |
+| `bun run test` | Run every package's tests |
+| `bun run typecheck` | Type-check every package |
+| `bun run check` | Biome: format, lint and organize imports, with fixes |
+| `bun run build --filter=docs` | Build the docs site |
 
-## How to Contribute
+| Command (`packages/ocpp-ws-io`) | What it does |
+| --- | --- |
+| `bun run test` | The library's tests |
+| `bun run test:watch` | Watch mode |
+| `bun run test:coverage` | Tests with coverage |
+| `bun run typecheck` | Source, tests and module augmentation |
+| `bun run build` | Build, then verify `dist` and the published types |
+| `node scripts/generate-types.js` | Regenerate `src/generated` from the OCPP schemas |
 
-### Reporting Bugs
+On Windows, if Smart App Control blocks a tool started through `node_modules/.bin`, call it through `node` instead, for example `node node_modules/vitest/vitest.mjs run`.
 
-Found a bug? Please [open an issue](https://github.com/rohittiwari-dev/ocpp-ws-io/issues/new?template=bug_report.yml) with:
+## How to contribute
 
-- A clear description of the problem
-- Steps to reproduce
-- Expected vs actual behavior
-- Your environment (Node.js version, OS, ocpp-ws-io version, OCPP protocol version)
+### Reporting bugs
 
-### Suggesting Features
+[Open a bug report](https://github.com/rohittiwari-dev/ocpp-ws-io/issues/new?template=bug_report.yml) with:
 
-Have an idea? Please [open a feature request](https://github.com/rohittiwari-dev/ocpp-ws-io/issues/new?template=feature_request.yml) with:
+- What happened, and what you expected.
+- Steps or a script to reproduce it.
+- Your environment: Node.js version, OS, ocpp-ws-io version and OCPP version.
 
-- The problem you're trying to solve
-- Your proposed solution
-- Any alternatives you've considered
+### Suggesting features
 
-### Submitting Code
+[Open a feature request](https://github.com/rohittiwari-dev/ocpp-ws-io/issues/new?template=feature_request.yml) with the problem, your proposed solution and the alternatives you considered.
 
-1. **Check existing issues** — Your idea may already be tracked
-2. **Open an issue first** for significant changes — let's discuss before you invest time
-3. **Fork the repo** and create a branch from `main`
-4. **Write tests** for any new functionality
-5. **Follow the code style** — see [Code Style](#code-style) below
-6. **Submit a pull request** — see [Pull Request Process](#pull-request-process)
+### Submitting code
 
-## Pull Request Process
+1. Check the existing issues. Your idea may already be tracked.
+2. For a significant change, open an issue first, so we can agree on the approach before you invest time.
+3. Fork the repository and branch from `main`.
+4. Write the change with its tests and docs.
+5. Open a pull request.
 
-### Branch Naming
+## Pull request process
 
-Use descriptive branch names with the following prefixes:
+### Branch names
 
-| Prefix      | Usage                     |
-| ----------- | ------------------------- |
-| `feat/`     | New features              |
-| `fix/`      | Bug fixes                 |
-| `docs/`     | Documentation changes     |
-| `refactor/` | Code refactoring          |
-| `test/`     | Test additions or changes |
-| `chore/`    | Maintenance tasks         |
+| Prefix | Use |
+| --- | --- |
+| `feat/` | New features |
+| `fix/` | Bug fixes |
+| `docs/` | Documentation |
+| `refactor/` | Refactoring |
+| `test/` | Tests |
+| `chore/` | Maintenance |
 
-Examples: `feat/ocpp21-certificate-mgmt`, `fix/reconnect-race-condition`, `docs/redis-adapter-guide`
+Examples: `feat/ocpp21-certificate-mgmt`, `fix/reconnect-race-condition`, `docs/redis-adapter-guide`.
 
-### PR Checklist
+### Checklist
 
-Before submitting your PR, ensure:
+- [ ] `bun run typecheck`, `bun run build` and `bun run test` pass.
+- [ ] A bug fix has a regression test that fails without the fix.
+- [ ] New behaviour has tests, including the failure paths.
+- [ ] Docs describe any behaviour users can notice (`apps/docs/content/docs`, and the TSDoc in `src/types`).
+- [ ] Wire behaviour matches the OCPP specification for each affected version.
+- [ ] No new `any` or `unknown` types, and no new runtime dependency without discussion.
+- [ ] Commits follow the [commit convention](#commit-convention).
 
-- [ ] Your code builds without errors (`npm run build`)
-- [ ] All tests pass (`npm test`)
-- [ ] You've added tests for new functionality
-- [ ] You've updated documentation if needed
-- [ ] Your commits follow the [commit convention](#commit-convention)
-- [ ] You've linked any related issues
+### Review
 
-### Review Process
+A maintainer reviews the pull request and may ask for changes; please push them as new commits. The maintainer merges approved pull requests, and they ship in the next release.
 
-1. A maintainer will review your PR
-2. They may request changes — please address them in new commits
-3. Once approved, a maintainer will merge the PR
-4. Your contribution will be included in the next release 🎉
+## Commit convention
 
-## Commit Convention
-
-This project follows [Conventional Commits](https://www.conventionalcommits.org/). Each commit message should be structured as:
+We use [Conventional Commits](https://www.conventionalcommits.org/). Commitlint checks each message (`commitlint.config.js` lists the allowed types).
 
 ```
 <type>(<scope>): <description>
@@ -140,81 +136,75 @@ This project follows [Conventional Commits](https://www.conventionalcommits.org/
 [optional footer(s)]
 ```
 
-### Types
+| Type | Use |
+| --- | --- |
+| `feat` | A new feature |
+| `fix` | A bug fix |
+| `docs` | Documentation only |
+| `refactor` | Code change that neither fixes a bug nor adds a feature |
+| `test` | Tests only |
+| `perf` | Performance |
+| `chore` | Build, dependencies, tooling |
+| `ci` | CI configuration |
 
-| Type       | Description                                           |
-| ---------- | ----------------------------------------------------- |
-| `feat`     | New feature                                           |
-| `fix`      | Bug fix                                               |
-| `docs`     | Documentation changes                                 |
-| `style`    | Formatting, missing semicolons, etc. (no code change) |
-| `refactor` | Code refactoring (no feature or bug fix)              |
-| `test`     | Adding or updating tests                              |
-| `chore`    | Build process, dependencies, tooling                  |
-| `perf`     | Performance improvement                               |
-| `ci`       | CI/CD changes                                         |
-
-### Scopes
-
-Use the package or area name: `core`, `browser`, `redis`, `server`, `client`, `types`, `docs`
-
-### Examples
+Scopes name the area: `client`, `server`, `browser`, `types`, `redis`, `smart-charge`, `proxy`, `cli`, `docs`.
 
 ```
-feat(core): add OCPP 2.1 DataTransfer support
-fix(client): resolve reconnect loop on auth failure
+feat(server): add OCPP 2.1 DataTransfer support
+fix(client): reject queued calls when reconnecting gives up
 docs: update clustering guide with node-redis example
 test(server): add mTLS handshake test cases
-chore: update TypeScript to 5.8
 ```
 
-## Code Style
+The pre-commit hook runs Biome, formatting and the tests.
 
-- **TypeScript** — All source code must be in TypeScript
-- **Strict mode** — `strict: true` in `tsconfig.json`
-- **Formatting** — Use the project's existing formatting conventions
-- **Naming** — Use `camelCase` for variables/functions, `PascalCase` for classes/types/interfaces
-- **No `any`** — Avoid `any` types where possible; use `unknown` or proper generics
-- **Documentation** — Add JSDoc comments for public APIs
+## Code style
+
+- **TypeScript, strict.** Source compiles with `strict`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess`.
+- **Biome** formats and lints: 2 spaces, double quotes, 80 columns. Run `bun run check`.
+- **No `any`, no `unknown`.** Add a named type in `packages/ocpp-ws-io/src/types/`; `JsonValue` covers raw JSON. A catch parameter may be `unknown`.
+- **Generated code.** Never edit `src/generated/` by hand. Change the schemas or the generator, then regenerate.
+- **Naming.** `camelCase` for variables and functions, `PascalCase` for classes and types.
+- **Public API.** Every export gets a TSDoc comment. Editors show it.
 
 ## Testing
 
 Tests use [Vitest](https://vitest.dev/). Write tests for:
 
-- All new public APIs
-- Bug fixes (add a regression test)
-- Edge cases and error handling
+- Every new public API, including its failure paths.
+- Every bug fix: a regression test that fails without the fix.
+- Type-level promises, in `test/types/*.test-d.ts` with `expectTypeOf`.
 
-```bash
-# Run all tests
-npm test
+Tests run real servers on port 0, clean up in `afterEach`, and never depend on machine speed. [`.claude/skills/write-tests`](.claude/skills/write-tests/SKILL.md) has the patterns.
 
-# Run with watch mode
-npm run test:watch -w packages/ocpp-ws-io
+## Documentation
 
-# Run with coverage
-npm run test:coverage -w packages/ocpp-ws-io
-```
+When behaviour users can notice changes, update in the same pull request:
 
-### Test Structure
+- The page that describes it in `apps/docs/content/docs`.
+- The option tables in `api-reference.mdx`.
+- The TSDoc in `src/types`.
 
-```
-packages/ocpp-ws-io/test/
-├── client.test.ts        # Client tests
-├── server.test.ts        # Server tests
-├── ...
-```
+## Working with AI agents
 
-## Release Process
+This repository is set up for AI coding agents:
 
-Releases are automated via GitHub Actions:
+- **[AGENTS.md](AGENTS.md)** holds the maintainer's rules, the commands and the skill index. Every agent starts here.
+- **[.agents/](.agents/)** holds the intent, the design, the rules and a brain map from tasks to files, tests and docs.
+- **[CLAUDE.md](CLAUDE.md)** and **[.claude/](.claude/)** hold Claude Code's project settings, hooks and skills.
 
-1. A maintainer bumps the version and creates a git tag: `git tag v1.2.3`
-2. Pushing the tag triggers the [publish workflow](.github/workflows/publish.yml)
-3. The workflow runs tests, builds, and publishes to npm
-4. Pre-release tags (`v1.2.3-beta.1`, `v1.2.3-rc.1`) publish to the corresponding npm dist-tag
+If you use an agent, you are responsible for its output: review it, run the checks, and make sure its claims are true. Say in the pull request when an agent wrote a substantial part of it.
 
-> **Note:** Only maintainers can create releases. If you believe a release is needed, open an issue.
+## Release process
+
+Maintainers release by pushing a tag:
+
+1. Update `packages/ocpp-ws-io/CHANGELOG.md` (written by hand), the `version` in `packages/ocpp-ws-io/package.json`, and `PKG_VERSION` in `src/core/util.ts`.
+2. Commit, push `main`, then push the tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+3. The [publish workflow](.github/workflows/publish.yml) checks that the tag is on `main`, then builds, tests and publishes to npm with provenance.
+4. Prerelease tags (`vX.Y.Z-beta.N`, `-rc.N`, `-alpha.N`) publish under the matching npm dist-tag.
+
+Only maintainers create releases. If you think a release is needed, open an issue.
 
 ---
 

@@ -13,3 +13,5 @@ package-lock.json
 .env
 /artifacts
 /docs
+.claude/settings.local.json
+CLAUDE.local.md

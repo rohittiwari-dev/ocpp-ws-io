@@ -22,3 +22,8 @@ Fixes # (issue)
 - [ ] I have made corresponding changes to the documentation
 - [ ] I have added tests that prove my fix is effective or that my feature works
 - [ ] New and existing unit tests pass locally with my changes
+- [ ] A bug fix includes a regression test that fails without the fix
+- [ ] `bun run typecheck` and `bun run build` pass
+- [ ] Behaviour on the wire matches the OCPP specification for each affected version
+- [ ] No new `any` or `unknown` types, and no new runtime dependency
+- [ ] If an AI agent wrote a substantial part of this, I reviewed it and say so above
