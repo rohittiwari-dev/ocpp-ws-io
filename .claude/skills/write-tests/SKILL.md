@@ -21,6 +21,7 @@ description: Use when writing, fixing or reviewing a vitest test in packages/ocp
 - **Dead peer.** Use `net.connect` with a hand-written upgrade request for a peer that completes the handshake and then never answers.
 - **`WebSocketServer` cleanup.** Terminate its `clients` before calling `close()`, or `close()` waits for them.
 - Always pass `logging: false`.
+- **Browser client.** Node 20, the oldest version CI runs, has no global `WebSocket`. Give `BrowserOCPPClient` the `ws` class with `vi.stubGlobal("WebSocket", WebSocket)` and call `vi.unstubAllGlobals()` in `afterEach`. On Node 22 or later, check with `NODE_OPTIONS=--no-experimental-websocket`, which turns the global off.
 
 ## Timers
 

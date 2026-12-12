@@ -25,6 +25,7 @@ afterEach(async () => {
     servers.splice(0).map((s) => s.close({ force: true }).catch(() => {})),
   );
   for (const cleanup of cleanups.splice(0)) await cleanup();
+  vi.unstubAllGlobals();
 });
 
 async function startServer(): Promise<{ server: OCPPServer; port: number }> {
@@ -219,6 +220,9 @@ describe("B2, B2b: one handler run per message ID", () => {
       }
     });
 
+    // Node 20 has no global WebSocket (Node 22 added one); the browser client
+    // needs it, so give it the ws class, as browser-client.test.ts does.
+    vi.stubGlobal("WebSocket", WebSocket);
     const browser = new BrowserOCPPClient({
       endpoint: `ws://localhost:${(wss.address() as AddressInfo).port}`,
       identity: "CP-B2-BROWSER",
