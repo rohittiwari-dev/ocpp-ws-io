@@ -301,6 +301,7 @@ export async function sendCall(
       const timeoutHandle = setTimeout(() => {
         removeAbortListener?.();
         client.pendingCalls.delete(msgId);
+        unbuffer(client, msgId);
         reject(
           new TimeoutError(
             `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
@@ -323,6 +324,7 @@ export async function sendCall(
       const abortHandler = () => {
         clearTimeout(timeoutHandle);
         client.pendingCalls.delete(msgId);
+        unbuffer(client, msgId);
         reject(options.signal?.reason ?? new Error("Aborted"));
       };
 
@@ -367,7 +369,7 @@ export async function sendCall(
         client.logger?.debug?.("Buffering call", {
           method: ctxvals.method,
         });
-        client.bufferOutbound(messageStr);
+        client.bufferOutbound(messageStr, msgId);
         // The promise remains pending until connected & flushed -> then response comes
       } else {
         clearTimeout(timeoutHandle);
@@ -384,15 +386,41 @@ export async function sendCall(
 }
 
 /** Buffer a frame for flush on open, dropping the oldest past the cap. */
-export function bufferOutbound(client: ClientContext, message: string): void {
+export function bufferOutbound(
+  client: ClientContext,
+  message: string,
+  callId?: string,
+): void {
   if (client.outboundBuffer.length >= OUTBOUND_BUFFER_MAX) {
-    client.outboundBuffer.shift();
+    const droppedId = client.outboundBuffer.shift()?.callId;
     client.logger?.warn?.("Outbound buffer full — dropped oldest frame", {
       identity: client.identity,
       max: OUTBOUND_BUFFER_MAX,
     });
+    // Its caller would otherwise wait out the whole timeout for a frame that
+    // will never be sent.
+    const pending =
+      droppedId === undefined ? undefined : client.pendingCalls.get(droppedId);
+    if (droppedId !== undefined && pending) {
+      clearTimeout(pending.timeoutHandle);
+      pending.removeAbortListener?.();
+      client.pendingCalls.delete(droppedId);
+      pending.reject(
+        new Error("Outbound buffer full — call dropped before it was sent"),
+      );
+    }
   }
-  client.outboundBuffer.push(message);
+  client.outboundBuffer.push({ data: message, callId });
+}
+
+/**
+ * Take a settled call's frame back out of the buffer. Its caller already has
+ * an outcome, so sending it on open would run the call a second time when
+ * the caller retries.
+ */
+function unbuffer(client: ClientContext, callId: string): void {
+  const i = client.outboundBuffer.findIndex((f) => f.callId === callId);
+  if (i !== -1) client.outboundBuffer.splice(i, 1);
 }
 
 /** The ID of an outgoing CALL or SEND: idGenerator when set, else a UUID. */

@@ -9,7 +9,7 @@ import {
   type MiddlewareFunction,
   MiddlewareStack,
 } from "../core/middleware.js";
-import { withoutUndefined } from "../core/options.js";
+import { STABLE_CONNECTION_MS, withoutUndefined } from "../core/options.js";
 import { assertUniqueProtocols, supportsSend } from "../core/protocol-list.js";
 // Type-only. Through the re-exports in ./types.js the compiler rejects the
 // typed send() overload against its implementation once a custom protocol is
@@ -240,6 +240,8 @@ export class BrowserOCPPClient<
   private _closePromise: Promise<{ code: number; reason: string }> | null =
     null;
   private _reconnectAttempt = 0;
+  /** When the current socket opened; a short-lived one does not end the reconnect incident. */
+  private _openedAt = 0;
   private _reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private _badMessageCount = 0;
   private _badMessageWindowStart = 0;
@@ -354,10 +356,9 @@ export class BrowserOCPPClient<
           this._options.protocols = [ws.protocol as P];
         }
 
-        // Reset the reconnect counter on a successful (re)connection so that
-        // `maxReconnects` and backoff are per-disconnection-incident, not a
-        // cumulative lifetime budget (OCPP 2.0.1 §J.1 backoff resets on connect).
-        this._reconnectAttempt = 0;
+        // The reconnect counter is reset in _onClose once this connection
+        // has stayed up (STABLE_CONNECTION_MS), not here.
+        this._openedAt = Date.now();
 
         this._attachWebsocket(ws);
 
@@ -1276,6 +1277,9 @@ export class BrowserOCPPClient<
         return;
       }
 
+      // Only the call that registered the ID may clear it: a duplicate that
+      // is refused must leave the first call's marker in place.
+      let registered = false;
       try {
         if (this._pendingResponses.has(ctxvals.messageId)) {
           // 1.6J Table 7 has no RpcFrameworkError; GenericError covers
@@ -1285,6 +1289,8 @@ export class BrowserOCPPClient<
             `Already processing call with ID: ${ctxvals.messageId}`,
           );
         }
+        this._pendingResponses.add(ctxvals.messageId);
+        registered = true;
 
         const specificHandler = this._findHandler(ctxvals.method);
 
@@ -1294,8 +1300,6 @@ export class BrowserOCPPClient<
             `No handler for method: ${ctxvals.method}`,
           );
         }
-
-        this._pendingResponses.add(ctxvals.messageId);
 
         const result: unknown = await this._runHandler(
           ctxvals.method,
@@ -1314,6 +1318,7 @@ export class BrowserOCPPClient<
         );
 
         this._pendingResponses.delete(ctxvals.messageId);
+        registered = false;
 
         if (result === NOREPLY) return;
 
@@ -1326,7 +1331,7 @@ export class BrowserOCPPClient<
         ws?.send(JSON.stringify(response));
         this.emit("callResult", response);
       } catch (err) {
-        this._pendingResponses.delete(ctxvals.messageId);
+        if (registered) this._pendingResponses.delete(ctxvals.messageId);
         this._logger.error?.("Handler error", {
           messageId: ctxvals.messageId,
           method: ctxvals.method,
@@ -1677,20 +1682,35 @@ export class BrowserOCPPClient<
       this._logger?.info?.("Disconnected", { code, reason });
       this.emit("disconnect", { code, reason });
 
+      if (Date.now() - this._openedAt >= STABLE_CONNECTION_MS) {
+        this._reconnectAttempt = 0;
+      }
+
       if (
         this._options.reconnect &&
         this._reconnectAttempt < this._options.maxReconnects
       ) {
         this._scheduleReconnect();
       } else {
-        // No reconnect — permanent close
-        this._state = CLOSED;
-        this.emit("close", { code, reason });
+        this._closePermanently(code, reason);
       }
     } else {
       this._state = CLOSED;
       // close() handles the emit
     }
+  }
+
+  /**
+   * Nothing will reconnect: settle the calls still waiting and drop buffered
+   * frames, so a later connect() sends nothing stale. Then report the close.
+   */
+  private _closePermanently(code: number, reason: string): void {
+    this._state = CLOSED;
+    this._rejectPendingCalls(
+      `Connection closed permanently (${code}: ${reason})`,
+    );
+    this._outboundBuffer.length = 0;
+    this.emit("close", { code, reason });
   }
 
   // ─── Internal: Reconnection ──────────────────────────────────
@@ -1740,8 +1760,7 @@ export class BrowserOCPPClient<
           this._logger?.error?.("Intolerable error — stopping reconnection", {
             error: msg,
           });
-          this._state = CLOSED;
-          this.emit("close", { code: 1001, reason: msg });
+          this._closePermanently(1001, msg);
           return;
         }
 
@@ -1751,12 +1770,7 @@ export class BrowserOCPPClient<
         ) {
           this._scheduleReconnect();
         } else {
-          // Max reconnects exhausted
-          this._state = CLOSED;
-          this.emit("close", {
-            code: 1001,
-            reason: "Max reconnection attempts exhausted",
-          });
+          this._closePermanently(1001, "Max reconnection attempts exhausted");
         }
       }
     }, delayMs);

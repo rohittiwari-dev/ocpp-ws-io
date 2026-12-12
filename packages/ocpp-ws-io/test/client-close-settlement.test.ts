@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from "vitest";
 import type { AddressInfo } from "node:net";
 import { OCPPServer } from "../src/server/server.js";
 import { OCPPClient } from "../src/client/client.js";
+import type { BufferedFrame } from "../src/client/context.js";
 
 // _cleanup() never touched _offlineQueue or _outboundBuffer:
 //
@@ -64,9 +65,9 @@ describe("client close settles queued work", () => {
     const client = makeClient(port);
     await client.connect();
 
-    const buffer = (client as unknown as { _outboundBuffer: string[] })
+    const buffer = (client as unknown as { _outboundBuffer: BufferedFrame[] })
       ._outboundBuffer;
-    buffer.push('[2,"stale","Heartbeat",{}]');
+    buffer.push({ data: '[2,"stale","Heartbeat",{}]' });
 
     await client.close();
     expect(buffer.length).toBe(0);
@@ -83,14 +84,14 @@ describe("client close settles queued work", () => {
 
     const internals = client as unknown as {
       _state: number;
-      _outboundBuffer: string[];
+      _outboundBuffer: BufferedFrame[];
       _bufferOutbound(m: string): void;
     };
     for (let i = 0; i < 1500; i++) internals._bufferOutbound(`frame-${i}`);
 
     expect(internals._outboundBuffer.length).toBe(1000);
     // Oldest dropped, newest kept.
-    expect(internals._outboundBuffer.at(-1)).toBe("frame-1499");
-    expect(internals._outboundBuffer[0]).toBe("frame-500");
+    expect(internals._outboundBuffer.at(-1)?.data).toBe("frame-1499");
+    expect(internals._outboundBuffer[0]?.data).toBe("frame-500");
   });
 });

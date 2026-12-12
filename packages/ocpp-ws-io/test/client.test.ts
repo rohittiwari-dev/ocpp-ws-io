@@ -536,6 +536,7 @@ describe('Version-Aware Handle', () => {
 			protocols: ['ocpp1.6'],
 			reconnect: false,
 			securityProfile: SecurityProfile.BASIC_AUTH,
+			password: 'secret',
 		});
 		expect(client.securityProfile).toBe(SecurityProfile.BASIC_AUTH);
 	});

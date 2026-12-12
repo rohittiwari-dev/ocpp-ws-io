@@ -12,3 +12,4 @@ package-lock.json
 /Microsoft
 .env
 /artifacts
+/docs

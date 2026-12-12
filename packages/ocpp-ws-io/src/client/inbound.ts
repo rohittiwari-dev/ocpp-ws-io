@@ -454,6 +454,9 @@ async function handleIncomingCall(
         return;
       }
 
+      // Only the call that registered the ID may clear it: a duplicate that
+      // is refused must leave the first call's marker in place.
+      let registered = false;
       try {
         if (client.pendingResponses.has(ctxvals.messageId)) {
           // 1.6J Table 7 has no RpcFrameworkError; GenericError covers
@@ -465,6 +468,10 @@ async function handleIncomingCall(
             `Already processing call with ID: ${ctxvals.messageId}`,
           );
         }
+        // Registered before any await, so a same-ID call arriving during the
+        // handler grace wait is refused too.
+        client.pendingResponses.add(ctxvals.messageId);
+        registered = true;
 
         let specificHandler = findHandler(client, ctxvals.method);
 
@@ -488,8 +495,6 @@ async function handleIncomingCall(
           client.validateInbound(ctxvals.method, ctxvals.params, "req");
         }
 
-        client.pendingResponses.add(ctxvals.messageId);
-
         const result: unknown = await runHandler(
           client.runningHandlers,
           client.handlerTimeoutMs,
@@ -509,6 +514,7 @@ async function handleIncomingCall(
         );
 
         client.pendingResponses.delete(ctxvals.messageId);
+        registered = false;
 
         if (result === NOREPLY) return;
 
@@ -608,7 +614,7 @@ async function handleIncomingCall(
 
         return result;
       } catch (err) {
-        client.pendingResponses.delete(ctxvals.messageId);
+        if (registered) client.pendingResponses.delete(ctxvals.messageId);
 
         // Never ship stack traces to remote peers (report M13)
         const answer = callErrorFor(

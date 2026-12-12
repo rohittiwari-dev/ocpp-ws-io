@@ -5,6 +5,8 @@ description: Configuring OCPP Security Profiles (0-3).
 
 `ocpp-ws-io` supports all OCPP security profiles out of the box.
 
+The client checks its `securityProfile` when it is created and on `reconfigure()`, and throws rather than connect insecurely: profiles 2 and 3 need a `wss://` endpoint, profiles 1 and 2 a `password`, and profile 3 `tls.cert` and `tls.key`.
+
 ## Profile 0 — No Security (Development)
 
 Use this for local development or trusted internal networks.
@@ -41,6 +43,10 @@ The client sends `password` whenever it is set, with the identity as the usernam
 **Server:**
 
 ```typescript
+import { createHash, timingSafeEqual } from "node:crypto";
+
+const sha256 = (value: Buffer) => createHash("sha256").update(value).digest();
+
 server.auth(async (ctx) => {
   const station = await db.findStation(ctx.handshake.identity);
 
@@ -49,10 +55,14 @@ server.auth(async (ctx) => {
     return ctx.reject(404, "Unknown charging station");
   }
 
-  // Buffer comparison to avoid timing attacks is recommended
+  // Constant-time compare. Buffer.equals stops at the first differing byte,
+  // and timingSafeEqual needs equal lengths, so compare digests.
   if (
     !ctx.handshake.password ||
-    !ctx.handshake.password.equals(Buffer.from(station.password))
+    !timingSafeEqual(
+      sha256(ctx.handshake.password),
+      sha256(Buffer.from(station.password)),
+    )
   ) {
     return ctx.reject(401, "Invalid credentials");
   }
@@ -63,7 +73,7 @@ server.auth(async (ctx) => {
 
 Under profiles 1 and 2 the server answers **HTTP 401** with `WWW-Authenticate: Basic` on its own when a connection has no Basic Auth credentials, has an empty password, or uses a username other than its identity (OCPP 2.0.1 / 2.1 A00.FR.203/204 and A00.FR.302/303; the 1.6 security whitepaper says the same). Your auth callback is not called for those, and an `AUTH_FAILED` security event is emitted. Checking the password itself stays with your auth callback.
 
-Set `requireBasicAuth: false` to leave that check to the auth callback as well; it then sees `ctx.handshake.password` as `undefined`. The option can be changed at runtime with `server.reconfigure()`.
+Set `requireBasicAuth: false` to leave that check to the auth callback as well. The callback then sees every connection: `ctx.handshake.password` is `undefined` both when the header is missing and when its username is not the identity, and an empty `Buffer` for an empty password, so reject both. The option can be changed at runtime with `server.reconfigure()`.
 
 If a profile 1, 2 or 3 server accepts a connection with no auth callback registered for it, a warning is logged once: the password or client certificate is then not being checked.
 
@@ -193,13 +203,15 @@ const server = new OCPPServer({
 });
 ```
 
-**Duplicate connection.** OCPP does not say what to do when a charger connects while it is already connected. By default the new connection replaces the old one, which is usually a dead link the charger has not noticed yet after a network change (`onEviction` plugin hook). The old connection is closed with code 4000 and the reason "Evicted by new connection". A peer that does not answer the close frame is cut off after `ws`'s `closeTimeout` (30 s; set it in `wssOptions`). Set `duplicateConnection: "reject"` to keep the old connection and refuse the new one with HTTP 409 instead. Both apply to connections on this server instance.
+**Duplicate connection.** OCPP does not say what to do when a charger connects while it is already connected. By default the new connection replaces the old one, which is usually a dead link the charger has not noticed yet after a network change (`onEviction` plugin hook). The old connection is closed with code 4000 and the reason "Evicted by new connection". A peer that does not answer the close frame is cut off after `ws`'s `closeTimeout` (30 s; set it in `wssOptions`), or at once by `server.close()`. The new connection is the one that arrived last, whichever finished auth first: a handshake whose auth settles after a newer connection for the same identity is already up is refused with HTTP 409 and "Superseded by a newer connection". Set `duplicateConnection: "reject"` to keep the old connection and refuse the new one with HTTP 409 instead. Both apply to connections on this server instance.
 
 ## Payload Size Limit
 
-By default, the server rejects any WebSocket frame larger than **64KB** before
-it is JSON-parsed. This prevents a malicious client from sending a multi-gigabyte
-payload that would exhaust Node.js heap memory (OOM).
+By default, the server closes the connection with code **1009** (Message Too
+Big) when a WebSocket frame is larger than **64KB**, before it is JSON-parsed.
+No CALLERROR is sent, so the charger has to reconnect. This prevents a
+malicious client from sending a multi-gigabyte payload that would exhaust
+Node.js heap memory (OOM).
 
 You can tune the limit with `maxPayloadBytes`:
 

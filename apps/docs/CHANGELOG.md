@@ -1,5 +1,12 @@
 # docs
 
+## 2.4.1
+
+### Patch Changes
+
+- **Security**: the Profile 1 example compares SHA-256 digests with `timingSafeEqual` (`Buffer.equals` is not constant time); the client's `securityProfile` checks; what `handshake.password` is with `requireBasicAuth: false`; a frame over `maxPayloadBytes` closes the connection with 1009 and gets no CALLERROR; which of two connections for one identity stays.
+- **ocpp-ws-io reference and browser client**: `maxReconnects` counts per outage; the client's `securityProfile` checks; a handshake overtaken by a newer connection is refused with 409.
+
 ## 2.4.0
 
 ### Minor Changes

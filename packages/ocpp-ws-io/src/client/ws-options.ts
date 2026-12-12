@@ -2,7 +2,7 @@ import type WebSocket from "ws";
 import { getPackageIdent } from "../core/util.js";
 import type { ClientOptions } from "../types/client.js";
 import type { LoggerLike } from "../types/logger.js";
-import type { AnyOCPPProtocol } from "../types/protocol.js";
+import { type AnyOCPPProtocol, SecurityProfile } from "../types/protocol.js";
 import type { ManagedWsClientOption } from "../types/transport.js";
 
 /**
@@ -89,6 +89,42 @@ export function buildEndpoint(
     }
   }
   return url.toString();
+}
+
+/**
+ * Refuse options that cannot keep the security profile's promise. Profiles 2
+ * and 3 run over TLS, so on ws:// a profile 2 password went out in clear;
+ * profiles 1 and 2 authenticate with a password, profile 3 with a client
+ * certificate (OCPP 2.0.1 Part 2 §A00, 1.6 Security Whitepaper §2).
+ */
+export function assertSecurityProfile(
+  options: Pick<
+    ClientOptions<AnyOCPPProtocol>,
+    "endpoint" | "securityProfile" | "password" | "tls"
+  >,
+): void {
+  const profile = options.securityProfile ?? SecurityProfile.NONE;
+  if (profile === SecurityProfile.NONE) return;
+  if (
+    profile >= SecurityProfile.TLS_BASIC_AUTH &&
+    !/^(wss|https):/i.test(options.endpoint)
+  ) {
+    throw new Error(
+      `securityProfile ${profile} requires a wss:// endpoint, got ${options.endpoint}`,
+    );
+  }
+  if (
+    profile <= SecurityProfile.TLS_BASIC_AUTH &&
+    (options.password === undefined || options.password.length === 0)
+  ) {
+    throw new Error(`securityProfile ${profile} requires a password`);
+  }
+  if (
+    profile === SecurityProfile.TLS_CLIENT_CERT &&
+    (!options.tls?.cert || !options.tls.key)
+  ) {
+    throw new Error("securityProfile 3 requires tls.cert and tls.key");
+  }
 }
 
 export function buildWsOptions<P extends AnyOCPPProtocol>(

@@ -177,6 +177,9 @@ export class OCPPServer<
   /** Subprotocol chosen per upgrade, read back by ws's handleProtocols. */
   /** The protocol to answer with; `false` answers with none (OCPP-J §3.2). */
   private _negotiatedProtocols = new WeakMap<IncomingMessage, string | false>();
+  /** Arrival order of each handshake, to tell which of two connections for one identity is newer. */
+  private _handshakeOrder = new WeakMap<HandshakeInfo, number>();
+  private _handshakeCount = 0;
   /** Routers with RegExp patterns (fallback linear scan). */
   private _regexRouters: AnyOCPPRouter[] = [];
   /** The routers above, in the order server/upgrade/route-match.ts tries them. */
@@ -1366,6 +1369,7 @@ export class OCPPServer<
       protocols,
       securityProfile: profile,
     });
+    this._handshakeOrder.set(handshake, ++this._handshakeCount);
 
     // Unknown-path rejection.
     //
@@ -1538,6 +1542,23 @@ export class OCPPServer<
       return;
     }
 
+    // Auth settles out of order. A connection for this identity that arrived
+    // after this one and is already up is the charger's current one: this
+    // handshake would evict it, and the charger would be cut off until it
+    // reconnects once more.
+    const current = this._clientsByIdentity.get(sessionIdentity);
+    if (
+      current &&
+      (this._handshakeOrder.get(current.handshake) ?? 0) >
+        (this._handshakeOrder.get(handshake) ?? 0)
+    ) {
+      this._logger?.warn?.("Handshake overtaken by a newer connection", {
+        identity: sessionIdentity,
+      });
+      abortHandshake(socket, 409, "Superseded by a newer connection");
+      return;
+    }
+
     // Hand ws the protocol we negotiated so the response header matches.
     if (selectedProtocol) {
       this._negotiatedProtocols.set(req, selectedProtocol);
@@ -1669,6 +1690,13 @@ export class OCPPServer<
       client.close(options).catch(() => {}),
     );
     await Promise.allSettled(closePromises);
+
+    // What is left is already on its way out, such as a connection evicted by
+    // a reconnect: its close frame waits out ws's closeTimeout (30 s) for a
+    // peer that may be gone, and holds the HTTP server's close open with it.
+    if (this._wss) {
+      for (const ws of this._wss.clients) ws.terminate();
+    }
 
     // Abort all controllers
     for (const ac of this._httpServerAbortControllers) {

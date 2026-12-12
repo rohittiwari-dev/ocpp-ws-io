@@ -67,6 +67,7 @@ import {
 } from "./connection.js";
 import type {
   BackpressuredFrame,
+  BufferedFrame,
   ClientContext,
   OfflineCall,
   PendingCall,
@@ -84,6 +85,7 @@ import {
 import { handleClose } from "./reconnect.js";
 import { validateMessage } from "./validation.js";
 import {
+  assertSecurityProfile,
   buildEndpoint,
   buildWsOptions,
   warnIgnoredWsOpts,
@@ -175,7 +177,7 @@ export class OCPPClient<
   private _badMessageCount = 0;
   private _badMessageWindowStart = 0;
   private _lastActivity = 0;
-  private _outboundBuffer: string[] = [];
+  private _outboundBuffer: BufferedFrame[] = [];
 
   private _offlineQueue: OfflineCall[] = [];
   private _middleware: MiddlewareStack<MiddlewareContext>;
@@ -205,6 +207,7 @@ export class OCPPClient<
       options.strictMode,
       options.strictModeValidators,
     );
+    assertSecurityProfile(options);
 
     this._identity = options.identity;
 
@@ -871,8 +874,8 @@ export class OCPPClient<
   }
 
   /** Test seam: see bufferOutbound in client/outbound.ts. */
-  private _bufferOutbound(message: string): void {
-    bufferOutbound(this._context, message);
+  private _bufferOutbound(message: string, callId?: string): void {
+    bufferOutbound(this._context, message, callId);
   }
 
   /**
@@ -901,6 +904,7 @@ export class OCPPClient<
       next.strictMode,
       next.strictModeValidators,
     );
+    assertSecurityProfile(next);
     const detailedBefore = this._options.respondWithDetailedErrors;
     Object.assign(this._options, given);
 
@@ -1155,7 +1159,8 @@ export class OCPPClient<
         client._validateOutbound(method, params, kind),
       invokeBeforeSend: (message) => client._invokeBeforeSend(message),
       safeSend: (ws, data, cb) => client._safeSend(ws, data, cb),
-      bufferOutbound: (message) => client._bufferOutbound(message),
+      bufferOutbound: (message, callId) =>
+        client._bufferOutbound(message, callId),
       emitMessageEvent: (message, direction, ctx, latencyMs) =>
         client._emitMessageEvent(message, direction, ctx, latencyMs),
       startPing: () => client._startPing(),

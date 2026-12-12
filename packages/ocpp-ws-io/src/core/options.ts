@@ -16,3 +16,12 @@ export function withoutUndefined<T extends object>(
   }
   return given as WithoutUndefined<T>;
 }
+
+/**
+ * How long a connection must stay up to end the reconnect incident. OCPP-J
+ * 2.0.1 §5.3 / 2.1 §5.4 back off "until it has successfully reconnected"; a
+ * socket the CSMS closes straight after accepting it (an eviction, a policy
+ * close) is not that, or the charger would reconnect at the minimum delay
+ * forever and maxReconnects would never be reached.
+ */
+export const STABLE_CONNECTION_MS = 10_000;

@@ -131,6 +131,9 @@ describe("editor suggestions", () => {
       getDirectories: ts.sys.getDirectories,
     };
     service = ts.createLanguageService(host, ts.createDocumentRegistry());
+    // The service builds and checks the program on its first query (seconds,
+    // more under a parallel turbo run); pay that here, not in the first test.
+    suggestionsAt("handle");
   }, 120_000);
 
   const boot16 = ["currentTime", "interval", "status"];

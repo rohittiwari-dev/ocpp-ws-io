@@ -1,5 +1,23 @@
 # ocpp-ws-io
 
+## v3.1.1 - Security profile checks, reconnect backoff and calls that settle once (2026-12-12)
+
+Fixes from an audit of 3.1.0 and a run of field scenarios against it. Three changes can affect your code or a peer: a client refuses a `securityProfile` its other options do not meet; `maxReconnects` counts per outage, so a client that the CSMS keeps closing straight after it connects stops trying; and the server refuses a handshake overtaken by a newer connection for the same identity.
+
+### Changed
+
+- **A client checks its `securityProfile`.** The option was stored and never enforced, so a client on profile 2 with a `ws://` endpoint sent its password in clear. `OCPPClient` now throws at construction, and `reconfigure()` throws and changes nothing, when profile 2 or 3 has an endpoint that is not `wss://`, profile 1 or 2 has no `password`, or profile 3 has no `tls.cert` and `tls.key`. Profile 0, or no profile, is unchanged.
+- **`maxReconnects` counts per outage.** The reconnect counter and backoff were reset on every open. A CSMS that accepted a connection and closed it at once (an eviction, a policy close) made the client reconnect at the minimum delay forever, and `maxReconnects` was never reached. The counter now resets once a connection stays up for 10 seconds, as OCPP-J 2.0.1 §5.3 and 2.1 §5.4 back off "until it has successfully reconnected". A connection closed sooner counts as a failed attempt. On `OCPPClient` and `BrowserOCPPClient`.
+- **A handshake overtaken by a newer connection is refused with HTTP 409.** When two connections for one identity were in the handshake together, the one whose auth finished last replaced the other, even if it arrived first. An older handshake with a slow auth callback evicted the charger's newer, live connection with 4000 and left the server on the stale one. The connection that arrived last now stays; the older handshake is refused with 409 and "Superseded by a newer connection". This applies with either `duplicateConnection` setting.
+
+### Fixed
+
+- **A call that timed out or was aborted while the client was reconnecting is not sent.** A call made while the socket was down waited in a buffer, and was still sent on reconnect after its caller had seen it time out or abort. The charger then ran it, such as a transaction the app thought had failed. Buffered frames are now sent through backpressure, and only while their call is pending.
+- **A full outbound buffer rejects the call it drops.** The buffer drops its oldest frame past its limit, and that call's caller waited out its whole timeout. It now rejects with "Outbound buffer full — call dropped before it was sent".
+- **A third CALL with a message ID already in progress is refused.** The duplicate-ID guard answered the second CALL with an error and then removed the first call's marker, so a third CALL with the same ID ran the handler again. The marker is now set before any wait and removed only by the call that set it. On `OCPPClient`, the server's connections and `BrowserOCPPClient`.
+- **Queued calls settle when reconnecting gives up.** When `maxReconnects` ran out, or the close code was one the client does not retry, calls in the offline queue never settled, and buffered frames stayed to be sent by a later `connect()`. Every permanent close now rejects pending and queued calls with "Connection closed permanently (code: reason)" and clears the buffer.
+- **`server.close({ force: true })` returns at once with a dead evicted connection.** A connection evicted by a reconnect waits for the peer to answer its close frame, up to `ws`'s 30 s `closeTimeout`. When that peer was gone, `close()` waited the full 30 s. It now cuts off what is left once every connection is closed.
+
 ## v3.1.0 - Handler time limits, answers on their own connection and error codes by version (2026-11-14)
 
 Seven changes reach the wire. Five changes can affect a peer or your code, and [Upgrading to 3.1](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-1) lists them with what to do:

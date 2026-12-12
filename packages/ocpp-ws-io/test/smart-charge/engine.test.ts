@@ -1051,7 +1051,7 @@ describe("SmartChargingEngine — split-phase (phases: 2)", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 
 describe("Review H1 — no crash without an 'error' listener", () => {
-  it("auto-dispatch tick with a throwing strategy does not throw uncaught", () => {
+  it("auto-dispatch tick with a throwing strategy does not throw uncaught", async () => {
     vi.useFakeTimers();
     const consoleSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -1065,8 +1065,10 @@ describe("Review H1 — no crash without an 'error' listener", () => {
       });
       engine.addSession({ transactionId: 1, clientId: "A" });
       engine.startAutoDispatch(1000);
-      // No 'error' listener attached — the tick must not throw out of the timer
-      expect(() => vi.advanceTimersByTime(3500)).not.toThrow();
+      // No 'error' listener attached: a tick that threw out of the timer would
+      // reject this. Async, so each failed dispatch settles and logs while
+      // console.error is still muted, not after the spy is restored.
+      await vi.advanceTimersByTimeAsync(3500);
       engine.stopAutoDispatch();
       expect(consoleSpy).toHaveBeenCalled(); // error still surfaced via console
     } finally {

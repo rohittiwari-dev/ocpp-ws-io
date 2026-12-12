@@ -1,4 +1,5 @@
 import { abortHandlers } from "../core/handler-run.js";
+import { STABLE_CONNECTION_MS } from "../core/options.js";
 import { ConnectionState } from "../types/protocol.js";
 import type { ClientContext } from "./context.js";
 import { drainOfflineQueue, rejectPendingCalls } from "./outbound.js";
@@ -43,22 +44,17 @@ export function handleClose(
     client.logger?.info?.("Disconnected", { code, reason: reasonStr });
     client.emitter.emit("disconnect", { code, reason: reasonStr });
 
+    if (Date.now() - client.openedAt >= STABLE_CONNECTION_MS) {
+      client.reconnectAttempt = 0;
+    }
+
     if (
       client.options.reconnect &&
       client.reconnectAttempt < client.options.maxReconnects
     ) {
       scheduleReconnect(client);
     } else {
-      // No reconnect — this is a permanent close
-      client.state = CLOSED;
-      // Nothing will ever flush the offline queue now, so settle it rather
-      // than leaving those callers pending forever.
-      drainOfflineQueue(
-        client,
-        `Connection closed permanently (${code}: ${reasonStr})`,
-      );
-      client.outboundBuffer.length = 0;
-      client.emitter.emit("close", { code, reason: reasonStr });
+      closePermanently(client, code, reasonStr);
     }
   } else {
     client.state = CLOSED;
@@ -129,8 +125,7 @@ export function scheduleReconnect(client: ClientContext): void {
         client.logger?.error?.("Intolerable error — stopping reconnection", {
           error: msg,
         });
-        client.state = CLOSED;
-        client.emitter.emit("close", { code: 1001, reason: msg });
+        closePermanently(client, 1001, msg);
         return;
       }
 
@@ -140,13 +135,26 @@ export function scheduleReconnect(client: ClientContext): void {
       ) {
         scheduleReconnect(client);
       } else {
-        // Max reconnects exhausted
-        client.state = CLOSED;
-        client.emitter.emit("close", {
-          code: 1001,
-          reason: "Max reconnection attempts exhausted",
-        });
+        closePermanently(client, 1001, "Max reconnection attempts exhausted");
       }
     }
   }, delayMs);
+}
+
+/**
+ * Nothing will reconnect. Settle every call still waiting to be sent, rather
+ * than leaving those callers pending forever, and drop buffered frames so a
+ * later connect() sends nothing stale. Then report the close.
+ */
+function closePermanently(
+  client: ClientContext,
+  code: number,
+  reason: string,
+): void {
+  client.state = CLOSED;
+  const why = `Connection closed permanently (${code}: ${reason})`;
+  rejectPendingCalls(client, why);
+  drainOfflineQueue(client, why);
+  client.outboundBuffer.length = 0;
+  client.emitter.emit("close", { code, reason });
 }

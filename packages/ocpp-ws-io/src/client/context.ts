@@ -132,6 +132,13 @@ export interface BackpressuredFrame {
   enqueuedAt: number;
 }
 
+/** A frame held while CONNECTING. */
+export interface BufferedFrame {
+  data: string;
+  /** The message ID of a call waiting for its answer; absent for raw frames. */
+  callId?: string | undefined;
+}
+
 /**
  * Everything the modules in client/ use: the client's fields through getters
  * and setters, and the methods that stay on the client, called through it so
@@ -145,7 +152,7 @@ export interface ClientContext extends InboundContext {
   ws: WebSocket | null;
   protocol: string | undefined;
   /** Frames sent while connecting, written out once the socket opens. */
-  outboundBuffer: string[];
+  outboundBuffer: BufferedFrame[];
   /** Calls made while offline, sent once connected. */
   readonly offlineQueue: OfflineCall[];
   /** Holds calls back to callConcurrency at a time. */
@@ -167,7 +174,7 @@ export interface ClientContext extends InboundContext {
   openedAt: number;
   /** Validators from the options; null resolves one per protocol. */
   readonly validators: readonly Validator[] | null;
-  bufferOutbound(message: string): void;
+  bufferOutbound(message: string, callId?: string): void;
   startPing(): void;
   stopPing(): void;
   connectInternal(): Promise<{ response: IncomingMessage }>;

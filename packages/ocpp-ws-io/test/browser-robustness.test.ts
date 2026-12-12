@@ -23,6 +23,7 @@ import {
 import WebSocketModule from 'ws';
 import { OCPPServer } from '../src/server/server.js';
 import { BrowserOCPPClient } from '../src/browser/client.js';
+import { STABLE_CONNECTION_MS } from '../src/core/options.js';
 import { ConnectionState } from '../src/browser/types.js';
 import { unchecked } from "../src/core/unchecked.js";
 
@@ -111,7 +112,7 @@ describe('Browser Phase 3 — Reconnect State', () => {
 		await expect(client.connect()).rejects.toThrow('Cannot connect');
 	});
 
-	it('resets the reconnect counter after a successful reconnect', async () => {
+	it('resets the reconnect counter once a connection has stayed up', async () => {
 		client = new BrowserOCPPClient({
 			identity: 'BR_RC_RESET',
 			endpoint: `ws://localhost:${port}`,
@@ -126,9 +127,14 @@ describe('Browser Phase 3 — Reconnect State', () => {
 		await client.connect();
 		expect(client.state).toBe(OPEN);
 
-		// Simulate that prior reconnect attempts had accumulated.
-		(client as unknown as { _reconnectAttempt: number })._reconnectAttempt =
-			4;
+		const internals = client as unknown as {
+			_reconnectAttempt: number;
+			_openedAt: number;
+		};
+		// Prior attempts had accumulated, and this connection has been up long
+		// enough to end that incident.
+		internals._reconnectAttempt = 4;
+		internals._openedAt = Date.now() - STABLE_CONNECTION_MS;
 
 		// Listen for the reconnect "open" BEFORE dropping the socket.
 		const reconnected = new Promise<void>(resolve =>
@@ -141,12 +147,10 @@ describe('Browser Phase 3 — Reconnect State', () => {
 
 		await reconnected;
 		expect(client.state).toBe(OPEN);
-		// The fix: a successful (re)connect resets the counter to 0 so maxReconnects
-		// and backoff are per-incident, not a cumulative lifetime budget.
-		expect(
-			(client as unknown as { _reconnectAttempt: number })
-				._reconnectAttempt
-		).toBe(0);
+		// Reset when the stable connection closed, then counted once for this
+		// reconnect: maxReconnects and backoff are per incident, not a lifetime
+		// budget.
+		expect(internals._reconnectAttempt).toBe(1);
 	});
 });
 

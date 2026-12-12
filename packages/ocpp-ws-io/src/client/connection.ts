@@ -93,11 +93,10 @@ export async function openConnection(client: ClientContext): Promise<{
         client.options.protocols = [ws.protocol as AnyOCPPProtocol];
       }
 
-      // Reset the reconnect counter on a successful (re)connection so that
-      // `maxReconnects` and backoff are per-disconnection-incident, not a
-      // cumulative lifetime budget (OCPP 2.0.1 §J.1 backoff resets on connect).
-      client.reconnectAttempt = 0;
-
+      // The reconnect counter is not reset here: handleClose resets it once a
+      // connection has stayed up (STABLE_CONNECTION_MS), so `maxReconnects`
+      // and backoff stay per incident without an accept-then-close loop
+      // counting as a success.
       client.openedAt = Date.now();
       client.attachWebsocket(ws);
       client.startPing();
@@ -109,7 +108,7 @@ export async function openConnection(client: ClientContext): Promise<{
       if (client.outboundBuffer.length > 0) {
         const buffer = client.outboundBuffer;
         client.outboundBuffer = [];
-        for (const msg of buffer) client.ws?.send(msg);
+        for (const frame of buffer) client.safeSend(ws, frame.data);
       }
 
       client.logger?.info?.("Connected", { protocol: ws.protocol });
