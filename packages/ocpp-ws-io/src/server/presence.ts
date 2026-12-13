@@ -1,5 +1,6 @@
 import type { EventAdapterInterface } from "../types/adapter.js";
 import type { LoggerLike } from "../types/logger.js";
+import { adapterCall } from "./adapter-call.js";
 
 // Cluster presence: which node owns each identity, this node's own liveness
 // entry, the heartbeat that keeps both alive, and the cache of other nodes'
@@ -127,11 +128,15 @@ export function removePresenceFenced(
 ): void {
   const adapter = ctx.adapter;
   if (!adapter) return;
-  const raw = adapter.removePresenceIfOwned
-    ? adapter.removePresenceIfOwned(identity, expectedOwner)
-    : adapter.removePresence?.(identity);
-  if (!raw) return;
-  const done = Promise.resolve(raw);
+  const { removePresenceIfOwned, removePresence } = adapter;
+  if (!removePresenceIfOwned && !removePresence) return;
+  // adapterCall: a removal that throws must not escape a client's close
+  // handler (report M1).
+  const done = adapterCall(async () =>
+    removePresenceIfOwned
+      ? removePresenceIfOwned.call(adapter, identity, expectedOwner)
+      : removePresence?.call(adapter, identity),
+  );
 
   // Tracked so close() can wait. These fire from each client's close handler,
   // which close() does not await, so disconnecting the adapter straight

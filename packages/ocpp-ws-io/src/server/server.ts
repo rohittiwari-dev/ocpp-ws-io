@@ -51,6 +51,7 @@ import type {
   ServerOptions,
 } from "../types/server.js";
 import type { PersistedSession, SessionData } from "../types/session.js";
+import { ADAPTER_CLOSE_STEP_MS, adapterCallWithin } from "./adapter-call.js";
 import { AdaptiveLimiter } from "./adaptive-limiter.js";
 import { checkCORS } from "./cors.js";
 import { EventEmitterBase } from "./emitter-base.js";
@@ -63,6 +64,7 @@ import {
   type HttpServerListeners,
 } from "./lifecycle.js";
 import {
+  adapterDeadlineMs,
   broadcastToAll,
   broadcastToIdentities,
   handleBroadcastMessage,
@@ -1765,19 +1767,20 @@ export class OCPPServer<
 
     // Withdraw this node's liveness entry so other nodes stop routing here at
     // once, instead of waiting out its TTL.
-    if (this._adapter?.removePresence) {
-      await Promise.resolve(
-        this._adapter.removePresence(nodeKey(this._nodeId)),
-      ).catch(() => {});
+    const { removePresence } = this._adapter ?? {};
+    if (this._adapter && removePresence) {
+      const adapter = this._adapter;
+      await this._closeAdapterStep("removePresence", () =>
+        removePresence.call(adapter, nodeKey(this._nodeId)),
+      );
     }
 
     // Let per-client presence deletions and final session writes land before
     // the adapter goes away.
     if (this._pendingAdapterWrites.size > 0) {
-      await Promise.race([
+      await this._closeAdapterStep("writes", () =>
         Promise.allSettled([...this._pendingAdapterWrites]),
-        new Promise((r) => setTimeout(r, 2000)),
-      ]);
+      );
     }
 
     // Disconnect adapter.
@@ -1790,8 +1793,12 @@ export class OCPPServer<
     // full timeout. Detaching makes the state honest — the server behaves as a
     // single node until setAdapter() is called again, which listen() warns
     // about below.
+    //
+    // Bounded, like each adapter step here: a disconnect that hangs or fails
+    // is logged and abandoned, and close() still completes (report M4).
     if (this._adapter) {
-      await this._adapter.disconnect();
+      const adapter = this._adapter;
+      await this._closeAdapterStep("disconnect", () => adapter.disconnect());
       this._adapter = null;
       this._adapterDetachedByClose = true;
     }
@@ -2231,8 +2238,36 @@ export class OCPPServer<
   }
 
   async publish(channel: string, data: unknown): Promise<void> {
-    if (this._adapter) {
-      await this._adapter.publish(channel, data);
+    const adapter = this._adapter;
+    if (adapter) {
+      // Bounded by the call timeout, so a hung broker cannot hold the caller
+      // forever (report M3).
+      await adapterCallWithin(
+        () => adapter.publish(channel, data),
+        adapterDeadlineMs(this._options.callTimeoutMs),
+        "publish",
+      );
+    }
+  }
+
+  /**
+   * One adapter step of close(): at most ADAPTER_CLOSE_STEP_MS, and it never
+   * throws. A step that fails or overruns is logged and abandoned (report M4).
+   */
+  private async _closeAdapterStep<T>(
+    step: string,
+    run: () => Promise<T>,
+  ): Promise<void> {
+    try {
+      await adapterCallWithin(run, ADAPTER_CLOSE_STEP_MS, step);
+    } catch (err) {
+      this._logger?.warn?.(
+        "Adapter step failed during close; closed without it",
+        {
+          step,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      );
     }
   }
 

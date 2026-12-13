@@ -10,6 +10,7 @@ import type { OCPPPlugin } from "../../types/plugins.js";
 import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import type { RouterConfig, ServerOptions } from "../../types/server.js";
 import type { PersistedSession } from "../../types/session.js";
+import { adapterCall } from "../adapter-call.js";
 import type { AdaptiveLimiter } from "../adaptive-limiter.js";
 import { guardPluginHook, reportPluginError } from "../plugin-hooks.js";
 import { type PresenceContext, removePresenceFenced } from "../presence.js";
@@ -183,9 +184,14 @@ export function registerClient<P extends AnyOCPPProtocol>(
 
   // Register presence (TTL refreshed by the presence heartbeat — see
   // startPresenceRefresh).
-  if (server.adapter?.setPresence) {
+  const adapter = server.adapter;
+  if (adapter?.setPresence) {
     const ttlSec = server.options.presenceTtlSeconds ?? 300;
-    server.adapter.setPresence(identity, server.nodeId, ttlSec).catch((err) => {
+    // adapterCall: a setPresence that throws, or returns no promise, must not
+    // stop the registration half done (report M2).
+    adapterCall(async () =>
+      adapter.setPresence?.(identity, server.nodeId, ttlSec),
+    ).catch((err: unknown) => {
       server.logger?.error?.("Error setting presence", {
         identity,
         error: err,

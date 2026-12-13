@@ -260,6 +260,8 @@ By default (`awaitPending: true`), `close()` waits before closing the socket, so
 
 A call that times out or is aborted during the wait counts as answered, so the wait never outlasts the slowest call's own timeout. `close({ force: true })` drops the connection at once, and also ends a `close()` that is still waiting: both promises resolve once the socket is gone. The same holds for `server.close({ force: true })` during a `server.close()`, and for `BrowserOCPPClient`.
 
+With an adapter set, `server.close()` waits at most 2 seconds for each adapter step: withdrawing the node's presence, the last presence and session writes, and `disconnect()`. A step that fails or runs over is logged as a warning, and the close completes.
+
 ```typescript
 // Graceful close (waits for pending calls, sends 1000 code)
 await client.close({ code: 1000, reason: 'Normal Closure' });
@@ -621,6 +623,8 @@ const targets = ['CP-001', 'CP-002', 'CP-003', ...thousands];
 
 await server.broadcastBatch(targets, 'Reset', { type: 'Hard' });
 ```
+
+Each adapter step (the presence lookup, then the publish) waits at most `options.timeoutMs`, or `callTimeoutMs` without it. Past that, the promise rejects with a `TimeoutError`. `broadcast()` waits as long for its publish, then resolves with `remotePublished: false`, and `publish()` rejects with a `TimeoutError`.
 
 #### `stats()`
 

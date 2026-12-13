@@ -27,6 +27,7 @@ import {
 } from "../src/plugins/replay-buffer.js";
 import type { OCPPServerClient } from "../src/server/server-client.js";
 import type { JsonObject } from "../src/types/json.js";
+import { InMemoryAdapter } from "../src/adapters/adapter.js";
 import { OCPPServer } from "../src/server/server.js";
 import { OcppWsIoAdapter } from "../src/proxy/adapters/ocpp-ws-io.adapter.js";
 import { presets } from "../src/proxy/presets/index.js";
@@ -1210,5 +1211,211 @@ describe("X3: 1.6 transaction ids are not reused after a restart", () => {
     }
     expect(await transactionIdOf(new CountingStore())).toBe(7000);
     expect(asked).toEqual(["X3-CP"]);
+  });
+});
+
+describe("M1-M4: an adapter that breaks its contract cannot crash or freeze the server", () => {
+  const servers: OCPPServer[] = [];
+  const clients: OCPPClient[] = [];
+  afterEach(async () => {
+    await Promise.all(clients.splice(0).map((c) => c.close({ force: true }).catch(() => {})));
+    await Promise.all(servers.splice(0).map((s) => s.close({ force: true }).catch(() => {})));
+  });
+
+  /** Unhandled rejections while a test runs: each one would exit a default Node process. */
+  function watchUnhandled() {
+    const seen: string[] = [];
+    const onRejection = (reason: Error) => seen.push(reason?.message ?? String(reason));
+    process.on("unhandledRejection", onRejection);
+    return { seen, stop: () => process.off("unhandledRejection", onRejection) };
+  }
+
+  async function startServer(adapter: InMemoryAdapter, options: { callTimeoutMs?: number } = {}) {
+    const server = new OCPPServer({
+      protocols: ["ocpp1.6"],
+      logging: false,
+      remoteCallGraceMs: 0,
+      ...options,
+    });
+    servers.push(server);
+    await server.setAdapter(adapter);
+    const port = ((await server.listen(0)).address() as AddressInfo).port;
+    return { server, port };
+  }
+
+  test("M1: a publish that throws on a cross-node call rejects the call, with no stray rejection later", async () => {
+    class SyncThrowPublish extends InMemoryAdapter {
+      override async getPresence() {
+        return "node-x";
+      }
+      override publish(channel: string, data: JsonObject): Promise<void> {
+        if (channel.startsWith("ocpp:node:")) throw new Error("broker down (sync)");
+        return super.publish(channel, data);
+      }
+    }
+    const { server } = await startServer(new SyncThrowPublish(), { callTimeoutMs: 100 });
+    const unhandled = watchUnhandled();
+    try {
+      await expect(
+        server.sendToClient("CP-REMOTE", "Heartbeat", {}),
+      ).rejects.toThrow("broker down (sync)");
+      // Past the call's timer: before the fix it rejected here, unobserved.
+      await new Promise((r) => setTimeout(r, 250));
+      expect(unhandled.seen).toEqual([]);
+    } finally {
+      unhandled.stop();
+    }
+  });
+
+  test("M1: a publish that throws while answering another node's call is logged, not left unhandled", async () => {
+    class SyncThrowPublish extends InMemoryAdapter {
+      override publish(channel: string, data: JsonObject): Promise<void> {
+        if (channel.startsWith("ocpp:node:")) throw new Error("broker down (sync)");
+        return super.publish(channel, data);
+      }
+    }
+    const { server, port } = await startServer(new SyncThrowPublish());
+    const charger = new OCPPClient({
+      identity: "M1-LOCAL",
+      endpoint: `ws://localhost:${port}`,
+      protocols: ["ocpp1.6"],
+      reconnect: false,
+      logging: false,
+    });
+    clients.push(charger);
+    let answered = false;
+    charger.handle("Heartbeat", () => {
+      answered = true;
+      return { currentTime: new Date().toISOString() };
+    });
+    await charger.connect();
+    const unhandled = watchUnhandled();
+    try {
+      // The seam another node's request arrives through (handleUnicastMessage).
+      (server as unknown as { _onUnicast(msg: JsonObject): void })._onUnicast({
+        source: "node-y",
+        target: "M1-LOCAL",
+        method: "Heartbeat",
+        params: {},
+        correlationId: "m1-corr",
+      });
+      await until(() => answered, 2000);
+      await new Promise((r) => setTimeout(r, 100));
+      expect(unhandled.seen).toEqual([]);
+    } finally {
+      unhandled.stop();
+    }
+  });
+
+  test("M2: a setPresence that returns no promise still registers the charger, and its leaving unregisters it", async () => {
+    class NoPromisePresence extends InMemoryAdapter {
+      override setPresence(): Promise<void> {
+        return undefined as unknown as Promise<void>;
+      }
+    }
+    const { server, port } = await startServer(new NoPromisePresence());
+    let connected = false;
+    server.on("client", () => {
+      connected = true;
+    });
+    const charger = new OCPPClient({
+      identity: "M2-CP",
+      endpoint: `ws://localhost:${port}`,
+      protocols: ["ocpp1.6"],
+      reconnect: false,
+      logging: false,
+    });
+    clients.push(charger);
+    await charger.connect();
+    await until(() => connected, 2000);
+    await charger.close();
+    await until(() => server.getLocalClient("M2-CP") === undefined, 2000);
+    expect(server.getLocalClient("M2-CP")).toBeUndefined();
+  });
+
+  test("M1, M2: a setSession that returns no promise and a presence removal that throws do not break a connection", async () => {
+    class BrokenWrites extends InMemoryAdapter {
+      setSession(): Promise<void> {
+        return undefined as unknown as Promise<void>;
+      }
+      override removePresenceIfOwned(): Promise<boolean> {
+        throw new Error("broker down (sync)");
+      }
+    }
+    const { server, port } = await startServer(new BrokenWrites());
+    let connected = false;
+    server.on("client", (client) => {
+      connected = true;
+      client.handle("Heartbeat", () => ({
+        currentTime: new Date().toISOString(),
+      }));
+    });
+    const unhandled = watchUnhandled();
+    try {
+      const charger = new OCPPClient({
+        identity: "M12-CP",
+        endpoint: `ws://localhost:${port}`,
+        protocols: ["ocpp1.6"],
+        reconnect: false,
+        logging: false,
+      });
+      clients.push(charger);
+      await charger.connect();
+      await until(() => connected, 2000);
+      const res = await charger.call("Heartbeat", {});
+      expect(res.currentTime).toEqual(expect.any(String));
+      await charger.close();
+      await until(() => server.getLocalClient("M12-CP") === undefined, 2000);
+      await new Promise((r) => setTimeout(r, 50));
+      expect(unhandled.seen).toEqual([]);
+    } finally {
+      unhandled.stop();
+    }
+  });
+
+  test("M3: broadcast(), broadcastBatch() and publish() give up on a publish that never settles", async () => {
+    class HangingAdapter extends InMemoryAdapter {
+      override async getPresenceBatch(ids: string[]) {
+        return ids.map(() => "node-x");
+      }
+      override publish(): Promise<void> {
+        return new Promise(() => {});
+      }
+    }
+    const { server } = await startServer(new HangingAdapter(), { callTimeoutMs: 200 });
+    const started = Date.now();
+    const outcomes = await Promise.allSettled([
+      server.broadcast("Reset", { type: "Soft" }),
+      server.broadcastBatch(["CP-ELSEWHERE"], "Reset", { type: "Soft" }),
+      server.publish("ocpp:custom", { hello: "world" }),
+    ]);
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(outcomes[0]).toMatchObject({
+      status: "fulfilled",
+      value: { remotePublished: false },
+    });
+    expect(outcomes[1]).toMatchObject({ status: "rejected", reason: { name: "TimeoutError" } });
+    expect(outcomes[2]).toMatchObject({ status: "rejected", reason: { name: "TimeoutError" } });
+  });
+
+  test("M4: close() finishes when disconnect() never settles, or throws", async () => {
+    class HangingDisconnect extends InMemoryAdapter {
+      override disconnect(): Promise<void> {
+        return new Promise(() => {});
+      }
+    }
+    class ThrowingDisconnect extends InMemoryAdapter {
+      override disconnect(): Promise<void> {
+        throw new Error("disconnect failed (sync)");
+      }
+    }
+    for (const adapter of [new HangingDisconnect(), new ThrowingDisconnect()]) {
+      const { server } = await startServer(adapter);
+      servers.pop();
+      const started = Date.now();
+      await expect(server.close({ force: true })).resolves.toBeUndefined();
+      expect(Date.now() - started).toBeLessThan(4000);
+      expect(server.state).toBe("CLOSED");
+    }
   });
 });

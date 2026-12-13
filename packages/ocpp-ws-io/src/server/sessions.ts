@@ -1,6 +1,7 @@
 import type { LRUMap } from "../core/lru-map.js";
 import type { EventAdapterInterface } from "../types/adapter.js";
 import type { PersistedSession } from "../types/session.js";
+import { adapterCall } from "./adapter-call.js";
 
 // The server's session cache: each identity's session as last used, written
 // through to the adapter when it stores sessions, and swept by age.
@@ -53,8 +54,12 @@ export function recordSessionActivity(
 
   cache.lastPersisted.set(identity, now);
   const ttlSeconds = Math.ceil(cache.timeoutMs / 1000);
-  const write: Promise<void> = adapter
-    .setSession(identity, data, ttlSeconds)
+  const { setSession } = adapter;
+  // adapterCall: a setSession that throws, or returns no promise, must not
+  // break the message that triggered the write (report M1, M2).
+  const write: Promise<void> = adapterCall(() =>
+    setSession.call(adapter, identity, data, ttlSeconds),
+  )
     .catch(() => {})
     .finally(() => cache.pendingWrites.delete(write));
   cache.pendingWrites.add(write);

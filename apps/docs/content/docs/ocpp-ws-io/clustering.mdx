@@ -223,6 +223,16 @@ Adapters that omit them keep working — the server falls back to the
 unconditional calls, with the race described above. The shipped `RedisAdapter`
 and `InMemoryAdapter` both implement them.
 
+### When an adapter breaks the contract
+
+A custom adapter is your code, and a broker connection can hang with no socket timeout. The server stays up either way:
+
+| Adapter behaviour | What the server does |
+| --- | --- |
+| A method throws instead of rejecting, or returns a value instead of a promise | Treats it as a rejected or resolved promise. A cross-node call rejects with the error; a failed presence or session write is logged |
+| `publish()` or a presence lookup never settles in `broadcast()`, `broadcastBatch()` or `publish()` | Waits at most the call's `timeoutMs`, else `callTimeoutMs`. `broadcast()` then reports `remotePublished: false`; the other two reject with a `TimeoutError` |
+| A step of `close()` never settles or fails: withdrawing presence, the last writes, `disconnect()` | Waits at most 2 seconds for each, logs a warning, and finishes closing |
+
 ### Delivery guarantees
 
 The two cross-node paths are not equivalent, and the difference matters:

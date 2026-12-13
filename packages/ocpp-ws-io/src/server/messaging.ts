@@ -13,6 +13,7 @@ import type { JsonObject } from "../types/json.js";
 import type { LoggerLike } from "../types/logger.js";
 import type { OCPPPlugin, UnroutableCall } from "../types/plugins.js";
 import type { AnyOCPPProtocol, KnownProtocol } from "../types/protocol.js";
+import { adapterCall, adapterCallWithin } from "./adapter-call.js";
 import { reportPluginError } from "./plugin-hooks.js";
 import {
   canRoutePresence,
@@ -83,6 +84,21 @@ function parseSendToClientArgs(args: SendToClientArgs): {
  */
 const REMOTE_RESPONSE_GRACE_MS = 2000;
 
+/** The call timeout when the server has none set: ServerOptions.callTimeoutMs. */
+const DEFAULT_CALL_TIMEOUT_MS = 30_000;
+
+/**
+ * How long a broadcast waits on each adapter step: as long as a call to one
+ * charger may take. A broker connection that hangs with no socket timeout must
+ * not hold broadcast(), broadcastBatch() or publish() forever (report M3).
+ */
+export function adapterDeadlineMs(
+  callTimeoutMs: number | undefined,
+  options?: CallOptions,
+): number {
+  return options?.timeoutMs ?? callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
+}
+
 /** sendToClient, for its arguments in either form. */
 export async function routeCall<P extends AnyOCPPProtocol>(
   ctx: MessagingContext<P>,
@@ -130,7 +146,7 @@ export async function routeCall<P extends AnyOCPPProtocol>(
     if (nodeId) {
       const correlationId = createId();
       const timeoutMs =
-        (options?.timeoutMs ?? ctx.callTimeoutMs ?? 30_000) +
+        adapterDeadlineMs(ctx.callTimeoutMs, options) +
         (ctx.remoteCallGraceMs ?? REMOTE_RESPONSE_GRACE_MS);
 
       const resultPromise = new Promise<unknown>((resolve, reject) => {
@@ -162,27 +178,15 @@ export async function routeCall<P extends AnyOCPPProtocol>(
       // it: an unhandled rejection (fatal on Node by default) and a caller
       // promise pending forever. Awaiting the result instead means the
       // timeout is always observed, whatever the transport does.
-      ctx.adapter
-        ?.publish(`ocpp:node:${nodeId}`, {
-          source: ctx.nodeId,
-          target: identity,
-          version,
-          method,
-          params,
-          options,
-          correlationId,
-        })
-        .catch((err) => {
-          // Publish failed (adapter down) — settle the pending call so
-          // nothing leaks and the caller sees the transport error rather
-          // than waiting out the full timeout.
-          const pending = ctx.pendingRemoteCalls.get(correlationId);
-          if (pending) {
-            clearTimeout(pending.timer);
-            ctx.pendingRemoteCalls.delete(correlationId);
-            pending.reject(err);
-          }
-        });
+      void publishRemoteCall(ctx, nodeId, correlationId, {
+        source: ctx.nodeId,
+        target: identity,
+        version,
+        method,
+        params,
+        options,
+        correlationId,
+      });
 
       return await resultPromise;
     }
@@ -331,13 +335,19 @@ export async function broadcastToAll<P extends AnyOCPPProtocol>(
   });
 
   let remotePublished = false;
-  if (ctx.adapter) {
+  const adapter = ctx.adapter;
+  if (adapter) {
     try {
-      await ctx.adapter.publish("ocpp:broadcast", {
-        source: ctx.nodeId,
-        method,
-        params,
-      });
+      await adapterCallWithin(
+        () =>
+          adapter.publish("ocpp:broadcast", {
+            source: ctx.nodeId,
+            method,
+            params,
+          }),
+        adapterDeadlineMs(ctx.callTimeoutMs),
+        "publish",
+      );
       remotePublished = true;
     } catch (err) {
       ctx.logger?.error?.("Broadcast publish failed", { error: err });
@@ -372,14 +382,26 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
   // 2. Resolve remote clients
   const remoteIdentities = identities.filter((id) => !localIdentities.has(id));
 
-  if (remoteIdentities.length > 0 && ctx.adapter) {
+  const adapter = ctx.adapter;
+  if (remoteIdentities.length > 0 && adapter) {
+    const deadlineMs = adapterDeadlineMs(ctx.callTimeoutMs, options);
     // 2a. Fetch presence in batch
     let presences: (string | null)[] = [];
-    if (ctx.adapter.getPresenceBatch) {
-      presences = await ctx.adapter.getPresenceBatch(remoteIdentities);
-    } else if (ctx.adapter.getPresence) {
-      presences = await Promise.all(
-        remoteIdentities.map((id) => ctx.adapter!.getPresence!(id)),
+    const { getPresenceBatch, getPresence } = adapter;
+    if (getPresenceBatch) {
+      presences = await adapterCallWithin(
+        () => getPresenceBatch.call(adapter, remoteIdentities),
+        deadlineMs,
+        "getPresenceBatch",
+      );
+    } else if (getPresence) {
+      presences = await adapterCallWithin(
+        () =>
+          Promise.all(
+            remoteIdentities.map((id) => getPresence.call(adapter, id)),
+          ),
+        deadlineMs,
+        "getPresence",
       );
     }
 
@@ -404,11 +426,21 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
 
     // 2c. Publish in batch via adapter
     if (batchMessages.length > 0) {
-      if (ctx.adapter.publishBatch) {
-        await ctx.adapter.publishBatch(batchMessages);
+      const { publishBatch } = adapter;
+      if (publishBatch) {
+        await adapterCallWithin(
+          () => publishBatch.call(adapter, batchMessages),
+          deadlineMs,
+          "publishBatch",
+        );
       } else {
-        await Promise.all(
-          batchMessages.map((bm) => ctx.adapter!.publish(bm.channel, bm.data)),
+        await adapterCallWithin(
+          () =>
+            Promise.all(
+              batchMessages.map((bm) => adapter.publish(bm.channel, bm.data)),
+            ),
+          deadlineMs,
+          "publish",
         );
       }
     }
@@ -597,8 +629,37 @@ export function handleUnicastMessage<P extends AnyOCPPProtocol>(
   }
 }
 
-/** Publish the result of a remotely requested call back to the origin node. */
-export function publishRemoteResult<P extends AnyOCPPProtocol>(
+/**
+ * Publish a cross-node call to the node that holds the charger. A publish that
+ * fails, throws or returns no promise (report M1) settles the pending call with
+ * that error at once; otherwise its timer would reject with nobody listening.
+ * Never rejects.
+ */
+async function publishRemoteCall<P extends AnyOCPPProtocol>(
+  ctx: MessagingContext<P>,
+  nodeId: string,
+  correlationId: string,
+  message: object,
+): Promise<void> {
+  const adapter = ctx.adapter;
+  if (!adapter) return;
+  try {
+    await adapterCall(() => adapter.publish(`ocpp:node:${nodeId}`, message));
+  } catch (err) {
+    const pending = ctx.pendingRemoteCalls.get(correlationId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      ctx.pendingRemoteCalls.delete(correlationId);
+      pending.reject(err);
+    }
+  }
+}
+
+/**
+ * Publish the result of a remotely requested call back to the origin node.
+ * Never rejects: a failed publish is logged (report M1).
+ */
+export async function publishRemoteResult<P extends AnyOCPPProtocol>(
   ctx: MessagingContext<P>,
   request: { source?: string; correlationId?: string },
   body: {
@@ -611,20 +672,23 @@ export function publishRemoteResult<P extends AnyOCPPProtocol>(
       details?: Record<string, unknown>;
     };
   },
-): void {
-  if (!request.correlationId || !request.source || !ctx.adapter) return;
-  ctx.adapter
-    .publish(`ocpp:node:${request.source}`, {
-      __type: "callResult",
-      correlationId: request.correlationId,
-      // Identifies the answering node so the origin can confirm the reply
-      // came from the node it actually asked.
-      source: ctx.nodeId,
-      ...body,
-    })
-    .catch((err) => {
-      ctx.logger?.error?.("Failed to publish remote call result", {
-        error: err,
-      });
+): Promise<void> {
+  const adapter = ctx.adapter;
+  if (!request.correlationId || !request.source || !adapter) return;
+  try {
+    await adapterCall(() =>
+      adapter.publish(`ocpp:node:${request.source}`, {
+        __type: "callResult",
+        correlationId: request.correlationId,
+        // Identifies the answering node so the origin can confirm the reply
+        // came from the node it actually asked.
+        source: ctx.nodeId,
+        ...body,
+      }),
+    );
+  } catch (err) {
+    ctx.logger?.error?.("Failed to publish remote call result", {
+      error: err,
     });
+  }
 }
