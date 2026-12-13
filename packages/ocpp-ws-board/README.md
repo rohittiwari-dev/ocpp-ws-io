@@ -28,12 +28,12 @@ const board = createBoard({
   // auth: { mode: "custom",                // custom validator
   //         validate: async (creds) => ({ name: "admin" }) },
   store: {
-    maxMessages: 10000,         // in-memory compressed ring buffer (default: 10000)
-    maxProxyEvents: 2000,       // protocol-proxy translation events (default: 2000)
-    maxSmartChargeHistory: 1000,// smart-charge history events (default: 1000)
+    maxMessages: 10000, // in-memory compressed ring buffer (default: 10000)
+    maxProxyEvents: 2000, // protocol-proxy translation events (default: 2000)
+    maxSmartChargeHistory: 1000, // smart-charge history events (default: 1000)
   },
-  commandsEnabled: true,        // enable operator RPC composer (default: true)
-  sseHeartbeatMs: 15000,        // SSE keepalive interval
+  commandsEnabled: true, // enable operator RPC composer (default: true)
+  sseHeartbeatMs: 15000, // SSE keepalive interval
 });
 
 // 2. Register the OCPP plugin for passive observability
@@ -68,14 +68,14 @@ console.log("Dashboard UI on http://localhost:9000");
 
 Returns `{ app, plugin, store, messageBroker, telemetryBroker, cleanup }`.
 
-| Property          | Type         | Description                                        |
-| ----------------- | ------------ | -------------------------------------------------- |
-| `app`             | `Hono`       | Hono app serving the REST API + static SPA          |
-| `plugin`          | `BoardPlugin`| OCPP plugin — pass to `server.plugin(board.plugin)` |
-| `store`           | `MemoryStore` | In-memory ring buffer telemetry store              |
-| `messageBroker`   | `SSEBroker`  | SSE broker for live message streaming               |
-| `telemetryBroker` | `SSEBroker`  | SSE broker for live telemetry metrics               |
-| `cleanup()`       | `() => void` | Stops intervals and closes SSE connections          |
+| Property          | Type          | Description                                         |
+| ----------------- | ------------- | --------------------------------------------------- |
+| `app`             | `Hono`        | Hono app serving the REST API + static SPA          |
+| `plugin`          | `BoardPlugin` | OCPP plugin — pass to `server.plugin(board.plugin)` |
+| `store`           | `MemoryStore` | In-memory ring buffer telemetry store               |
+| `messageBroker`   | `SSEBroker`   | SSE broker for live message streaming               |
+| `telemetryBroker` | `SSEBroker`   | SSE broker for live telemetry metrics               |
+| `cleanup()`       | `() => void`  | Stops intervals and closes SSE connections          |
 
 ### Auth Modes
 
@@ -140,26 +140,26 @@ export class AppModule {}
 
 All endpoints are prefixed with `/api` and require authentication (except `POST /api/auth/login` and `GET /api/auth/session`).
 
-| Method   | Path                                  | Description                   |
-| -------- | ------------------------------------- | ----------------------------- |
-| `POST`   | `/api/auth/login`                     | Authenticate                  |
-| `GET`    | `/api/auth/session`                   | Get current session           |
-| `POST`   | `/api/auth/logout`                    | Destroy session               |
-| `GET`    | `/api/overview`                       | Dashboard overview stats      |
-| `GET`    | `/api/connections`                    | List all connections          |
-| `GET`    | `/api/connections/:identity`          | Single connection + messages  |
-| `POST`   | `/api/connections/:identity/disconnect` | Force disconnect            |
-| `DELETE` | `/api/connections/:identity`          | Remove connection record      |
-| `GET`    | `/api/messages`                       | Query message history         |
-| `GET`    | `/api/messages/stream`                | SSE live message stream       |
-| `GET`    | `/api/telemetry`                      | Current telemetry snapshot    |
-| `GET`    | `/api/telemetry/stream`               | SSE live telemetry stream     |
-| `GET`    | `/api/commands`                       | List sent RPC command history |
-| `POST`   | `/api/commands`                       | Execute operator RPC command  |
-| `GET`    | `/api/security-events`                | Query security incidents      |
-| `GET`    | `/api/security-events/stream`         | SSE live security incidents   |
-| `GET`    | `/api/diagnostics`                    | Query exceptions & lifecycle  |
-| `GET`    | `/api/integrations`                   | Smart charging & proxy status |
+| Method   | Path                                    | Description                   |
+| -------- | --------------------------------------- | ----------------------------- |
+| `POST`   | `/api/auth/login`                       | Authenticate                  |
+| `GET`    | `/api/auth/session`                     | Get current session           |
+| `POST`   | `/api/auth/logout`                      | Destroy session               |
+| `GET`    | `/api/overview`                         | Dashboard overview stats      |
+| `GET`    | `/api/connections`                      | List all connections          |
+| `GET`    | `/api/connections/:identity`            | Single connection + messages  |
+| `POST`   | `/api/connections/:identity/disconnect` | Force disconnect              |
+| `DELETE` | `/api/connections/:identity`            | Remove connection record      |
+| `GET`    | `/api/messages`                         | Query message history         |
+| `GET`    | `/api/messages/stream`                  | SSE live message stream       |
+| `GET`    | `/api/telemetry`                        | Current telemetry snapshot    |
+| `GET`    | `/api/telemetry/stream`                 | SSE live telemetry stream     |
+| `GET`    | `/api/commands`                         | List sent RPC command history |
+| `POST`   | `/api/commands`                         | Execute operator RPC command  |
+| `GET`    | `/api/security-events`                  | Query security incidents      |
+| `GET`    | `/api/security-events/stream`           | SSE live security incidents   |
+| `GET`    | `/api/diagnostics`                      | Query exceptions & lifecycle  |
+| `GET`    | `/api/integrations`                     | Smart charging & proxy status |
 
 ## Architecture
 

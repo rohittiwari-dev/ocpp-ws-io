@@ -1,6 +1,6 @@
 {
   "root": false,
-  "$schema": "https://biomejs.dev/schemas/2.5.15/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.10/schema.json",
   "files": {
     "ignoreUnknown": true,
     "includes": ["**", "!node_modules", "!.next", "!dist", "!build", "!.source"]
@@ -16,7 +16,10 @@
       "preset": "recommended",
       "suspicious": "off",
       "complexity": "off",
-      "a11y": "off"
+      "a11y": "off",
+      "style": {
+        "noDescendingSpecificity": "off"
+      }
     },
     "domains": {
       "next": "recommended",

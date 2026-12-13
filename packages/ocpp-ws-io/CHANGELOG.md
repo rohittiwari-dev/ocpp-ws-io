@@ -18,6 +18,14 @@ Fixes from an audit of 3.1.0 and a run of field scenarios against it. Three chan
 - **Queued calls settle when reconnecting gives up.** When `maxReconnects` ran out, or the close code was one the client does not retry, calls in the offline queue never settled, and buffered frames stayed to be sent by a later `connect()`. Every permanent close now rejects pending and queued calls with "Connection closed permanently (code: reason)" and clears the buffer.
 - **`server.close({ force: true })` returns at once with a dead evicted connection.** A connection evicted by a reconnect waits for the peer to answer its close frame, up to `ws`'s 30 s `closeTimeout`. When that peer was gone, `close()` waited the full 30 s. It now cuts off what is left once every connection is closed.
 
+### Added
+
+- **Hono 5 is accepted as a peer.** The `hono` peer range is `^4.12.34 || ^5.0.0`. The Hono middleware uses only Hono's `MiddlewareHandler` type, and its tests pass on Hono 5.0.2. Hono 5 needs Node.js 22.12 or later.
+
+### Security
+
+- **`ws` is required at 8.23.2 or later.** `ws` before 8.23.0 answers every ping with a pong and buffers those answers without a limit, so a peer that floods pings and never reads can exhaust the process's memory ([GHSA-37g9-w4hg-h9qr](https://github.com/advisories/GHSA-37g9-w4hg-h9qr)). The dependency range was `^8.22.0`, which still let a lockfile keep 8.22. It is now `^8.23.2`.
+
 ## v3.1.0 - Handler time limits, answers on their own connection and error codes by version (2026-11-14)
 
 Seven changes reach the wire. Five changes can affect a peer or your code, and [Upgrading to 3.1](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-1) lists them with what to do:

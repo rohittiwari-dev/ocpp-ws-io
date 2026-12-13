@@ -16,13 +16,13 @@ You can attach `OCPPServer` to any Node.js HTTP server to share the same port as
 
 ## Supported versions
 
-The framework packages are optional peer dependencies: install the one you use. The ranges start at releases without known security advisories.
+The framework packages are optional peer dependencies: install the one you use, at its newest release. The ranges started at releases without known security advisories; since then, advisories were published for Hono 4.13.15 and earlier and for Fastify 5.12.5.
 
 | Framework | Supported |
 | --- | --- |
 | Express | 4.21.2+ or 5.0.1+ |
 | Fastify | 5.12.5+ (Fastify 4 is end of life and affected by an unpatched authentication bypass), with `fastify-plugin` 5 or 6 |
-| Hono | 4.12.34+ |
+| Hono | 4.12.34+ or 5 (Hono 5 needs Node.js 22.12+) |
 | NestJS | 10, 11 or 12, with `reflect-metadata` 0.2 |
 
 NestJS 12 is ESM-only; loading it from CommonJS needs Node.js 20.19+ or 22.12+.

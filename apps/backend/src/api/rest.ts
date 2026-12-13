@@ -50,10 +50,10 @@ export async function handleRestApi(
       res.writeHead(200, { "Content-Type": "application/json" });
       res.end(JSON.stringify({ success: true, response }));
     } catch (err) {
+      // Keep error text and stack traces in the server log, not the response.
+      console.error(`TriggerMessage to ${targetIdentity} failed:`, err);
       res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({ error: "Trigger failed", details: String(err) }),
-      );
+      res.end(JSON.stringify({ error: "Trigger failed" }));
     }
     return true; // Handled
   }

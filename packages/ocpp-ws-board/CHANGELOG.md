@@ -1,5 +1,11 @@
 # ocpp-ws-board
 
+## Unreleased
+
+### Security
+
+- **`hono` is required at 4.13.26 or later.** The board's server runs on `hono`, and versions before 4.13.16 carry five moderate advisories. The dependency range was `^4.13.12`; it is now `^4.13.26`.
+
 ## 1.0.1 (2026-10-13)
 
 ### Changed

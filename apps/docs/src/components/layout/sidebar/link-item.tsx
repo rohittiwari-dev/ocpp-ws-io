@@ -22,6 +22,7 @@ export function createLinkItemRenderer({
   /**
    * Render sidebar items from page tree
    */
+  // biome-ignore lint/correctness/noComponentHookFactories: built once at module scope in notebook/sidebar.tsx
   return function SidebarLinkItem({
     item,
     ...props

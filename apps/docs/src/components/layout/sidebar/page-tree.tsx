@@ -47,6 +47,7 @@ export function createPageTreeRenderer({
     return nodes.map((node) => <PageTreeNode key={node.$id} node={node} />);
   }
 
+  // biome-ignore lint/correctness/noComponentHookFactories: built once at module scope in notebook/sidebar.tsx
   function PageTreeNode({ node }: { node: PageTree.Node }) {
     const { Separator, Item, Folder } = use(RendererContext) || {};
     const path = useTreePath();
@@ -110,6 +111,7 @@ export function createPageTreeRenderer({
   /**
    * Render sidebar items from page tree
    */
+  // biome-ignore lint/correctness/noComponentHookFactories: built once at module scope in notebook/sidebar.tsx
   return function SidebarPageTree(
     components: Partial<SidebarPageTreeComponents>,
   ) {
