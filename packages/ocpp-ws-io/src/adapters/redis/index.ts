@@ -27,6 +27,13 @@ export type RedisAdapterMetrics = {
   pollErrors: number;
   /** The last stream read failure, once there has been one. */
   lastPollError?: string;
+  /**
+   * Times a read found this node a whole stream length behind
+   * (`streamMaxLen` entries unread), so entries may have been trimmed
+   * before it read them. Not 0: raise `streamMaxLen`, or find what holds
+   * the node's event loop.
+   */
+  streamOverruns: number;
 };
 
 export interface RedisAdapterOptions {
@@ -64,7 +71,12 @@ export interface RedisAdapterOptions {
     warn?(msg: string, meta?: Record<string, unknown>): void;
     error?(msg: string, meta?: Record<string, unknown>): void;
   };
-  /** StreamMaxLen for trimming (default: 1000) */
+  /**
+   * Entries kept per node stream (default: 1000). XADD trims the oldest past
+   * this, read or not, so a node that falls this many entries behind loses the
+   * oldest unread ones. `metrics().streamOverruns` counts the times it fell
+   * that far behind.
+   */
   streamMaxLen?: number;
   /**
    * TTL in seconds for ephemeral stream keys (default: 300).
@@ -110,7 +122,10 @@ export interface RedisAdapterOptions {
  * Redis adapter for cross-process event distribution.
  *
  * Supports `ioredis` and `node-redis` (v4+).
- * Uses Redis Streams for reliable unicast (node-to-node) and Pub/Sub for broadcast.
+ * Uses Redis Streams for unicast (node-to-node) and Pub/Sub for broadcast.
+ * Unicast is at-most-once: an entry trimmed by `streamMaxLen` before its
+ * node reads it is lost (counted in `metrics().streamOverruns`), and a
+ * node never reads an entry twice. There are no consumer groups.
  */
 export class RedisAdapter implements EventAdapterInterface {
   private _driver: RedisPubSubDriver;
@@ -121,6 +136,10 @@ export class RedisAdapter implements EventAdapterInterface {
   private _handlers = new Map<string, Set<(data: unknown) => void>>();
   private _streamOffsets = new Map<string, string>(); // streamKey -> lastId
   private _streams = new Set<string>(); // Active streams to poll
+  /** Streams whose start ID could not be read yet; the poll loop retries. */
+  private _unresolvedStarts = new Set<string>();
+  /** Reads that found a stream a whole `streamMaxLen` behind (report H1). */
+  private _streamOverruns = 0;
   private _polling = false;
   private _closed = false;
 
@@ -321,21 +340,27 @@ export class RedisAdapter implements EventAdapterInterface {
     handler: (data: unknown) => void,
   ): Promise<void> {
     if (!this._handlers.has(channel)) {
-      this._handlers.set(channel, new Set());
+      const handlers = new Set<typeof handler>();
+      this._handlers.set(channel, handlers);
       const prefixedChannel = this._prefix + channel;
 
       if (channel.startsWith("ocpp:node:")) {
         // Stream subscription
-        // Start from '0' (beginning) to pick up missed messages during downtime (persistence).
-        // Since we trim the stream (MAXLEN), this will only replay recent pending messages.
         if (!this._streams.has(prefixedChannel)) {
-          this._streams.add(prefixedChannel);
-          // Fresh stream → start from "0" (a brand-new nodeId stream is
-          // empty, so this replays nothing). Re-subscribes keep their last
-          // consumed id to avoid replaying retained entries (report M4).
+          // A new reader starts after the newest entry already in the
+          // stream. Each server process has its own random nodeId, so those
+          // entries were sent to an earlier adapter for this node (setAdapter
+          // on a running server), which read them; starting at "0"
+          // delivered them twice (report H2). Re-subscribes keep their last
+          // consumed id (report M4).
           if (!this._streamOffsets.has(prefixedChannel)) {
-            this._streamOffsets.set(prefixedChannel, "0");
+            const start = await this._startOffset(prefixedChannel);
+            // Unsubscribed meanwhile, or unsubscribed and subscribed again.
+            if (this._handlers.get(channel) !== handlers) return;
+            if (start === null) this._unresolvedStarts.add(prefixedChannel);
+            else this._streamOffsets.set(prefixedChannel, start);
           }
+          this._streams.add(prefixedChannel);
           this._ensurePolling();
         }
       } else {
@@ -351,8 +376,11 @@ export class RedisAdapter implements EventAdapterInterface {
   async unsubscribe(channel: string): Promise<void> {
     const prefixedChannel = this._prefix + channel;
 
-    if (this._streams.has(prefixedChannel)) {
+    // By name, not _streams: subscribe() adds a stream only once it has read
+    // where the stream ends.
+    if (channel.startsWith("ocpp:node:")) {
       this._streams.delete(prefixedChannel);
+      this._unresolvedStarts.delete(prefixedChannel);
       // Offsets are intentionally kept so a later re-subscribe resumes
       // where it left off instead of replaying from "0".
     } else {
@@ -410,13 +438,17 @@ export class RedisAdapter implements EventAdapterInterface {
         continue;
       }
 
-      const streamsArg = Array.from(this._streams).map((key) => ({
-        key,
-        id: this._streamOffsets.get(key) || "$",
-      }));
-
       const canBlock = this._driver.hasBlockingClient === true;
       try {
+        if (this._unresolvedStarts.size > 0) await this._resolveStarts();
+        const streamsArg = Array.from(this._streams)
+          .filter((key) => !this._unresolvedStarts.has(key))
+          .map((key) => ({ key, id: this._streamOffsets.get(key) || "$" }));
+        if (streamsArg.length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          continue;
+        }
+
         // With a dedicated blocking connection, BLOCK 1s for low latency.
         // Otherwise poll non-blocking and sleep, so the shared connection
         // never stalls publishes/presence ops (report M1).
@@ -429,6 +461,7 @@ export class RedisAdapter implements EventAdapterInterface {
         if (entries) {
           for (const entry of entries) {
             const channel = entry.stream.replace(this._prefix, ""); // remove prefix to find handler key
+            const lastRead = this._streamOffsets.get(entry.stream);
 
             for (const msg of entry.messages) {
               // Update offset
@@ -438,6 +471,15 @@ export class RedisAdapter implements EventAdapterInterface {
               if (messageContent) {
                 this._handleMessage(channel, messageContent);
               }
+            }
+            // One read returns every unread entry, so a batch this large means
+            // the node may have fallen behind far enough to lose some.
+            if (entry.messages.length >= this._streamMaxLen) {
+              await this._checkOverrun(
+                entry.stream,
+                lastRead,
+                entry.messages.length,
+              );
             }
           }
         } else if (!canBlock) {
@@ -470,6 +512,72 @@ export class RedisAdapter implements EventAdapterInterface {
       }
     }
     this._polling = false;
+  }
+
+  /**
+   * Where a new reader starts: after the stream's newest entry, "0" when it
+   * has none or the driver cannot tell, null when reading it failed (the poll
+   * loop retries before reading that stream).
+   */
+  private async _startOffset(stream: string): Promise<string | null> {
+    if (!this._driver.xlastId) return "0";
+    try {
+      return (await this._driver.xlastId(stream)) ?? "0";
+    } catch (err) {
+      this._log("warn", "Could not read where a node stream ends; retrying", {
+        stream,
+        error: (err as Error)?.message ?? String(err),
+      });
+      return null;
+    }
+  }
+
+  /** Read the start IDs subscribe() could not; a failure counts as a poll error. */
+  private async _resolveStarts(): Promise<void> {
+    for (const stream of [...this._unresolvedStarts]) {
+      const start = (await this._driver.xlastId?.(stream)) ?? "0";
+      this._streamOffsets.set(stream, start);
+      this._unresolvedStarts.delete(stream);
+    }
+  }
+
+  /**
+   * Whether entries this reader never saw were trimmed (report H1). XADD trims
+   * the oldest entries first, so that happens only once the last entry it read
+   * is gone as well: it fell a whole stream length behind. A reader that
+   * started at "0" has no such entry, and counts the batch size alone.
+   */
+  private async _checkOverrun(
+    stream: string,
+    lastRead: string | undefined,
+    read: number,
+  ): Promise<void> {
+    let trimmed = true;
+    let checkError: string | undefined;
+    const before = lastRead ? previousStreamId(lastRead) : null;
+    if (before) {
+      try {
+        const [kept] =
+          (await this._driver.xread([{ key: stream, id: before }], 1)) ?? [];
+        trimmed = kept?.messages[0]?.id !== lastRead;
+      } catch (err) {
+        // Count it: a missed loss is worse than a false alarm.
+        checkError = (err as Error)?.message ?? String(err);
+      }
+    }
+    if (!trimmed) return;
+    this._streamOverruns++;
+    this._log(
+      "warn",
+      "Node stream reader fell a whole streamMaxLen behind; entries may have been trimmed before it read them",
+      {
+        stream,
+        read,
+        streamMaxLen: this._streamMaxLen,
+        overruns: this._streamOverruns,
+        ...(checkError ? { checkError } : {}),
+      },
+    );
   }
 
   // ─── Presence Registry ─────────────────────────────────────────────
@@ -646,6 +754,7 @@ return 0`;
       // this node is currently broken, which was previously invisible.
       pollErrors: this._pollErrors,
       ...(this._lastPollError ? { lastPollError: this._lastPollError } : {}),
+      streamOverruns: this._streamOverruns,
     };
   }
 
@@ -690,4 +799,19 @@ return 0`;
 
     await this._driver.setPresenceBatch(entries);
   }
+}
+
+/**
+ * The stream ID just before `id`, so an exclusive XREAD from it starts at
+ * `id` itself. Null for "0", "0-0" and anything that is not ms-seq.
+ */
+function previousStreamId(id: string): string | null {
+  const [ms, seq, extra] = id.split("-");
+  if (extra !== undefined || !ms || !seq) return null;
+  if (!/^\d+$/.test(ms) || !/^\d+$/.test(seq)) return null;
+  const m = BigInt(ms);
+  const s = BigInt(seq);
+  if (s > 0n) return `${m}-${s - 1n}`;
+  if (m > 0n) return `${m - 1n}-18446744073709551615`;
+  return null;
 }

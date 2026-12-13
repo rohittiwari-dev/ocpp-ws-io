@@ -9,11 +9,14 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **What an `outgoing_call` middleware returns resolves `call()`.** The value was dropped, and `call()` always resolved with the charger's answer. A middleware that returns a value now replaces the result. One that returns nothing passes the outcome on, result or error, so `await next();` with no `return` behaves as before. On `OCPPClient`, the server's connections and `BrowserOCPPClient`.
 - **A middleware that catches the error from `next()` keeps its own result.** After every middleware, the chain awaited `next()` again, so a middleware that caught the error and returned a value had it replaced by the error. The chain now awaits `next()` itself only when the middleware never read it.
 - **A call on a closed connection runs the outgoing middleware.** Without `offlineQueue`, a call on a connection that was closing or closed failed before the middleware ran, so no plugin could answer it. It now runs the chain, and fails with the same `Cannot call: client is in state <state>` unless a middleware answers. A logging middleware sees these calls. A call made while connecting still fails at once.
+- **A `RedisAdapter` starts reading a node stream after its newest entry** (H2). Entries written to the stream before the adapter subscribed are not delivered. It started at the beginning, so `setAdapter()` on a running server handled every entry still in the stream a second time. `OCPPServer` picks a new node ID per process, so this changes only code that reuses a node channel name across restarts. A custom `RedisPubSubDriver` needs the new optional `xlastId()` for this; without it a reader starts at the beginning as before.
 
 ### Added
 
 - **`onClientNotFound` plugin hook.** It runs when `server.sendToClient()` names a charger that no node has. A plugin returns a response to resolve the caller with it, or `undefined` to pass. With no plugin answering, `sendToClient()` rejects with `Client <identity> not found` as before. Its argument is the new `UnroutableCall` type.
 - **`ReplayRedisLike.expire`, optional.** With it, `replayBufferPlugin` sets each queue to expire after `maxQueueAgeMs`, so a queue whose charger never returns does not stay in Redis.
+- **`RedisAdapter.metrics().streamOverruns`** (H1). It counts reads that found this node a whole `streamMaxLen` behind, with the last entry it read already trimmed, and the adapter logs a warning each time. Before, a burst that trimmed unread unicast entries left no trace.
+- **`RedisPubSubDriver.xlastId()`, optional.** It returns the ID of a stream's newest entry. The three built-in drivers have it.
 
 ### Fixed
 

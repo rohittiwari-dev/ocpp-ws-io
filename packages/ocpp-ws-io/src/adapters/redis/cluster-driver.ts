@@ -273,6 +273,12 @@ export class ClusterDriver implements RedisPubSubDriver {
     return await this._cluster.xlen(stream);
   }
 
+  async xlastId(stream: string): Promise<string | null> {
+    if (!this._cluster.xrevrange) return null;
+    const [last] = await this._cluster.xrevrange(stream, "+", "-", "COUNT", 1);
+    return last?.[0] ?? null;
+  }
+
   async disconnect(): Promise<void> {
     this._handlers.clear();
     await Promise.allSettled([

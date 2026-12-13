@@ -1,7 +1,14 @@
 import type { AddressInfo } from "node:net";
 import Fastify from "fastify";
+import RedisMock from "ioredis-mock";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import WebSocket from "ws";
+import { RedisAdapter } from "../src/adapters/redis/index.js";
+import {
+  createDriver,
+  type RedisPubSubDriver,
+  type StreamEntry,
+} from "../src/adapters/redis/helpers.js";
 import { BrowserOCPPClient } from "../src/browser/client.js";
 import { OCPPClient } from "../src/client/client.js";
 import { unchecked } from "../src/core/unchecked.js";
@@ -473,5 +480,265 @@ describe("H3: a middleware that catches next()'s error keeps its own result", ()
     await expect(
       charger.call("ocpp1.6", "Heartbeat", {}, { timeoutMs: 100 }),
     ).rejects.toThrow(/timed out/);
+  });
+});
+
+/** Wait until check() holds, polling every 10 ms. */
+async function until(check: () => boolean, ms = 2000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!check()) {
+    if (Date.now() > end) throw new Error(`not true within ${ms} ms`);
+    await sleep(10);
+  }
+}
+
+type StoredEntry = { id: string; data: Record<string, string> };
+
+function parseId(id: string): [bigint, bigint] {
+  const [ms, seq] = id.split("-");
+  return [BigInt(ms ?? "0"), BigInt(seq ?? "0")];
+}
+
+function idAfter(a: string, b: string): boolean {
+  const [am, as] = parseId(a);
+  const [bm, bs] = parseId(b);
+  return am > bm || (am === bm && as > bs);
+}
+
+/**
+ * Redis streams in memory, shared by every driver it makes. XREAD returns the
+ * entries after an ID and BLOCK wakes on the next XADD. XADD MAXLEN trims the
+ * oldest entries exactly, the most Redis's "~" ever trims; `trim: false`
+ * keeps them all, as "~" may. ioredis-mock cannot stand in: its XREAD marks
+ * entries read and its BLOCK ignores entries already there.
+ */
+function memoryStreams(options: { trim: boolean } = { trim: true }) {
+  const streams = new Map<string, StoredEntry[]>();
+  const waiters = new Set<() => void>();
+  let ms = 1000;
+  let failStarts = 0;
+  const list = (key: string) => {
+    const existing = streams.get(key);
+    if (existing) return existing;
+    const created: StoredEntry[] = [];
+    streams.set(key, created);
+    return created;
+  };
+  const add = (key: string, data: Record<string, string>, maxLen?: number) => {
+    const entries = list(key);
+    const id = `${ms++}-0`;
+    entries.push({ id, data });
+    if (options.trim && maxLen && entries.length > maxLen) {
+      entries.splice(0, entries.length - maxLen);
+    }
+    // Wake readers after the current burst, as a reply from Redis would.
+    for (const wake of waiters) setImmediate(wake);
+    waiters.clear();
+    return id;
+  };
+  const collect = (keys: { key: string; id: string }[], count?: number) => {
+    const out: StreamEntry[] = [];
+    for (const { key, id } of keys) {
+      const after = list(key).filter((e) => idAfter(e.id, id));
+      const messages = count ? after.slice(0, count) : after;
+      if (messages.length > 0) out.push({ stream: key, messages });
+    }
+    return out.length > 0 ? out : null;
+  };
+  const driver = (): RedisPubSubDriver => ({
+    hasBlockingClient: true,
+    async publish() {},
+    async subscribe() {},
+    async unsubscribe() {},
+    async disconnect() {
+      for (const wake of waiters) wake();
+    },
+    async set() {},
+    async get() {
+      return null;
+    },
+    async mget(keys) {
+      return keys.map(() => null);
+    },
+    async del() {},
+    async setPresenceBatch() {},
+    async expire() {},
+    async xadd(stream, args, maxLen) {
+      return add(stream, args, maxLen);
+    },
+    async xaddBatch(messages, maxLen) {
+      for (const m of messages) add(m.stream, m.args, maxLen);
+    },
+    async xread(keys, count, block) {
+      const now = collect(keys, count);
+      if (now || block === undefined) return now;
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          waiters.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, block);
+        waiters.add(done);
+      });
+      return collect(keys, count);
+    },
+    async xlen(stream) {
+      return list(stream).length;
+    },
+    async xlastId(stream) {
+      if (failStarts > 0) {
+        failStarts--;
+        throw new Error("LOADING Redis is loading the dataset in memory");
+      }
+      return list(stream).at(-1)?.id ?? null;
+    },
+  });
+  return {
+    driver,
+    failNextStarts(n: number) {
+      failStarts = n;
+    },
+  };
+}
+
+describe("H1, H2: Redis unicast streams", () => {
+  const adapters: RedisAdapter[] = [];
+  afterEach(async () => {
+    await Promise.all(adapters.splice(0).map((a) => a.disconnect()));
+  });
+  const adapter = (
+    store: ReturnType<typeof memoryStreams>,
+    extra: { streamMaxLen?: number; logger?: { warn(): void } } = {},
+  ) => {
+    const a = new RedisAdapter({ driver: store.driver(), ...extra });
+    adapters.push(a);
+    return a;
+  };
+  /** Subscribe to a node channel; returns the n of each message it gets. */
+  const listen = async (a: RedisAdapter, channel: string) => {
+    const got: number[] = [];
+    await a.subscribe(channel, (data) => {
+      got.push((data as { n: number }).n);
+    });
+    return got;
+  };
+  const send = (a: RedisAdapter, channel: string, from: number, to: number) =>
+    Promise.all(
+      Array.from({ length: to - from + 1 }, (_, i) =>
+        a.publish(channel, { n: from + i }),
+      ),
+    );
+
+  test("H2: an adapter swapped in on a running node does not replay what the old one read", async () => {
+    const store = memoryStreams();
+    const sender = adapter(store);
+    const old = adapter(store);
+    const oldGot = await listen(old, "ocpp:node:A");
+    await send(sender, "ocpp:node:A", 1, 3);
+    await until(() => oldGot.length === 3);
+
+    // What setAdapter() does: detach the old adapter, subscribe the new one.
+    await old.unsubscribe("ocpp:node:A");
+    const next = adapter(store);
+    const nextGot = await listen(next, "ocpp:node:A");
+    await send(sender, "ocpp:node:A", 4, 4);
+    await until(() => nextGot.length > 0);
+    await sleep(50);
+
+    expect(oldGot).toEqual([1, 2, 3]);
+    expect(nextGot).toEqual([4]);
+  });
+
+  test("H2: a start that cannot be read is retried before the stream is read", async () => {
+    const store = memoryStreams();
+    const sender = adapter(store);
+    await send(sender, "ocpp:node:A", 1, 3);
+    store.failNextStarts(1);
+    const warn = vi.fn();
+    const next = adapter(store, { logger: { warn } });
+    const got = await listen(next, "ocpp:node:A");
+    await sleep(50);
+    await send(sender, "ocpp:node:A", 4, 4);
+    await until(() => got.length > 0);
+    await sleep(50);
+
+    expect(got).toEqual([4]);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/where a node stream ends/),
+      expect.objectContaining({ stream: "ocpp-ws-io:ocpp:node:A" }),
+    );
+  });
+
+  test("H1: a reader that falls a whole streamMaxLen behind is counted and logged", async () => {
+    const store = memoryStreams();
+    const sender = adapter(store, { streamMaxLen: 10 });
+    const warn = vi.fn();
+    const reader = adapter(store, { streamMaxLen: 10, logger: { warn } });
+    const got = await listen(reader, "ocpp:node:B");
+    await send(sender, "ocpp:node:B", 1, 1);
+    await until(() => got.length === 1);
+    expect((await reader.metrics()).streamOverruns).toBe(0);
+
+    // 25 more before the reader's next read: XADD trims 2..16 unread.
+    await send(sender, "ocpp:node:B", 2, 26);
+    await until(() => got.length === 11);
+
+    expect(got.slice(1)).toEqual([17, 18, 19, 20, 21, 22, 23, 24, 25, 26]);
+    expect((await reader.metrics()).streamOverruns).toBe(1);
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringMatching(/whole streamMaxLen behind/),
+      expect.objectContaining({ read: 10, streamMaxLen: 10, overruns: 1 }),
+    );
+  });
+
+  test("H1: a full batch whose last read entry is still kept is not counted", async () => {
+    const store = memoryStreams({ trim: false });
+    const sender = adapter(store, { streamMaxLen: 10 });
+    const warn = vi.fn();
+    const reader = adapter(store, { streamMaxLen: 10, logger: { warn } });
+    const got = await listen(reader, "ocpp:node:B");
+    await send(sender, "ocpp:node:B", 1, 1);
+    await until(() => got.length === 1);
+    await send(sender, "ocpp:node:B", 2, 16);
+    await until(() => got.length === 16);
+    await sleep(50);
+
+    expect((await reader.metrics()).streamOverruns).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("H2: each driver reads where a stream ends", () => {
+  test("ioredis: the newest entry's ID, or null for an empty stream", async () => {
+    const pub = new RedisMock();
+    const driver = createDriver(pub, new RedisMock());
+    try {
+      await pub.del("h2:s");
+      expect(await driver.xlastId?.("h2:s")).toBeNull();
+      await pub.xadd("h2:s", "*", "message", "a");
+      const newest = await pub.xadd("h2:s", "*", "message", "b");
+      expect(await driver.xlastId?.("h2:s")).toBe(newest);
+    } finally {
+      await driver.disconnect();
+    }
+  });
+
+  test("node-redis: XREVRANGE key + - COUNT 1", async () => {
+    const xRevRange = vi.fn(async (key: string) =>
+      key === "h2:s" ? [{ id: "7-0", message: { message: "b" } }] : [],
+    );
+    const client = {
+      isOpen: true,
+      subscribe: vi.fn(),
+      publish: vi.fn(),
+      unsubscribe: vi.fn(),
+      disconnect: vi.fn(),
+      xRevRange,
+    };
+    const driver = createDriver(client, client);
+    expect(await driver.xlastId?.("h2:s")).toBe("7-0");
+    expect(await driver.xlastId?.("h2:empty")).toBeNull();
+    expect(xRevRange).toHaveBeenCalledWith("h2:s", "+", "-", { COUNT: 1 });
   });
 });

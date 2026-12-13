@@ -88,6 +88,13 @@ export interface IoRedisClient
   xadd(key: string, ...args: string[]): Promise<string | null>;
   xread(...args: (string | number)[]): Promise<IoRedisStreamReply | null>;
   xlen(key: string): Promise<number>;
+  xrevrange?(
+    key: string,
+    end: string,
+    start: string,
+    countToken: "COUNT",
+    count: number,
+  ): Promise<[id: string, fields: string[]][]>;
   expire(key: string, seconds: number): Promise<number>;
   pipeline(): IoRedisPipeline;
   quit(): Promise<unknown>;
@@ -145,6 +152,12 @@ export interface NodeRedisClient
     options?: { COUNT?: number; BLOCK?: number },
   ): Promise<NodeRedisStreamReply | null>;
   xLen(key: string): Promise<number>;
+  xRevRange?(
+    key: string,
+    end: string,
+    start: string,
+    options?: { COUNT?: number },
+  ): Promise<{ id: string }[]>;
   expire(key: string, seconds: number): Promise<number | boolean>;
   multi(): NodeRedisMulti;
   disconnect(): Promise<void>;
@@ -220,6 +233,14 @@ export interface RedisPubSubDriver {
     block?: number,
   ): Promise<StreamEntry[] | null>;
   xlen(stream: string): Promise<number>;
+  /**
+   * The ID of the newest entry in a stream, or null when it has none.
+   *
+   * Optional. A reader starts after this ID, so entries written before it
+   * subscribed, which an earlier adapter for the same node already read, are
+   * not delivered again (report H2). Without it a reader starts at "0".
+   */
+  xlastId?(stream: string): Promise<string | null>;
 
   /**
    * Run a Lua script atomically. Used for presence fencing (compare-and-set /
@@ -423,6 +444,12 @@ export class IoRedisDriver implements RedisPubSubDriver {
     return await this.pub.xlen(stream);
   }
 
+  async xlastId(stream: string): Promise<string | null> {
+    if (!this.pub.xrevrange) return null;
+    const [last] = await this.pub.xrevrange(stream, "+", "-", "COUNT", 1);
+    return last?.[0] ?? null;
+  }
+
   async disconnect(): Promise<void> {
     this._handlers.clear();
     const close = async (c: IoRedisClient | undefined) => {
@@ -592,6 +619,12 @@ export class NodeRedisDriver implements RedisPubSubDriver {
 
   async xlen(stream: string): Promise<number> {
     return await this.pub.xLen(stream);
+  }
+
+  async xlastId(stream: string): Promise<string | null> {
+    if (!this.pub.xRevRange) return null;
+    const [last] = await this.pub.xRevRange(stream, "+", "-", { COUNT: 1 });
+    return last?.id ?? null;
   }
 
   async disconnect(): Promise<void> {

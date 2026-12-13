@@ -641,7 +641,7 @@ console.log(`PID: ${telemetry.pid}`);
 
 #### `adapterMetrics()`
 
-Fetches the clustering adapter's metrics, or `null` without an adapter (or when it fails). The `RedisAdapter` returns `pendingMessages`, the entries in this node's streams (an upper bound of the backlog: consumed entries count until they are trimmed), with `activeStreams`, `streamDetails` (entries per stream) and `pollErrors` (non-zero while delivery into this node is failing).
+Fetches the clustering adapter's metrics, or `null` without an adapter (or when it fails). The `RedisAdapter` returns `pendingMessages`, the entries in this node's streams (an upper bound of the backlog: consumed entries count until they are trimmed), with `activeStreams`, `streamDetails` (entries per stream) `pollErrors` (non-zero while delivery into this node is failing) and `streamOverruns` (reads that found this node a whole `streamMaxLen` behind, so entries may have been trimmed before it read them).
 
 ```typescript
 const metrics = await server.adapterMetrics();

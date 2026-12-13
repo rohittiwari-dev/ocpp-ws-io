@@ -12,7 +12,7 @@ description: Scale your OCPP server with Redis Streams and Pub/Sub.
 The adapter uses a hybrid approach for maximum performance and reliability:
 
 1.  **Broadcast (Pub/Sub)**: For messages that must reach _all_ nodes (e.g., broad system events).
-2.  **Unicast (Streams)**: For point-to-point routing (e.g., sending a command to a specific Charge Point). This uses Redis Streams so that if a node restarts with the same consumer group, it can resume processing pending messages. Note: messages may be lost if the stream is trimmed (via `streamMaxLen`) before consumption.
+2.  **Unicast (Streams)**: For point-to-point routing (e.g., sending a command to a specific Charge Point). Each node reads its own Redis Stream. Delivery is at-most-once: a node handles each entry once, and an entry trimmed by `streamMaxLen` before its node reads it is lost. `metrics().streamOverruns` counts the times that may have happened.
 3.  **Presence**: Automatically tracks which node a Charge Point is connected to.
 
 ## Installation
@@ -73,7 +73,7 @@ await server.safeSendToClient("CP001", "ocpp1.6", "Reset", { type: "Hard" });
 
 ### Reliability & Rehydration
 
-Unlike standard Pub/Sub, **Redis Streams persist messages**. If a node crashes and restarts with the same ID, it will resume processing its stream, ensuring no pending commands are lost.
+A node reads its stream from the newest entry there when it subscribes. An adapter swapped in with `setAdapter()` therefore never handles an entry the previous one already read. Each server process picks a new node ID when it starts, so a restarted node reads a new, empty stream. Entries left in the old stream are not read by any node, and the key expires `streamTtlSeconds` after the last write. There are no consumer groups.
 
 Furthermore, if the Redis connection itself experiences a temporary blackout, the `RedisAdapter` automatically initiates an **eager rehydration pipeline** upon reconnection. It instantly re-registers all currently connected WebSockets into the global presence registry, preventing out-of-sync routing states without waiting for the next station heartbeat.
 
@@ -85,7 +85,7 @@ Furthermore, if the Redis connection itself experiences a temporary blackout, th
 | `subClient`          | `Redis`    | Used for Pub/Sub subscriptions.                                    |
 | `blockingClient`     | `Redis`    | (Optional) Dedicated for `XREAD`.                                  |
 | `prefix`             | `string`   | Key prefix (default: `ocpp-ws-io:`).                               |
-| `streamMaxLen`       | `number`   | Max stream length (default: `1000`).                               |
+| `streamMaxLen`       | `number`   | Entries kept per node stream (default: `1000`). Older entries are trimmed, read or not. |
 | `streamTtlSeconds`   | `number`   | TTL for ephemeral stream keys (default: `300`).                    |
 | `presenceTtlSeconds` | `number`   | Presence heartbeat TTL (default: `300`).                           |
 | `poolSize`           | `number`   | Connection pool size (default: `1`). See below.                    |
@@ -107,6 +107,7 @@ telemetry.activeStreams; //  3    — streams currently polled
 telemetry.streamDetails; //  { "ocpp-ws-io:ocpp:node:abc": 142, ... }
 telemetry.pollErrors; //     0    — consecutive stream-read failures
 telemetry.lastPollError; //  present only while pollErrors > 0
+telemetry.streamOverruns; // 0    — reads that found this node streamMaxLen behind
 ```
 
 <Callout type="warn">
@@ -116,6 +117,11 @@ not an exact unread count.
 
 `pollErrors` is the one to alert on: any non-zero value means cross-node
 delivery *into* this node is currently failing.
+
+`streamOverruns` counts reads that returned `streamMaxLen` entries or more after
+the last entry this node read was trimmed. Entries may have been trimmed before
+this node read them, and the adapter logs a warning each time. Raise
+`streamMaxLen`, or find what keeps the node from reading.
 </Callout>
 
 #### Pipeline Batching (`publishBatch`)
