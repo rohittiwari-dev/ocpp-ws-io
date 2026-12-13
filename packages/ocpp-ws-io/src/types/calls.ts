@@ -51,9 +51,14 @@ export interface CloseOptions {
    * answers to the peer's calls that handlers are working on to go out. The
    * second wait lasts at most `callTimeoutMs`; a handler still running then
    * has its `signal` aborted when the connection closes. A call that arrives
-   * once `close()` has begun is not handled. (default: true)
+   * once `close()` has begun is not handled. A call that times out or is
+   * aborted during the wait counts as answered. (default: true)
    */
   awaitPending?: boolean;
-  /** Force-close without waiting */
+  /**
+   * Drop the connection without waiting. Also ends a `close()` already in
+   * progress: it stops that close waiting for pending calls, and both
+   * promises resolve once the socket is gone.
+   */
   force?: boolean;
 }

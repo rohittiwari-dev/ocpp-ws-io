@@ -1631,7 +1631,16 @@ export class OCPPServer<
     // and a SIGINT handler, or a framework onClose alongside an explicit call —
     // and the caller went on to exit the process mid-drain. Join the run in
     // progress instead.
-    if (this._state === "CLOSING" && this._closing) return this._closing;
+    if (this._state === "CLOSING" && this._closing) {
+      // force still forces: the run in progress may be waiting on a
+      // connection's pending calls, so drop those connections now (H7).
+      if (options.force) {
+        for (const client of this._clients) {
+          client.close({ force: true }).catch(() => {});
+        }
+      }
+      return this._closing;
+    }
     if (this._state !== "OPEN") return;
 
     this._closing = this._doClose(options).finally(() => {
@@ -2210,6 +2219,9 @@ export class OCPPServer<
         return server._options.remoteCallGraceMs;
       },
       isNodeAlive: (nodeId) => server._isNodeAlive(nodeId),
+      get plugins() {
+        return server._plugins;
+      },
     };
   }
 

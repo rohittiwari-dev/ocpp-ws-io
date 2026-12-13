@@ -144,6 +144,15 @@ const validationMiddleware = defineRpcMiddleware(async (ctx, next) => {
 client.use(validationMiddleware);
 ```
 
+### What a call's middleware returns
+
+On an `outgoing_call`, the value the chain returns resolves `call()`.
+
+- A middleware that returns nothing passes on the outcome from further down, result or error. `await next();` with no `return` keeps the call's result.
+- A middleware that returns a value replaces the result.
+- A middleware that catches the error from `next()` and returns a value resolves the call with that value. `replayBufferPlugin` uses this to answer for a charger that is offline. One that catches the error and returns nothing does not stop it.
+- Without `offlineQueue`, a call on a connection that is closing or closed still runs the chain. It then fails with `Cannot call: client is in state <state>` unless a middleware answers. A call made while connecting fails at once, without running the chain.
+
 ---
 
 ## Connection Middleware (Server Setup)

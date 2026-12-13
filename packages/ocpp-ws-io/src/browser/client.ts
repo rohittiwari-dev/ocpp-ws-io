@@ -239,6 +239,8 @@ export class BrowserOCPPClient<
   private _callQueue: Queue;
   private _closePromise: Promise<{ code: number; reason: string }> | null =
     null;
+  /** Set while close() waits for pending calls; force calls it to stop waiting. */
+  private _endCloseWait: (() => void) | null = null;
   private _reconnectAttempt = 0;
   /** When the current socket opened; a short-lived one does not end the reconnect incident. */
   private _openedAt = 0;
@@ -416,7 +418,12 @@ export class BrowserOCPPClient<
       force = false,
     } = options;
 
-    if (this._closePromise) return this._closePromise;
+    if (this._closePromise) {
+      // force ends a close still waiting for pending calls instead of
+      // joining it (report H7).
+      if (force) this._endCloseWait?.();
+      return this._closePromise;
+    }
 
     if (this._state === CLOSED) {
       return { code: 1000, reason: "" };
@@ -441,6 +448,7 @@ export class BrowserOCPPClient<
     this._state = CLOSING;
     this.emit("closing");
 
+    let forced = force;
     if (!force && awaitPending) {
       // The answers to the peer's calls already being handled go out first,
       // waited for at most callTimeoutMs.
@@ -461,10 +469,17 @@ export class BrowserOCPPClient<
           }),
       );
       if (pendingPromises.length > 0 || answering.length > 0) {
-        await Promise.allSettled([
-          ...pendingPromises,
-          waitForAnswers(answering, this._options.callTimeoutMs),
-        ]);
+        await new Promise<void>((resolve) => {
+          this._endCloseWait = () => {
+            forced = true;
+            resolve();
+          };
+          void Promise.allSettled([
+            ...pendingPromises,
+            waitForAnswers(answering, this._options.callTimeoutMs),
+          ]).then(() => resolve());
+        });
+        this._endCloseWait = null;
       }
     }
 
@@ -489,7 +504,7 @@ export class BrowserOCPPClient<
 
       this._ws.addEventListener("close", onClose);
 
-      if (force) {
+      if (forced) {
         // Browser WebSocket has no terminate(), close immediately
         this._ws.close();
       } else {
@@ -787,9 +802,8 @@ export class BrowserOCPPClient<
       options,
     };
 
-    let callResult: unknown;
-
-    await this._middleware.execute(ctx, async (c) => {
+    // What the chain returns: a middleware may answer the call itself (H3).
+    return await this._middleware.execute(ctx, async (c) => {
       const ctxvals = c as Extract<
         MiddlewareContext,
         { type: "outgoing_call" }
@@ -805,7 +819,7 @@ export class BrowserOCPPClient<
       ];
       const messageStr = JSON.stringify(message);
 
-      callResult = await new Promise<unknown>((resolve, reject) => {
+      return await new Promise<unknown>((resolve, reject) => {
         // A second pending call under one ID would take the first one's
         // response. Checked here, in the same tick that registers the ID, so
         // two concurrent calls cannot both get past it.
@@ -837,41 +851,45 @@ export class BrowserOCPPClient<
           return;
         }
 
-        const timeoutHandle = setTimeout(() => {
-          this._pendingCalls.get(msgId)?.removeAbortListener?.();
-          this._pendingCalls.delete(msgId);
-          this._logger.warn?.("Call timed out", {
-            messageId: msgId,
-            method: ctxvals.method,
-            timeoutMs,
-          });
-          reject(
-            new TimeoutError(
-              `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
-            ),
-          );
-        }, timeoutMs);
-
         const pending: PendingCall = {
           resolve: resolve as (v: unknown) => void,
           reject,
-          timeoutHandle,
+          timeoutHandle: setTimeout(() => {
+            this._logger.warn?.("Call timed out", {
+              messageId: msgId,
+              method: ctxvals.method,
+              timeoutMs,
+            });
+            fail(
+              new TimeoutError(
+                `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
+              ),
+            );
+          }, timeoutMs),
           method: ctxvals.method,
           sentAt: Date.now(),
+        };
+
+        // Every early end goes through the entry's reject, not the
+        // executor's: close() swaps the entry's resolve and reject for ones
+        // that also tell it the call is over (report H7).
+        const fail = (err: Error) => {
+          clearTimeout(pending.timeoutHandle);
+          pending.removeAbortListener?.();
+          if (this._pendingCalls.get(msgId) === pending) {
+            this._pendingCalls.delete(msgId);
+          }
+          pending.reject(err);
         };
 
         // Abort signal support
         if (options.signal) {
           if (options.signal.aborted) {
-            clearTimeout(timeoutHandle);
-            reject(options.signal.reason ?? new Error("Aborted"));
+            fail(options.signal.reason ?? new Error("Aborted"));
             return;
           }
-          const abortHandler = () => {
-            clearTimeout(timeoutHandle);
-            this._pendingCalls.delete(msgId);
-            reject(options.signal?.reason ?? new Error("Aborted"));
-          };
+          const abortHandler = () =>
+            fail(options.signal?.reason ?? new Error("Aborted"));
           options.signal.addEventListener("abort", abortHandler, {
             once: true,
           });
@@ -885,8 +903,6 @@ export class BrowserOCPPClient<
         this.emit("call", message);
       });
     });
-
-    return callResult;
   }
 
   /**

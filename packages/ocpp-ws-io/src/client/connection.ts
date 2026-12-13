@@ -181,7 +181,16 @@ export async function closeClient(
     force = false,
   } = options;
 
-  if (client.closePromise) return client.closePromise;
+  if (client.closePromise) {
+    // force ends a close already in progress instead of joining it (report
+    // H7): it stops the wait for pending calls, or, once the close frame is
+    // out, drops the socket instead of waiting for the peer's reply.
+    if (force) {
+      if (client.endCloseWait) client.endCloseWait();
+      else client.ws?.terminate();
+    }
+    return client.closePromise;
+  }
 
   // Recorded before any await so an in-flight reconnect attempt can see it.
   client.closeRequested = true;
@@ -242,6 +251,7 @@ async function closeConnection(
     });
   }
 
+  let forced = force;
   if (!force && awaitPending) {
     // Wait for pending calls to resolve, and for the answers to the peer's
     // calls already being handled, at most callTimeoutMs: without these, a
@@ -264,10 +274,17 @@ async function closeConnection(
         }),
     );
     if (pendingPromises.length > 0 || answering.length > 0) {
-      await Promise.allSettled([
-        ...pendingPromises,
-        waitForAnswers(answering, client.options.callTimeoutMs),
-      ]);
+      await new Promise<void>((resolve) => {
+        client.endCloseWait = () => {
+          forced = true;
+          resolve();
+        };
+        void Promise.allSettled([
+          ...pendingPromises,
+          waitForAnswers(answering, client.options.callTimeoutMs),
+        ]).then(() => resolve());
+      });
+      client.endCloseWait = null;
     }
   }
 
@@ -295,7 +312,7 @@ async function closeConnection(
 
     client.ws.on("close", onClose);
 
-    if (force) {
+    if (forced) {
       client.ws.terminate();
     } else {
       client.ws.close(isValidStatusCode(code) ? code : 1000, reason);

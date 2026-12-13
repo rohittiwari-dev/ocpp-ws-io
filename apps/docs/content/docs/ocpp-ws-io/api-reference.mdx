@@ -258,6 +258,8 @@ By default (`awaitPending: true`), `close()` waits before closing the socket, so
 
 `server.close()` closes each connection this way. A call that arrives once `close()` has begun is not handled.
 
+A call that times out or is aborted during the wait counts as answered, so the wait never outlasts the slowest call's own timeout. `close({ force: true })` drops the connection at once, and also ends a `close()` that is still waiting: both promises resolve once the socket is gone. The same holds for `server.close({ force: true })` during a `server.close()`, and for `BrowserOCPPClient`.
+
 ```typescript
 // Graceful close (waits for pending calls, sends 1000 code)
 await client.close({ code: 1000, reason: 'Normal Closure' });
@@ -552,7 +554,7 @@ See [Security Event Monitoring](/docs/ocpp-ws-io/security#security-event-monitor
 
 #### `sendToClient(identity, protocol?, method, params, options?)`
 
-Helper method to dispatch an outgoing RPC call to a specific connected client by its `identity`. Throws an error if the station is not connected. Matches the `client.call()` signature and supports `timeoutMs` in the options argument.
+Helper method to dispatch an outgoing RPC call to a specific connected client by its `identity`. Rejects with `Client <identity> not found` if no node has the station, unless a plugin answers through `onClientNotFound`. `replayBufferPlugin` does: it queues the command and resolves with a Queued response. Matches the `client.call()` signature and supports `timeoutMs` in the options argument.
 
 ```typescript
 const result = await server.sendToClient(

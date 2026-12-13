@@ -156,6 +156,7 @@ export {
   type TypedEventEmitter,
   type UncheckedAction,
   type UncheckedHandler,
+  type UnroutableCall,
   type WildcardHandler,
   type WireCall,
   type WsClientOptions,

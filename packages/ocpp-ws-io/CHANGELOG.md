@@ -1,5 +1,27 @@
 # ocpp-ws-io
 
+## Unreleased
+
+Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
+
+### Changed
+
+- **What an `outgoing_call` middleware returns resolves `call()`.** The value was dropped, and `call()` always resolved with the charger's answer. A middleware that returns a value now replaces the result. One that returns nothing passes the outcome on, result or error, so `await next();` with no `return` behaves as before. On `OCPPClient`, the server's connections and `BrowserOCPPClient`.
+- **A middleware that catches the error from `next()` keeps its own result.** After every middleware, the chain awaited `next()` again, so a middleware that caught the error and returned a value had it replaced by the error. The chain now awaits `next()` itself only when the middleware never read it.
+- **A call on a closed connection runs the outgoing middleware.** Without `offlineQueue`, a call on a connection that was closing or closed failed before the middleware ran, so no plugin could answer it. It now runs the chain, and fails with the same `Cannot call: client is in state <state>` unless a middleware answers. A logging middleware sees these calls. A call made while connecting still fails at once.
+
+### Added
+
+- **`onClientNotFound` plugin hook.** It runs when `server.sendToClient()` names a charger that no node has. A plugin returns a response to resolve the caller with it, or `undefined` to pass. With no plugin answering, `sendToClient()` rejects with `Client <identity> not found` as before. Its argument is the new `UnroutableCall` type.
+- **`ReplayRedisLike.expire`, optional.** With it, `replayBufferPlugin` sets each queue to expire after `maxQueueAgeMs`, so a queue whose charger never returns does not stay in Redis.
+
+### Fixed
+
+- **`close()` no longer hangs on a call that times out or is aborted while it waits** (H7). `close()` waits for this side's pending calls. A call that timed out or was aborted during that wait never told it so, and `close()` stayed pending with the client stuck in CLOSING. `server.close()` hung the same way, since it closes each connection like this. Every way a call ends now counts as answered. On `OCPPClient`, the server's connections and `BrowserOCPPClient`.
+- **`close({ force: true })` ends a close already in progress.** It returned the same pending promise as the first `close()`. It now stops that wait and drops the socket, and both promises resolve. `server.close({ force: true })` during a `server.close()` force-closes the connections that close is waiting on.
+- **`fastify.close()` returns while a charger is connected** (H6). `ocppFastifyPlugin` closed the OCPP server in an `onClose` hook. Fastify runs that after it closes its HTTP server, and that close waits for every open socket, chargers included, so `fastify.close()` never finished. The plugin now closes the OCPP server in `preClose`.
+- **`replayBufferPlugin` queues commands for an offline charger** (H3, M5). It never queued anything. `sendToClient()` to a disconnected charger threw `Client <identity> not found` before any plugin ran. A call on a stored connection threw before the middleware ran. A call cut off by a dropped socket rejected with `Connection closed (1006: )`, which the plugin's text match missed, and its synthetic answer was then dropped by the middleware chain. The plugin now decides by the connection's state, answers `sendToClient()` through `onClientNotFound`, and resolves the caller with `{ status: "Queued" }` in all three cases. A replay that fails again goes back to the queue with its attempt count and its original queue time, so `maxReplayAttempts` and `maxQueueAgeMs` still hold.
+
 ## v3.1.1 - Security profile checks, reconnect backoff and calls that settle once (2026-12-12)
 
 Fixes from an audit of 3.1.0 and a run of field scenarios against it. Three changes can affect your code or a peer: a client refuses a `securityProfile` its other options do not meet; `maxReconnects` counts per outage, so a client that the CSMS keeps closing straight after it connects stops trying; and the server refuses a handshake overtaken by a newer connection for the same identity.

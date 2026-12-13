@@ -152,10 +152,17 @@ describe("replayBufferPlugin", () => {
     await new Promise((r) => setTimeout(r, 100));
 
     expect(callSpy).toHaveBeenCalledTimes(2);
-    expect(callSpy).toHaveBeenCalledWith("RemoteStopTransaction", {
-      transactionId: 1,
-    });
-    expect(callSpy).toHaveBeenCalledWith("UnlockConnector", { connectorId: 1 });
+    // The third argument marks the call as a replay for the interceptor.
+    expect(callSpy).toHaveBeenCalledWith(
+      "RemoteStopTransaction",
+      { transactionId: 1 },
+      {},
+    );
+    expect(callSpy).toHaveBeenCalledWith(
+      "UnlockConnector",
+      { connectorId: 1 },
+      {},
+    );
   });
 
   it("should skip unparseable queued messages", async () => {

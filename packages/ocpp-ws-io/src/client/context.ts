@@ -170,6 +170,8 @@ export interface ClientContext extends InboundContext {
   /** Set by close(), so a reconnect attempt already in flight stops. */
   closeRequested: boolean;
   closePromise: Promise<{ code: number; reason: string }> | null;
+  /** Set while close() waits for pending calls; force calls it to stop waiting. */
+  endCloseWait: (() => void) | null;
   /** When the current socket opened; anchors the handler grace window. */
   openedAt: number;
   /** Validators from the options; null resolves one per protocol. */

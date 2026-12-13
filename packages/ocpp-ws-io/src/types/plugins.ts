@@ -1,4 +1,5 @@
 /** Plugins and their hooks. */
+import type { CallOptions } from "./calls.js";
 import type { MessageEventPayload, SecurityEvent } from "./events.js";
 import type { HandshakeInfo } from "./handshake.js";
 import type { AnyOCPPProtocol, OCPPMessage } from "./protocol.js";
@@ -6,6 +7,16 @@ import type { OCPPServerStats, ServerOptions } from "./server.js";
 import type { TLSOptions } from "./transport.js";
 
 // ─── Plugin System ───────────────────────────────────────────────
+
+/** A sendToClient() call that no node could deliver: the charger is not connected. */
+export interface UnroutableCall {
+  identity: string;
+  method: string;
+  params: object;
+  /** The version given as sendToClient(identity, version, method, ...). */
+  version?: string | undefined;
+  options?: CallOptions | undefined;
+}
 
 /**
  * Plugin interface for extending OCPPServer functionality.
@@ -84,6 +95,17 @@ export interface OCPPPlugin<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   ): void;
   /** Called during server.close() for plugin cleanup */
   onClose?(): void | Promise<void>;
+  /**
+   * A `sendToClient()` call for a charger that is not connected to any node.
+   * With no plugin answering, the call rejects with "Client <identity> not
+   * found". Return a response object to resolve the caller's promise with it
+   * instead, as `replayBufferPlugin` does with its queued-offline response;
+   * return undefined to pass. Plugins are asked in registration order, and
+   * the first response wins. A hook that throws is logged and skipped.
+   */
+  onClientNotFound?(
+    call: UnroutableCall,
+  ): object | undefined | Promise<object | undefined>;
 
   // ─── Message Observation ───────────────────────────────────────
 

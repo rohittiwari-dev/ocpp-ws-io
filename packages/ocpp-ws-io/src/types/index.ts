@@ -72,7 +72,11 @@ export type {
   LoggingConfig,
 } from "./logger.js";
 export type { MiddlewareContext, WireCall } from "./middleware.js";
-export type { OCPPPlugin, PluginHookResult } from "./plugins.js";
+export type {
+  OCPPPlugin,
+  PluginHookResult,
+  UnroutableCall,
+} from "./plugins.js";
 export type {
   AnyOCPPProtocol,
   KnownProtocol,

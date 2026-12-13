@@ -159,6 +159,7 @@ export class OCPPClient<
   protected _pongTimer: ReturnType<typeof setTimeout> | null = null;
   private _closePromise: Promise<{ code: number; reason: string }> | null =
     null;
+  private _endCloseWait: (() => void) | null = null;
   private _reconnectAttempt = 0;
   /**
    * Set by close(), cleared by connect(). A reconnect timer that has already
@@ -1141,6 +1142,12 @@ export class OCPPClient<
       },
       set closePromise(closing) {
         client._closePromise = closing;
+      },
+      get endCloseWait() {
+        return client._endCloseWait;
+      },
+      set endCloseWait(end) {
+        client._endCloseWait = end;
       },
       get openedAt() {
         return client._openedAt;

@@ -11,7 +11,9 @@ import type {
 } from "../types/handlers.js";
 import type { JsonObject } from "../types/json.js";
 import type { LoggerLike } from "../types/logger.js";
+import type { OCPPPlugin, UnroutableCall } from "../types/plugins.js";
 import type { AnyOCPPProtocol, KnownProtocol } from "../types/protocol.js";
+import { reportPluginError } from "./plugin-hooks.js";
 import {
   canRoutePresence,
   lookupPresence,
@@ -47,6 +49,8 @@ export interface MessagingContext<P extends AnyOCPPProtocol> {
   readonly remoteCallGraceMs: number | undefined;
   /** Whether a node still advertises itself (the server's cached check). */
   isNodeAlive(nodeId: string): Promise<boolean>;
+  /** Asked, in order, for a call to a charger no node has (onClientNotFound). */
+  readonly plugins: readonly OCPPPlugin<P>[];
 }
 
 /** A version-named call has its action, a string, where the other has params. */
@@ -115,7 +119,13 @@ export async function routeCall<P extends AnyOCPPProtocol>(
         nodeId,
       });
       removePresenceFenced(ctx.presence, identity, nodeId);
-      throw new Error(`Client ${identity} not found`);
+      return await clientNotFound(ctx, {
+        identity,
+        method,
+        params: params ?? {},
+        version,
+        options,
+      });
     }
     if (nodeId) {
       const correlationId = createId();
@@ -182,7 +192,34 @@ export async function routeCall<P extends AnyOCPPProtocol>(
   // For now, we only broadcast if explicitly called via .broadcast()
   // But if we want comprehensive routing, we could broadcast here.
   // Ideally, sendToClient implies targeted. If not found, we throw or return false.
-  throw new Error(`Client ${identity} not found`);
+  return await clientNotFound(ctx, {
+    identity,
+    method,
+    params: params ?? {},
+    version,
+    options,
+  });
+}
+
+/**
+ * A call no node can deliver: the first plugin whose onClientNotFound returns
+ * a response answers it (replayBufferPlugin queues the command and answers
+ * "Queued"), otherwise it rejects with "Client <identity> not found".
+ */
+async function clientNotFound<P extends AnyOCPPProtocol>(
+  ctx: MessagingContext<P>,
+  call: UnroutableCall,
+): Promise<object> {
+  for (const plugin of ctx.plugins) {
+    if (!plugin.onClientNotFound) continue;
+    try {
+      const response = await plugin.onClientNotFound(call);
+      if (response !== undefined) return response;
+    } catch (err) {
+      reportPluginError(ctx.logger, plugin.name, "onClientNotFound", err);
+    }
+  }
+  throw new Error(`Client ${call.identity} not found`);
 }
 
 /** routeCall, logging and swallowing a failure: undefined when the call failed. */
