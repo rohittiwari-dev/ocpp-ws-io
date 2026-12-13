@@ -27,17 +27,19 @@ export const statusMap21to16: Record<string, string> = {
 };
 
 /**
- * OCPP 2.1 operationalStatus → OCPP 1.6 availability type mapping.
+ * OCPP 2.1 operationalStatus → OCPP 1.6 ChangeAvailability type. Both
+ * versions use Operative and Inoperative; Available and Unavailable are 1.6
+ * connector statuses, not availability types (report L7).
  */
 export const availabilityMap21to16: Record<string, string> = {
-  Operative: "Available",
-  Inoperative: "Unavailable",
+  Operative: "Operative",
+  Inoperative: "Inoperative",
 };
 
 /**
- * OCPP 1.6 availability type → OCPP 2.1 operationalStatus mapping.
+ * OCPP 1.6 ChangeAvailability type → OCPP 2.1 operationalStatus.
  */
 export const availabilityMap16to21: Record<string, string> = {
-  Available: "Operative",
-  Unavailable: "Inoperative",
+  Operative: "Operative",
+  Inoperative: "Inoperative",
 };

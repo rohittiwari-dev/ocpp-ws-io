@@ -30,6 +30,9 @@ import type { JsonObject } from "../src/types/json.js";
 import { OCPPServer } from "../src/server/server.js";
 import { OcppWsIoAdapter } from "../src/proxy/adapters/ocpp-ws-io.adapter.js";
 import { presets } from "../src/proxy/presets/index.js";
+import type { OCPPResponseType } from "../src/generated/index.js";
+import { corePreset } from "../src/proxy/presets/core.js";
+import { InMemorySessionStore } from "../src/proxy/core/session.js";
 import { OCPPProtocolProxy } from "../src/proxy/proxy.js";
 
 // Regressions for the 3.1.1 testing report (artifacts/duet-3-1-1/REPORT.md),
@@ -994,6 +997,7 @@ describe("L6, M10: 2.1 values 1.6 lacks are mapped on the way to a 1.6 charger",
   let charger: OCPPClient;
   let station: Promise<OCPPServerClient>;
   const resets: unknown[] = [];
+  const triggers: unknown[] = [];
 
   beforeAll(async () => {
     csms = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
@@ -1001,6 +1005,9 @@ describe("L6, M10: 2.1 values 1.6 lacks are mapped on the way to a 1.6 charger",
       csms.on("client", (client) => {
         client.handle("Authorize", () => ({
           idTokenInfo: { status: "NotAtThisLocation" },
+        }));
+        client.handle("TransactionEvent", () => ({
+          idTokenInfo: { status: "Accepted" },
         }));
         resolve(client);
       });
@@ -1026,6 +1033,10 @@ describe("L6, M10: 2.1 values 1.6 lacks are mapped on the way to a 1.6 charger",
       resets.push(params);
       return { status: "Accepted" };
     });
+    charger.handle("TriggerMessage", ({ params }) => {
+      triggers.push(params);
+      return { status: "Accepted" };
+    });
     await charger.connect();
   });
 
@@ -1045,5 +1056,159 @@ describe("L6, M10: 2.1 values 1.6 lacks are mapped on the way to a 1.6 charger",
     const res = await client.call("ocpp2.1", "Reset", { type: "Immediate" });
     expect(res.status).toBe("Accepted");
     expect(resets).toEqual([{ type: "Hard" }]);
+  });
+
+  test("M10: a Reset of one EVSE is refused, since 1.6 resets the whole station", async () => {
+    const client = await station;
+    const before = resets.length;
+    const res = await client.call("ocpp2.1", "Reset", {
+      type: "Immediate",
+      evseId: 1,
+    });
+    expect(res.status).toBe("Rejected");
+    expect(resets.length).toBe(before);
+  });
+
+  test("M10: Reset OnIdle is refused while a transaction runs, and is Soft once none does", async () => {
+    const client = await station;
+    const before = resets.length;
+    const { transactionId } = await charger.call("ocpp1.6", "StartTransaction", {
+      connectorId: 1,
+      idTag: "TAG1",
+      meterStart: 0,
+      timestamp: new Date().toISOString(),
+    });
+    const busy = await client.call("ocpp2.1", "Reset", { type: "OnIdle" });
+    expect(busy.status).toBe("Rejected");
+    expect(resets.length).toBe(before);
+
+    await charger.call("ocpp1.6", "StopTransaction", {
+      transactionId,
+      meterStop: 10,
+      timestamp: new Date().toISOString(),
+    });
+    const idle = await client.call("ocpp2.1", "Reset", { type: "OnIdle" });
+    expect(idle.status).toBe("Accepted");
+    expect(resets.slice(before)).toEqual([{ type: "Soft" }]);
+  });
+
+  test("M10: TriggerMessage values 1.6 lacks map to its own, or are answered NotImplemented", async () => {
+    const client = await station;
+    const answers = [];
+    for (const requestedMessage of [
+      "TransactionEvent",
+      "LogStatusNotification",
+      "SignV2GCertificate",
+    ] as const) {
+      answers.push(
+        (await client.call("ocpp2.1", "TriggerMessage", { requestedMessage }))
+          .status,
+      );
+    }
+    expect(answers).toEqual(["Accepted", "Accepted", "NotImplemented"]);
+    expect(triggers).toEqual([
+      { requestedMessage: "MeterValues" },
+      { requestedMessage: "DiagnosticsStatusNotification" },
+    ]);
+  });
+});
+
+describe("TranslationReply: a call mapper answers the call itself", () => {
+  test("an upstream reply reaches the charger, passes middleware, and the CSMS sees nothing", async () => {
+    const csmsCalls: string[] = [];
+    const csms = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
+    csms.on("client", (client) => {
+      client.handle((ctx) => {
+        csmsCalls.push(ctx.method);
+        return {};
+      });
+    });
+    const csmsPort = ((await csms.listen(0)).address() as AddressInfo).port;
+    const seen: string[] = [];
+    const proxy = new OCPPProtocolProxy({
+      upstreamEndpoint: `ws://localhost:${csmsPort}`,
+      upstreamProtocol: "ocpp2.1",
+      middlewares: [
+        async (message, _context, direction, phase) => {
+          seen.push(`${direction}:${phase}:${message.type}`);
+          return undefined;
+        },
+      ],
+    });
+    proxy.translate({
+      upstream: {
+        "ocpp1.6:Heartbeat": () => ({
+          reply: { currentTime: "2026-12-13T00:00:00.000Z" },
+        }),
+      },
+    });
+    const adapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+    await proxy.listenOnAdapter(adapter);
+    const proxyPort = (adapter.httpServer?.address() as AddressInfo).port;
+    const charger = new OCPPClient({
+      identity: "REPLY-CP",
+      endpoint: `ws://localhost:${proxyPort}`,
+      protocols: ["ocpp1.6"],
+      strictMode: true,
+      reconnect: false,
+      logging: false,
+    });
+    try {
+      await charger.connect();
+      const res = await charger.call("ocpp1.6", "Heartbeat", {});
+      expect(res).toEqual({ currentTime: "2026-12-13T00:00:00.000Z" });
+      expect(csmsCalls).toEqual([]);
+      expect(seen).toEqual(["upstream:pre:2", "response:post:3"]);
+    } finally {
+      await charger.close({ force: true }).catch(() => {});
+      await proxy.close();
+      await csms.close({ force: true });
+    }
+  });
+});
+
+describe("X3: 1.6 transaction ids are not reused after a restart", () => {
+  const answer = corePreset.responses?.["ocpp2.1:TransactionEventResponse"];
+  const start = (session: InMemorySessionStore) => ({
+    identity: "X3-CP",
+    sourceProtocol: "ocpp1.6",
+    targetProtocol: "ocpp2.1",
+    session,
+    call: {
+      original: { action: "StartTransaction", payload: { connectorId: 1 } },
+      translated: {
+        action: "TransactionEvent",
+        payload: { transactionInfo: { transactionId: "x3-uuid" } },
+      },
+    },
+  });
+  const transactionIdOf = async (session: InMemorySessionStore) =>
+    (
+      (await answer?.(
+        { idTokenInfo: { status: "Accepted" } },
+        start(session),
+      )) as OCPPResponseType<"ocpp1.6", "StartTransaction">
+    ).transactionId;
+
+  test("by default ids start at the seconds since 2020, within 32 bits", async () => {
+    const secondsSince2020 = Math.floor(
+      (Date.now() - Date.UTC(2020, 0, 1)) / 1000,
+    );
+    const id = await transactionIdOf(new InMemorySessionStore());
+    // Seeded when the module loaded, earlier in this run.
+    expect(id).toBeGreaterThan(secondsSince2020 - 3600);
+    expect(id).toBeLessThan(2 ** 31);
+  });
+
+  test("a session store with nextTransactionId() supplies the ids", async () => {
+    const asked: string[] = [];
+    class CountingStore extends InMemorySessionStore {
+      async nextTransactionId(identity: string) {
+        asked.push(identity);
+        return 7000;
+      }
+    }
+    expect(await transactionIdOf(new CountingStore())).toBe(7000);
+    expect(asked).toEqual(["X3-CP"]);
   });
 });

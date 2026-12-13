@@ -28,6 +28,14 @@ export interface ISessionStore {
    * Clear all session data for a specific identity (e.g. on disconnect).
    */
   clear(identity: string): Promise<void>;
+
+  /**
+   * Optional. The next 1.6 transaction id to give this charger. A store that
+   * outlives the proxy (Redis INCR, a database sequence) keeps a restarted
+   * proxy from giving a charger an id it already used. Without it, the core
+   * preset counts up from the seconds since 2020-01-01 at start-up.
+   */
+  nextTransactionId?(identity: string): Promise<number>;
 }
 
 export class InMemorySessionStore implements ISessionStore {

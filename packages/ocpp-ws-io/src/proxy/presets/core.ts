@@ -7,10 +7,16 @@ import type { ProxyPayload, TranslationMap } from "../core/types.js";
 import { statusMap16to21 } from "./status-enums.js";
 
 /**
- * Auto-incrementing transaction ID counter.
- * In production, replace with a persistent store (e.g. Redis INCR).
+ * The next 1.6 transaction id when the session store has no
+ * nextTransactionId(). It starts at the seconds since 2020-01-01, so a
+ * restarted proxy gives higher ids than before, unless it gave more than one
+ * a second on average (report X3). Counted from 2020, not 1970, it fits the
+ * 32-bit integer many chargers keep it in until 2088.
  */
-let txIdCounter = 1;
+let txIdCounter = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 1000);
+
+/** Session key: the 1.6 ids of transactions started on this connection and not yet stopped. */
+const OPEN_TRANSACTIONS = "openTransactions";
 
 /**
  * Core profile preset — the only mandatory OCPP 1.6 profile.
@@ -195,27 +201,47 @@ export const corePreset: Partial<TranslationMap> = {
             : "Inoperative",
       },
     }),
-    "ocpp2.1:Reset": (params) => ({
-      action: "Reset",
-      payload: {
-        // 1.6 has Hard and Soft only. Immediate and ImmediateAndResume end
-        // transactions at once, as Hard does (report M10).
-        type: params.type === "OnIdle" ? "Soft" : "Hard",
-      },
-    }),
+    "ocpp2.1:Reset": async (params, ctx) => {
+      // 1.6 resets only the whole station; a station refuses an EVSE reset it
+      // cannot do with Rejected (libocpp, B11.FR.10).
+      if (params.evseId !== undefined) return { reply: { status: "Rejected" } };
+      if (params.type === "OnIdle") {
+        // A 1.6 Soft reset stops running transactions (1.6 §5.14); OnIdle
+        // must not, so it is refused while one is open.
+        const open = await ctx.session.get<number[]>(
+          ctx.identity,
+          OPEN_TRANSACTIONS,
+        );
+        if (open && open.length > 0) return { reply: { status: "Rejected" } };
+      }
+      return {
+        action: "Reset",
+        payload: {
+          // 1.6 has Hard and Soft only. Immediate and ImmediateAndResume end
+          // transactions at once, as Hard does (report M10).
+          type: params.type === "OnIdle" ? "Soft" : "Hard",
+        },
+      };
+    },
     "ocpp2.1:UnlockConnector": (params) => ({
       action: "UnlockConnector",
       payload: {
         connectorId: params.connectorId || params.evseId || 1,
       },
     }),
-    "ocpp2.1:TriggerMessage": (params) => ({
-      action: "TriggerMessage",
-      payload: {
-        requestedMessage: params.requestedMessage,
-        connectorId: params.evse?.connectorId || params.evse?.id,
-      },
-    }),
+    "ocpp2.1:TriggerMessage": (params) => {
+      const requestedMessage = triggers[params.requestedMessage];
+      // A message 1.6 lacks is answered NotImplemented, as a station answers
+      // for a message it does not have (1.6 §5.17; libocpp for 2.x).
+      if (!requestedMessage) return { reply: { status: "NotImplemented" } };
+      return {
+        action: "TriggerMessage",
+        payload: {
+          requestedMessage,
+          connectorId: params.evse?.connectorId || params.evse?.id,
+        },
+      };
+    },
   },
   responses: {
     "ocpp2.1:BootNotificationResponse": (params) => ({
@@ -241,6 +267,18 @@ export const corePreset: Partial<TranslationMap> = {
       const answered = ctx.call?.original.action;
       if (answered === "MeterValues") return {};
       if (answered === "StopTransaction") {
+        const stopped = ctx.call?.original.payload.transactionId;
+        const open = await ctx.session.get<number[]>(
+          ctx.identity,
+          OPEN_TRANSACTIONS,
+        );
+        if (open) {
+          await ctx.session.set(
+            ctx.identity,
+            OPEN_TRANSACTIONS,
+            open.filter((id) => id !== stopped),
+          );
+        }
         return params.idTokenInfo ? { idTagInfo: { status } } : {};
       }
 
@@ -253,7 +291,9 @@ export const corePreset: Partial<TranslationMap> = {
       const uuid = ctx.call
         ? startedTransactionId(ctx.call.translated.payload)
         : pending?.uuid;
-      const numericTxId = txIdCounter++;
+      const numericTxId = ctx.session.nextTransactionId
+        ? await ctx.session.nextTransactionId(ctx.identity)
+        : txIdCounter++;
 
       if (uuid) {
         await ctx.session.set(
@@ -268,6 +308,13 @@ export const corePreset: Partial<TranslationMap> = {
         );
       }
       if (pending) await ctx.session.delete(ctx.identity, "pendingStartTx");
+      const open =
+        (await ctx.session.get<number[]>(ctx.identity, OPEN_TRANSACTIONS)) ??
+        [];
+      await ctx.session.set(ctx.identity, OPEN_TRANSACTIONS, [
+        ...open,
+        numericTxId,
+      ]);
 
       return {
         idTagInfo: { status },
@@ -438,4 +485,35 @@ const authStatuses: Record<AuthStatus21, AuthStatus16> = {
   NotAtThisLocation: "Invalid",
   NotAtThisTime: "Invalid",
   Unknown: "Invalid",
+};
+
+type Trigger21 = OCPPRequestType<
+  "ocpp2.1",
+  "TriggerMessage"
+>["requestedMessage"];
+type Trigger16 = OCPPRequestType<
+  "ocpp1.6",
+  "TriggerMessage"
+>["requestedMessage"];
+
+/**
+ * 2.1 trigger values as 1.6 ones (report M10). TransactionEvent becomes
+ * MeterValues, which the proxy sends on as a TransactionEvent; LogStatusNotification
+ * becomes DiagnosticsStatusNotification, which the firmware preset sends on as
+ * LogStatusNotification. null: 1.6 has no such message.
+ */
+const triggers: Record<Trigger21, Trigger16 | null> = {
+  BootNotification: "BootNotification",
+  FirmwareStatusNotification: "FirmwareStatusNotification",
+  Heartbeat: "Heartbeat",
+  LogStatusNotification: "DiagnosticsStatusNotification",
+  MeterValues: "MeterValues",
+  StatusNotification: "StatusNotification",
+  TransactionEvent: "MeterValues",
+  CustomTrigger: null,
+  PublishFirmwareStatusNotification: null,
+  SignChargingStationCertificate: null,
+  SignCombinedCertificate: null,
+  SignV2G20Certificate: null,
+  SignV2GCertificate: null,
 };

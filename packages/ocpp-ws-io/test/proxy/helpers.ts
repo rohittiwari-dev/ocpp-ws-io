@@ -49,6 +49,10 @@ export function calls(
       context: TranslationContext,
     ) => {
       const result = await mapper(params as never, context);
+      if ("reply" in result) {
+        // A reply is not a translated call: test it through the translator.
+        throw new Error(`${key} replied instead of translating`);
+      }
       return { ...result, payload: result.payload as Out };
     };
   }

@@ -50,10 +50,16 @@ describe("Status Enum Mappings", () => {
   });
 
   it("should map availability types bidirectionally", () => {
-    expect(availabilityMap21to16["Operative"]).toBe("Available");
-    expect(availabilityMap21to16["Inoperative"]).toBe("Unavailable");
-    expect(availabilityMap16to21["Available"]).toBe("Operative");
-    expect(availabilityMap16to21["Unavailable"]).toBe("Inoperative");
+    // 1.6 ChangeAvailability and 2.1 operationalStatus both use Operative and
+    // Inoperative (report L7).
+    expect(availabilityMap21to16).toEqual({
+      Operative: "Operative",
+      Inoperative: "Inoperative",
+    });
+    expect(availabilityMap16to21).toEqual({
+      Operative: "Operative",
+      Inoperative: "Inoperative",
+    });
   });
 });
 
@@ -287,8 +293,12 @@ describe("Core Preset — Downstream routing", () => {
       },
       makeCtx(),
     );
-    expect(result.action).toBe("RemoteStartTransaction");
-    expect(result.payload).toEqual({ connectorId: 2, idTag: "TAG1" });
+    expect(result).toEqual({
+      type: MessageType.CALL,
+      messageId: "m1",
+      action: "RemoteStartTransaction",
+      payload: { connectorId: 2, idTag: "TAG1" },
+    });
   });
 
   it("RequestStopTransaction becomes RemoteStopTransaction", async () => {
@@ -303,8 +313,12 @@ describe("Core Preset — Downstream routing", () => {
       },
       ctx,
     );
-    expect(result.action).toBe("RemoteStopTransaction");
-    expect(result.payload).toEqual({ transactionId: 42 });
+    expect(result).toEqual({
+      type: MessageType.CALL,
+      messageId: "m2",
+      action: "RemoteStopTransaction",
+      payload: { transactionId: 42 },
+    });
   });
 });
 

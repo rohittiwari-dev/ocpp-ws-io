@@ -121,6 +121,15 @@ export class OCPPProtocolProxy extends EventEmitter {
               preMsg as Extract<OCPPMessage, { type: MessageType.CALL }>,
               context,
             );
+            if (translatedCall.type === MessageType.CALLRESULT) {
+              // The mapper answered the call itself: nothing goes to the CSMS.
+              return await this.executeMiddlewares(
+                translatedCall,
+                context,
+                "response",
+                "post",
+              );
+            }
 
             // Post-middleware
             const postMsg = await this.executeMiddlewares(
@@ -253,6 +262,16 @@ export class OCPPProtocolProxy extends EventEmitter {
             preMsg as Extract<OCPPMessage, { type: MessageType.CALL }>,
             context,
           );
+          if (translated.type === MessageType.CALLRESULT) {
+            // The mapper answered the call itself: nothing goes to the charger.
+            const reply = await this.executeMiddlewares(
+              translated,
+              context,
+              "response",
+              "post",
+            );
+            return (reply as ResultMessage).payload;
+          }
 
           const postMsg = await this.executeMiddlewares(
             translated,

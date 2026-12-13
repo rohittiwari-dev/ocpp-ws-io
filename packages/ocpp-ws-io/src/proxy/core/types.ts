@@ -72,6 +72,16 @@ export interface AnsweredCall {
  */
 export type TranslationResult = { action?: string; payload: object };
 
+/**
+ * What a call mapper returns to answer the call itself: nothing is sent on, and
+ * the sender gets `reply` as the answer. For a call the other side cannot
+ * take, such as a 2.1 Reset of one EVSE, which 1.6 has no way to do.
+ */
+export interface TranslationReply<R extends object = object> {
+  /** The answer, in the protocol of the call's sender. */
+  reply: R;
+}
+
 export type MiddlewarePhase = "pre" | "post";
 export type MiddlewareDirection =
   | "upstream"
@@ -128,17 +138,30 @@ export type RequestAt<K> =
     ? OCPPRequestType<V, M>
     : never;
 
+/** The response of the action an ActionKey names: what a mapper may reply. */
+export type AnswerAt<K> =
+  K extends `${infer V extends OCPPProtocolKey}:${infer M}`
+    ? OCPPResponseType<V, M>
+    : never;
+
 /** The response of the action a ResponseKey names. */
 export type ResponseAt<K> =
   K extends `${infer V extends OCPPProtocolKey}:${infer M}Response`
     ? OCPPResponseType<V, M>
     : never;
 
-/** Translates a call; its params are the request of the action it is keyed by. */
-export type CallMapper<P> = (
+/**
+ * Translates a call; its params are the request of the action it is keyed by.
+ * It returns the call to send on, or a reply (the response of that action) to
+ * answer the call without sending it.
+ */
+export type CallMapper<P, R extends object = object> = (
   params: P,
   context: TranslationContext,
-) => TranslationResult | Promise<TranslationResult>;
+) =>
+  | TranslationResult
+  | TranslationReply<R>
+  | Promise<TranslationResult | TranslationReply<R>>;
 
 /** Translates an answer; its params are the response it is keyed by. */
 export type ResponseMapper<P> = (
@@ -168,10 +191,10 @@ export type ErrorMapper = (
  */
 export type TranslationMap = {
   /** EVSE -> CSMS call mappers, keyed by `sourceProtocol:Action` */
-  upstream: { [K in ActionKey]?: CallMapper<RequestAt<K>> };
+  upstream: { [K in ActionKey]?: CallMapper<RequestAt<K>, AnswerAt<K>> };
 
   /** CSMS -> EVSE call mappers, keyed by `targetProtocol:Action` */
-  downstream: { [K in ActionKey]?: CallMapper<RequestAt<K>> };
+  downstream: { [K in ActionKey]?: CallMapper<RequestAt<K>, AnswerAt<K>> };
 
   /**
    * Answer mappers, keyed by the answer they receive: `targetProtocol:ActionResponse`

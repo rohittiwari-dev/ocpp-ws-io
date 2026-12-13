@@ -345,6 +345,22 @@ type TranslationResult = {
 };
 ```
 
+Or, to answer the call itself, a `TranslationReply`. Nothing is sent on, and the sender gets `reply` as its answer. The reply is typed as the response of the action the key names, so `"ocpp2.1:Reset"` can only reply with a 2.1 ResetResponse:
+
+```typescript
+proxy.translate({
+  downstream: {
+    // 1.6 resets only the whole station.
+    "ocpp2.1:Reset": (params) =>
+      params.evseId !== undefined
+        ? { reply: { status: "Rejected" } }
+        : { action: "Reset", payload: { type: "Hard" } },
+  },
+});
+```
+
+A reply passes through the `response` `post` middleware, like any answer.
+
 Mappers can be **synchronous** or **async** — use async when you need to look up state from the session store.
 
 ---
@@ -461,7 +477,7 @@ const proxy = new OCPPProtocolProxy({
 
 The proxy uses an `ISessionStore` to maintain state across correlated messages. This is critical for:
 
-- **Transaction ID mapping** — OCPP 1.6 uses auto-incrementing integers, OCPP 2.1 uses UUID strings
+- **Transaction ID mapping** — OCPP 1.6 uses integers, OCPP 2.1 uses UUID strings
 - **Pending call correlation** — Linking `StartTransaction` to its `TransactionEventResponse`
 - **Custom state** — Store anything you need for your translation logic
 
@@ -473,10 +489,18 @@ interface ISessionStore {
   get<T extends ProxyValue = ProxyValue>(identity: string, key: string): Promise<T | undefined>;
   delete(identity: string, key: string): Promise<void>;
   clear(identity: string): Promise<void>;
+  nextTransactionId?(identity: string): Promise<number>;
 }
 ```
 
 `ProxyValue` is a JSON value, or `undefined` for a field left out.
+
+### Transaction IDs
+
+The core preset gives each 1.6 StartTransaction an integer transaction ID. Only the charger and the proxy see it; the CSMS sees the 2.1 UUID. A charger may still hold messages for an old transaction ID, so a restarted proxy must not give it that ID again.
+
+- **Default.** IDs count up from the seconds since 2020-01-01 when the proxy started. A restart gives higher IDs than before, unless the proxy gave out more than one ID a second on average. The IDs fit a 32-bit integer until 2088.
+- **`nextTransactionId(identity)`.** A session store that has this method supplies the IDs instead, such as from Redis `INCR` or a database sequence. It survives restarts and is shared by several proxy instances.
 
 ### Default: InMemorySessionStore
 
@@ -524,6 +548,11 @@ class RedisSessionStore implements ISessionStore {
   async clear(identity: string): Promise<void> {
     const keys = await this.redis.keys(`ocpp-proxy:${identity}:*`);
     if (keys.length) await this.redis.del(...keys);
+  }
+
+  // Outside the session's keys, so clear() on disconnect keeps the count.
+  async nextTransactionId(identity: string): Promise<number> {
+    return this.redis.incr(`ocpp-proxy-txid:${identity}`);
   }
 }
 ```
@@ -667,6 +696,10 @@ Understanding what the proxy translates:
 | A `SignedData` sample, a `Temperature` or `RPM` sample | Left out | 2.1 has no number for a signed sample and no such measurands |
 | `idTagInfo.status` | 2.1 `NoCredit`, `NotAllowedTypeEVSE`, `NotAtThisLocation`, `NotAtThisTime`, `Unknown` become `Invalid` | They all mean "not allowed to charge" |
 | Reset `Hard` | 2.1 `Immediate` and `ImmediateAndResume` become `Hard`, `OnIdle` becomes `Soft` | 1.6 has Hard and Soft only |
+| Not sent | Reset with an `evseId` is answered `Rejected` | 1.6 resets only the whole station |
+| Not sent | Reset `OnIdle` is answered `Rejected` while a transaction started through this connection is open | A 1.6 Soft reset stops running transactions; OnIdle must not |
+| TriggerMessage `MeterValues`, `DiagnosticsStatusNotification` | 2.1 `TransactionEvent` and `LogStatusNotification` | The charger's answer comes back as a TransactionEvent (inside a transaction) and, with the firmware preset, as a LogStatusNotification |
+| Not sent | Other 2.1-only TriggerMessage values are answered `NotImplemented` | 1.6 has no such message |
 
 StartTransaction.conf carries the transaction id. StopTransaction.conf carries `idTagInfo` when the CSMS sent `idTokenInfo`, and MeterValues.conf is empty.
 

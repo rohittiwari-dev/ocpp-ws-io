@@ -8,6 +8,8 @@ import {
   type ResponseMapper,
   type TranslationContext,
   type TranslationMap,
+  type TranslationReply,
+  type TranslationResult,
 } from "./types.js";
 
 /**
@@ -16,6 +18,37 @@ import {
  * the message it is given, so its payload is the one that function expects.
  */
 type ByKey<F> = Record<string, F | undefined>;
+
+type CallMessage = Extract<OCPPMessage, { type: MessageType.CALL }>;
+/**
+ * A translated call: the call to send on, or a CALLRESULT when the mapper
+ * replied to it, which answers the sender with nothing sent on.
+ */
+type TranslatedCall = Extract<
+  OCPPMessage,
+  { type: MessageType.CALL | MessageType.CALLRESULT }
+>;
+
+/** The message a call mapper's result stands for. */
+function toMessage(
+  message: CallMessage,
+  translated: TranslationResult | TranslationReply,
+): TranslatedCall {
+  if ("reply" in translated) {
+    return {
+      type: MessageType.CALLRESULT,
+      messageId: message.messageId,
+      // A mapper builds a JSON object; the message carries it as one.
+      payload: translated.reply as ProxyPayload,
+    };
+  }
+  return {
+    type: MessageType.CALL,
+    messageId: message.messageId,
+    action: translated.action || message.action,
+    payload: translated.payload as ProxyPayload,
+  };
+}
 
 export class OCPPTranslator {
   /** Deprecated response keys already warned about, once each. */
@@ -47,9 +80,9 @@ export class OCPPTranslator {
   }
 
   public async translateUpstreamCall(
-    message: Extract<OCPPMessage, { type: MessageType.CALL }>,
+    message: CallMessage,
     context: TranslationContext,
-  ): Promise<Extract<OCPPMessage, { type: MessageType.CALL }>> {
+  ): Promise<TranslatedCall> {
     const key = `${context.sourceProtocol}:${message.action}`;
     const mappers: ByKey<CallMapper<never>> = this.translationMap.upstream;
     const mapper = mappers[key];
@@ -59,20 +92,13 @@ export class OCPPTranslator {
       return message;
     }
 
-    const translated = await mapper(message.payload as never, context);
-    return {
-      type: MessageType.CALL,
-      messageId: message.messageId,
-      action: translated.action || message.action,
-      // A mapper builds a JSON object; the message carries it as one.
-      payload: translated.payload as ProxyPayload,
-    };
+    return toMessage(message, await mapper(message.payload as never, context));
   }
 
   public async translateDownstreamCall(
-    message: Extract<OCPPMessage, { type: MessageType.CALL }>,
+    message: CallMessage,
     context: TranslationContext,
-  ): Promise<Extract<OCPPMessage, { type: MessageType.CALL }>> {
+  ): Promise<TranslatedCall> {
     const key = `${context.targetProtocol}:${message.action}`;
     const mappers: ByKey<CallMapper<never>> = this.translationMap.downstream;
     const mapper = mappers[key];
@@ -82,14 +108,7 @@ export class OCPPTranslator {
       return message;
     }
 
-    const translated = await mapper(message.payload as never, context);
-    return {
-      type: MessageType.CALL,
-      messageId: message.messageId,
-      action: translated.action || message.action,
-      // A mapper builds a JSON object; the message carries it as one.
-      payload: translated.payload as ProxyPayload,
-    };
+    return toMessage(message, await mapper(message.payload as never, context));
   }
 
   public async translateCallResult(
