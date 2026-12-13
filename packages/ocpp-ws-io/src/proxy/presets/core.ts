@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { TranslationMap } from "../core/types.js";
+import type {
+  OCPPRequestType,
+  OCPPResponseType,
+} from "../../generated/index.js";
+import type { ProxyPayload, TranslationMap } from "../core/types.js";
 import { statusMap16to21 } from "./status-enums.js";
 
 /**
@@ -93,24 +97,23 @@ export const corePreset: Partial<TranslationMap> = {
         ctx.identity,
         `txId_int2uuid_${numericId}`,
       );
+      // 1.6 leaves the reason out only when it is Local (1.6 §6.48).
+      const reason = stopReasons[params.reason ?? "Local"];
 
       return {
         action: "TransactionEvent",
         payload: {
           eventType: "Ended",
           timestamp: params.timestamp || new Date().toISOString(),
-          triggerReason: params.reason || "Local",
+          triggerReason: reason.trigger,
           seqNo: 1,
           transactionInfo: {
             transactionId: uuid || randomUUID(),
-            stoppedReason: params.reason || "Local",
+            stoppedReason: reason.stopped,
           },
-          idToken: params.idTag
-            ? {
-                idToken: params.idTag,
-                type: "ISO14443",
-              }
-            : undefined,
+          ...(params.idTag
+            ? { idToken: { idToken: params.idTag, type: "ISO14443" } }
+            : {}),
           meterValue: [
             {
               timestamp: params.timestamp || new Date().toISOString(),
@@ -134,6 +137,16 @@ export const corePreset: Partial<TranslationMap> = {
           )
         : undefined;
 
+      const meterValue = toMeterValues(params.meterValue || []);
+
+      // A TransactionEvent must name its transaction. Readings outside one, or
+      // for one the proxy does not know, go as 2.x MeterValues (report H5).
+      if (!uuid) {
+        return {
+          action: "MeterValues",
+          payload: { evseId: params.connectorId, meterValue },
+        };
+      }
       return {
         action: "TransactionEvent",
         payload: {
@@ -141,21 +154,12 @@ export const corePreset: Partial<TranslationMap> = {
           timestamp: new Date().toISOString(),
           triggerReason: "MeterValuePeriodic",
           seqNo: 0,
-          transactionInfo: uuid ? { transactionId: uuid } : undefined,
+          transactionInfo: { transactionId: uuid },
           evse: {
             id: params.connectorId,
             connectorId: params.connectorId,
           },
-          meterValue: (params.meterValue || []).map((mv) => ({
-            timestamp: mv.timestamp,
-            sampledValue: (mv.sampledValue || []).map((sv) => ({
-              value: sv.value,
-              measurand: sv.measurand || "Energy.Active.Import.Register",
-              unit: sv.unit,
-              context: sv.context,
-              location: sv.location,
-            })),
-          })),
+          ...(meterValue.length > 0 ? { meterValue } : {}),
         },
       };
     },
@@ -194,7 +198,9 @@ export const corePreset: Partial<TranslationMap> = {
     "ocpp2.1:Reset": (params) => ({
       action: "Reset",
       payload: {
-        type: params.type === "OnIdle" ? "Soft" : params.type,
+        // 1.6 has Hard and Soft only. Immediate and ImmediateAndResume end
+        // transactions at once, as Hard does (report M10).
+        type: params.type === "OnIdle" ? "Soft" : "Hard",
       },
     }),
     "ocpp2.1:UnlockConnector": (params) => ({
@@ -223,34 +229,48 @@ export const corePreset: Partial<TranslationMap> = {
     "ocpp2.1:StatusNotificationResponse": () => ({}),
     "ocpp2.1:AuthorizeResponse": (params) => ({
       idTagInfo: {
-        status: params.idTokenInfo?.status || "Accepted",
+        status: authStatuses[params.idTokenInfo?.status ?? "Accepted"],
       },
     }),
     "ocpp2.1:TransactionEventResponse": async (params, ctx) => {
+      const status = authStatuses[params.idTokenInfo?.status ?? "Accepted"];
+      // StartTransaction, StopTransaction and MeterValues all become a
+      // TransactionEvent. Only StartTransaction.conf carries a transaction id;
+      // StopTransaction.conf has an optional idTagInfo and MeterValues.conf
+      // nothing (report H4).
+      const answered = ctx.call?.original.action;
+      if (answered === "MeterValues") return {};
+      if (answered === "StopTransaction") {
+        return params.idTokenInfo ? { idTagInfo: { status } } : {};
+      }
+
+      // Without ctx.call (a translator driven by hand), the id comes from the
+      // session, as before.
       const pending = await ctx.session.get<{ uuid: string }>(
         ctx.identity,
         "pendingStartTx",
       );
+      const uuid = ctx.call
+        ? startedTransactionId(ctx.call.translated.payload)
+        : pending?.uuid;
       const numericTxId = txIdCounter++;
 
-      if (pending) {
+      if (uuid) {
         await ctx.session.set(
           ctx.identity,
           `txId_int2uuid_${numericTxId}`,
-          pending.uuid,
+          uuid,
         );
         await ctx.session.set(
           ctx.identity,
-          `txId_uuid2int_${pending.uuid}`,
+          `txId_uuid2int_${uuid}`,
           numericTxId,
         );
-        await ctx.session.delete(ctx.identity, "pendingStartTx");
       }
+      if (pending) await ctx.session.delete(ctx.identity, "pendingStartTx");
 
       return {
-        idTagInfo: {
-          status: params.idTokenInfo?.status || "Accepted",
-        },
+        idTagInfo: { status },
         transactionId: numericTxId,
       };
     },
@@ -309,4 +329,113 @@ export const corePreset: Partial<TranslationMap> = {
       };
     },
   },
+};
+
+/** The transaction id a TransactionEvent the proxy built carries. */
+function startedTransactionId(payload: ProxyPayload): string | undefined {
+  const info = payload.transactionInfo;
+  if (!info || typeof info !== "object" || Array.isArray(info))
+    return undefined;
+  const id = info.transactionId;
+  return typeof id === "string" ? id : undefined;
+}
+
+type StopReason16 = NonNullable<
+  OCPPRequestType<"ocpp1.6", "StopTransaction">["reason"]
+>;
+type TransactionEvent21 = OCPPRequestType<"ocpp2.1", "TransactionEvent">;
+type StoppedReason21 = NonNullable<
+  TransactionEvent21["transactionInfo"]["stoppedReason"]
+>;
+
+/**
+ * 1.6 stop reasons as 2.x's triggerReason and stoppedReason (report H5). The
+ * reasons 2.x shares keep their name as stoppedReason. HardReset and SoftReset
+ * both end a transaction on a Reset command, which 2.x calls ImmediateReset;
+ * 2.x has UnlockCommand only as a trigger. Trigger reasons follow EVerest's
+ * stop_reason_to_trigger_reason_enum.
+ */
+const stopReasons: Record<
+  StopReason16,
+  { trigger: TransactionEvent21["triggerReason"]; stopped: StoppedReason21 }
+> = {
+  DeAuthorized: { trigger: "Deauthorized", stopped: "DeAuthorized" },
+  EmergencyStop: { trigger: "AbnormalCondition", stopped: "EmergencyStop" },
+  EVDisconnected: { trigger: "EVCommunicationLost", stopped: "EVDisconnected" },
+  HardReset: { trigger: "ResetCommand", stopped: "ImmediateReset" },
+  Local: { trigger: "StopAuthorized", stopped: "Local" },
+  Other: { trigger: "AbnormalCondition", stopped: "Other" },
+  PowerLoss: { trigger: "AbnormalCondition", stopped: "PowerLoss" },
+  Reboot: { trigger: "ResetCommand", stopped: "Reboot" },
+  Remote: { trigger: "RemoteStop", stopped: "Remote" },
+  SoftReset: { trigger: "ResetCommand", stopped: "ImmediateReset" },
+  UnlockCommand: { trigger: "UnlockCommand", stopped: "Other" },
+};
+
+type MeterValue16 = OCPPRequestType<
+  "ocpp1.6",
+  "MeterValues"
+>["meterValue"][number];
+type MeterValue21 = OCPPRequestType<
+  "ocpp2.1",
+  "MeterValues"
+>["meterValue"][number];
+type SampledValue21 = MeterValue21["sampledValue"][number];
+
+/**
+ * 1.6 meter values in 2.x's form (report H5): the value as a number, the unit
+ * in unitOfMeasure. A signed reading has no number to send, and 2.x has no
+ * Temperature or RPM measurand, so those samples are left out, and so is a
+ * reading left with none.
+ */
+function toMeterValues(values: MeterValue16[]): MeterValue21[] {
+  return values.flatMap((mv) => {
+    const sampledValue = mv.sampledValue.flatMap((sv): SampledValue21[] => {
+      if (sv.format === "SignedData") return [];
+      if (sv.measurand === "Temperature" || sv.measurand === "RPM") {
+        return [];
+      }
+      const value = Number.parseFloat(sv.value);
+      if (!Number.isFinite(value)) return [];
+      return [
+        {
+          value,
+          measurand: sv.measurand || "Energy.Active.Import.Register",
+          ...(sv.context ? { context: sv.context } : {}),
+          ...(sv.location ? { location: sv.location } : {}),
+          ...(sv.phase ? { phase: sv.phase } : {}),
+          ...(sv.unit ? { unitOfMeasure: { unit: sv.unit } } : {}),
+        },
+      ];
+    });
+    return sampledValue.length > 0
+      ? [{ timestamp: mv.timestamp, sampledValue }]
+      : [];
+  });
+}
+
+type AuthStatus21 = OCPPResponseType<
+  "ocpp2.1",
+  "Authorize"
+>["idTokenInfo"]["status"];
+type AuthStatus16 = OCPPResponseType<
+  "ocpp1.6",
+  "Authorize"
+>["idTagInfo"]["status"];
+
+/**
+ * 2.x authorization statuses in 1.6 (report L6). Those 1.6 lacks all mean
+ * "not allowed to charge", which 1.6 says with Invalid, as CitrineOS does.
+ */
+const authStatuses: Record<AuthStatus21, AuthStatus16> = {
+  Accepted: "Accepted",
+  Blocked: "Blocked",
+  ConcurrentTx: "ConcurrentTx",
+  Expired: "Expired",
+  Invalid: "Invalid",
+  NoCredit: "Invalid",
+  NotAllowedTypeEVSE: "Invalid",
+  NotAtThisLocation: "Invalid",
+  NotAtThisTime: "Invalid",
+  Unknown: "Invalid",
 };

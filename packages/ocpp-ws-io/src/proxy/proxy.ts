@@ -183,6 +183,16 @@ export class OCPPProtocolProxy extends EventEmitter {
                 >,
                 translatedCall.action,
                 context,
+                {
+                  original: {
+                    action: (preMsg as CallMessage).action,
+                    payload: (preMsg as CallMessage).payload,
+                  },
+                  translated: {
+                    action: translatedCall.action,
+                    payload: translatedCall.payload,
+                  },
+                },
               );
 
             // Post-response middleware
@@ -293,6 +303,16 @@ export class OCPPProtocolProxy extends EventEmitter {
                 (postMsg as CallMessage).action,
                 downstreamCall.action,
                 context,
+                {
+                  original: {
+                    action: downstreamCall.action,
+                    payload: downstreamCall.payload,
+                  },
+                  translated: {
+                    action: (postMsg as CallMessage).action,
+                    payload: (postMsg as CallMessage).payload,
+                  },
+                },
               );
 
             const postResMsg = await this.executeMiddlewares(

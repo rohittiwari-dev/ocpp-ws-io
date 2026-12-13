@@ -1,4 +1,5 @@
 import {
+  type AnsweredCall,
   type CallMapper,
   type ErrorMapper,
   MessageType,
@@ -95,6 +96,7 @@ export class OCPPTranslator {
     message: Extract<OCPPMessage, { type: MessageType.CALLRESULT }>,
     originalAction: string,
     context: TranslationContext,
+    call?: AnsweredCall,
   ): Promise<Extract<OCPPMessage, { type: MessageType.CALLRESULT }>> {
     const responseKey = `${context.targetProtocol}:${originalAction}Response`;
     const responses: ByKey<ResponseMapper<never>> | undefined =
@@ -104,7 +106,7 @@ export class OCPPTranslator {
     if (responseMapper) {
       const translatedPayload = await responseMapper(
         message.payload as never,
-        context,
+        call ? { ...context, call } : context,
       );
       return {
         type: MessageType.CALLRESULT,
@@ -129,6 +131,7 @@ export class OCPPTranslator {
     sentAction: string,
     originalAction: string,
     context: TranslationContext,
+    call?: AnsweredCall,
   ): Promise<Extract<OCPPMessage, { type: MessageType.CALLRESULT }>> {
     const responses: ByKey<ResponseMapper<never>> | undefined =
       this.translationMap.responses;
@@ -152,7 +155,7 @@ export class OCPPTranslator {
     }
     const translatedPayload = await responseMapper(
       message.payload as never,
-      context,
+      call ? { ...context, call } : context,
     );
     return {
       type: MessageType.CALLRESULT,

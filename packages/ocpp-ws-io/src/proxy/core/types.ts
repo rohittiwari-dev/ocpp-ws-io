@@ -49,6 +49,21 @@ export interface TranslationContext {
   sourceProtocol: string;
   targetProtocol: string;
   session: ISessionStore;
+  /**
+   * Set for answer mappers: the call the answer replies to. Several 1.6 calls
+   * become one 2.x action (StartTransaction, StopTransaction and MeterValues
+   * all become TransactionEvent), so an answer's key alone cannot tell which
+   * call it answers.
+   */
+  call?: AnsweredCall | undefined;
+}
+
+/** The call an answer replies to, before and after translation. */
+export interface AnsweredCall {
+  /** The call as its sender sent it: `StartTransaction` from a 1.6 charger. */
+  original: { action: string; payload: ProxyPayload };
+  /** The call as it was sent on: `TransactionEvent` to a 2.1 CSMS. */
+  translated: { action: string; payload: ProxyPayload };
 }
 
 /**

@@ -217,12 +217,13 @@ describe("Core Preset — Downstream", () => {
     expect(result.payload.type).toBe("Soft");
   });
 
-  it("Reset: passes through Immediate/Hard", async () => {
+  // 1.6 has no Immediate: it is Hard there (report M10).
+  it("Reset: Immediate becomes Hard", async () => {
     const result = await down["ocpp2.1:Reset"](
       { type: "Immediate" },
       makeCtx(),
     );
-    expect(result.payload.type).toBe("Immediate");
+    expect(result.payload.type).toBe("Hard");
   });
 
   it("UnlockConnector: extracts connectorId", async () => {

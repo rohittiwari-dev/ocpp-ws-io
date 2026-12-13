@@ -1,7 +1,15 @@
 import type { AddressInfo } from "node:net";
 import Fastify from "fastify";
 import RedisMock from "ioredis-mock";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  describe,
+  expect,
+  test,
+  vi,
+} from "vitest";
 import WebSocket from "ws";
 import { RedisAdapter } from "../src/adapters/redis/index.js";
 import {
@@ -18,7 +26,11 @@ import {
   replayBufferPlugin,
 } from "../src/plugins/replay-buffer.js";
 import type { OCPPServerClient } from "../src/server/server-client.js";
+import type { JsonObject } from "../src/types/json.js";
 import { OCPPServer } from "../src/server/server.js";
+import { OcppWsIoAdapter } from "../src/proxy/adapters/ocpp-ws-io.adapter.js";
+import { presets } from "../src/proxy/presets/index.js";
+import { OCPPProtocolProxy } from "../src/proxy/proxy.js";
 
 // Regressions for the 3.1.1 testing report (artifacts/duet-3-1-1/REPORT.md),
 // each named by its finding ID.
@@ -740,5 +752,298 @@ describe("H2: each driver reads where a stream ends", () => {
     expect(await driver.xlastId?.("h2:s")).toBe("7-0");
     expect(await driver.xlastId?.("h2:empty")).toBeNull();
     expect(xRevRange).toHaveBeenCalledWith("h2:s", "+", "-", { COUNT: 1 });
+  });
+});
+
+describe("H4: the proxy answers each 1.6 transaction call with that call's answer", () => {
+  let csms: OCPPServer;
+  let proxy: OCPPProtocolProxy;
+  let charger: OCPPClient;
+
+  beforeAll(async () => {
+    csms = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
+    csms.on("client", (client) => {
+      // Lenient on purpose: this checks the answers, H5 checks the requests.
+      client.reconfigure({ strictMode: false });
+      client.handle("TransactionEvent", () => ({
+        idTokenInfo: { status: "Accepted" },
+      }));
+    });
+    const csmsPort = (
+      (await csms.listen(0)).address() as AddressInfo
+    ).port;
+    proxy = new OCPPProtocolProxy({
+      upstreamEndpoint: `ws://localhost:${csmsPort}`,
+      upstreamProtocol: "ocpp2.1",
+    });
+    proxy.translate({ ...presets.ocpp16_to_ocpp21 });
+    const adapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+    await proxy.listenOnAdapter(adapter);
+    const proxyPort = (adapter.httpServer?.address() as AddressInfo).port;
+    // A strict charger checks every answer against the 1.6 schema.
+    charger = new OCPPClient({
+      identity: "H4-CP",
+      endpoint: `ws://localhost:${proxyPort}`,
+      protocols: ["ocpp1.6"],
+      strictMode: true,
+      reconnect: false,
+      logging: false,
+    });
+    await charger.connect();
+  });
+
+  afterAll(async () => {
+    await charger?.close({ force: true }).catch(() => {});
+    await proxy?.close();
+    await csms?.close({ force: true });
+  });
+
+  const start = () =>
+    charger.call("StartTransaction", {
+      connectorId: 1,
+      idTag: "TAG1",
+      meterStart: 0,
+      timestamp: new Date().toISOString(),
+    });
+
+  test("StopTransaction and MeterValues get their own answers, and use no transaction id", async () => {
+    const first = await start();
+    expect(first.idTagInfo.status).toBe("Accepted");
+
+    const metered = await charger.call("MeterValues", {
+      connectorId: 1,
+      transactionId: first.transactionId,
+      meterValue: [
+        {
+          timestamp: new Date().toISOString(),
+          sampledValue: [{ value: "5" }],
+        },
+      ],
+    });
+    expect(metered).toEqual({});
+
+    const stopped = await charger.call("StopTransaction", {
+      transactionId: first.transactionId,
+      meterStop: 10,
+      timestamp: new Date().toISOString(),
+      idTag: "TAG1",
+    });
+    expect(stopped).toEqual({ idTagInfo: { status: "Accepted" } });
+
+    const second = await start();
+    expect(second.transactionId).toBe(first.transactionId + 1);
+  });
+});
+
+describe("H5: what the proxy sends a 2.1 CSMS passes the 2.1 schema", () => {
+  let csms: OCPPServer;
+  let proxy: OCPPProtocolProxy;
+  let charger: OCPPClient;
+  const received: Array<{ method: string; params: JsonObject }> = [];
+  /** What went over the wire, as JSON. */
+  const wire = (params: object): JsonObject => JSON.parse(JSON.stringify(params));
+
+  beforeAll(async () => {
+    // Strict: a TransactionEvent that breaks the 2.1 schema gets a CALLERROR.
+    csms = new OCPPServer({
+      protocols: ["ocpp2.1"],
+      strictMode: true,
+      logging: false,
+    });
+    csms.on("client", (client) => {
+      client.handle("TransactionEvent", ({ params }) => {
+        received.push({
+          method: "TransactionEvent",
+          params: wire(params),
+        });
+        return {};
+      });
+      client.handle("MeterValues", ({ params }) => {
+        received.push({
+          method: "MeterValues",
+          params: wire(params),
+        });
+        return {};
+      });
+    });
+    const csmsPort = ((await csms.listen(0)).address() as AddressInfo).port;
+    proxy = new OCPPProtocolProxy({
+      upstreamEndpoint: `ws://localhost:${csmsPort}`,
+      upstreamProtocol: "ocpp2.1",
+    });
+    proxy.translate({ ...presets.ocpp16_to_ocpp21 });
+    const adapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+    await proxy.listenOnAdapter(adapter);
+    const proxyPort = (adapter.httpServer?.address() as AddressInfo).port;
+    charger = new OCPPClient({
+      identity: "H5-CP",
+      endpoint: `ws://localhost:${proxyPort}`,
+      protocols: ["ocpp1.6"],
+      strictMode: true,
+      reconnect: false,
+      logging: false,
+    });
+    await charger.connect();
+  });
+
+  afterAll(async () => {
+    await charger?.close({ force: true }).catch(() => {});
+    await proxy?.close();
+    await csms?.close({ force: true });
+  });
+
+  const last = () => received.at(-1);
+  const startTransaction = async () =>
+    (
+      await charger.call("StartTransaction", {
+        connectorId: 1,
+        idTag: "TAG1",
+        meterStart: 0,
+        timestamp: new Date().toISOString(),
+      })
+    ).transactionId;
+
+  test("every 1.6 stop reason becomes a valid triggerReason and stoppedReason", async () => {
+    const reasons = [
+      undefined,
+      "DeAuthorized",
+      "EmergencyStop",
+      "EVDisconnected",
+      "HardReset",
+      "Local",
+      "Other",
+      "PowerLoss",
+      "Reboot",
+      "Remote",
+      "SoftReset",
+      "UnlockCommand",
+    ] as const;
+    const sent: Record<string, unknown> = {};
+    for (const reason of reasons) {
+      const transactionId = await startTransaction();
+      await charger.call("StopTransaction", {
+        transactionId,
+        meterStop: 10,
+        timestamp: new Date().toISOString(),
+        ...(reason ? { reason } : {}),
+      });
+      const event = last()?.params;
+      sent[reason ?? "(none)"] = [
+        event?.triggerReason,
+        (event?.transactionInfo as JsonObject | undefined)?.stoppedReason,
+      ];
+    }
+    expect(sent).toMatchObject({
+      "(none)": ["StopAuthorized", "Local"],
+      HardReset: ["ResetCommand", "ImmediateReset"],
+      SoftReset: ["ResetCommand", "ImmediateReset"],
+      Remote: ["RemoteStop", "Remote"],
+      UnlockCommand: ["UnlockCommand", "Other"],
+    });
+  });
+
+  test("meter values carry numbers and unitOfMeasure, and leave out what 2.1 cannot hold", async () => {
+    const transactionId = await startTransaction();
+    await charger.call("MeterValues", {
+      connectorId: 1,
+      transactionId,
+      meterValue: [
+        {
+          timestamp: new Date().toISOString(),
+          sampledValue: [
+            { value: "12.5", unit: "kWh", context: "Sample.Periodic" },
+            { value: "31", measurand: "Temperature", unit: "Celsius" },
+            { value: "AbC=", format: "SignedData" },
+          ],
+        },
+      ],
+    });
+    expect(last()?.method).toBe("TransactionEvent");
+    expect(last()?.params.meterValue).toEqual([
+      {
+        timestamp: expect.any(String),
+        sampledValue: [
+          {
+            value: 12.5,
+            measurand: "Energy.Active.Import.Register",
+            context: "Sample.Periodic",
+            unitOfMeasure: { unit: "kWh" },
+          },
+        ],
+      },
+    ]);
+  });
+
+  test("meter values outside a transaction go as 2.1 MeterValues", async () => {
+    await charger.call("MeterValues", {
+      connectorId: 2,
+      meterValue: [
+        { timestamp: new Date().toISOString(), sampledValue: [{ value: "7" }] },
+      ],
+    });
+    expect(last()).toMatchObject({
+      method: "MeterValues",
+      params: { evseId: 2, meterValue: [{ sampledValue: [{ value: 7 }] }] },
+    });
+  });
+});
+
+describe("L6, M10: 2.1 values 1.6 lacks are mapped on the way to a 1.6 charger", () => {
+  let csms: OCPPServer;
+  let proxy: OCPPProtocolProxy;
+  let charger: OCPPClient;
+  let station: Promise<OCPPServerClient>;
+  const resets: unknown[] = [];
+
+  beforeAll(async () => {
+    csms = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
+    station = new Promise((resolve) => {
+      csms.on("client", (client) => {
+        client.handle("Authorize", () => ({
+          idTokenInfo: { status: "NotAtThisLocation" },
+        }));
+        resolve(client);
+      });
+    });
+    const csmsPort = ((await csms.listen(0)).address() as AddressInfo).port;
+    proxy = new OCPPProtocolProxy({
+      upstreamEndpoint: `ws://localhost:${csmsPort}`,
+      upstreamProtocol: "ocpp2.1",
+    });
+    proxy.translate({ ...presets.ocpp16_to_ocpp21 });
+    const adapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+    await proxy.listenOnAdapter(adapter);
+    const proxyPort = (adapter.httpServer?.address() as AddressInfo).port;
+    charger = new OCPPClient({
+      identity: "L6-CP",
+      endpoint: `ws://localhost:${proxyPort}`,
+      protocols: ["ocpp1.6"],
+      strictMode: true,
+      reconnect: false,
+      logging: false,
+    });
+    charger.handle("Reset", ({ params }) => {
+      resets.push(params);
+      return { status: "Accepted" };
+    });
+    await charger.connect();
+  });
+
+  afterAll(async () => {
+    await charger?.close({ force: true }).catch(() => {});
+    await proxy?.close();
+    await csms?.close({ force: true });
+  });
+
+  test("L6: a 2.1-only authorization status reaches 1.6 as Invalid", async () => {
+    const res = await charger.call("ocpp1.6", "Authorize", { idTag: "TAG1" });
+    expect(res.idTagInfo.status).toBe("Invalid");
+  });
+
+  test("M10: Reset Immediate reaches 1.6 as Hard", async () => {
+    const client = await station;
+    const res = await client.call("ocpp2.1", "Reset", { type: "Immediate" });
+    expect(res.status).toBe("Accepted");
+    expect(resets).toEqual([{ type: "Hard" }]);
   });
 });

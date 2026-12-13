@@ -334,7 +334,7 @@ A key names a protocol and an action the types know, such as `"ocpp1.6:StartTran
 | Argument | Type | Description |
 | :--- | :--- | :--- |
 | `params` | the request of the action the key names | The source message payload, typed: `OCPPRequestType<"ocpp1.6", "StartTransaction">` for `"ocpp1.6:StartTransaction"`; a response mapper gets the answer its key names: `"ocpp2.1:TransactionEventResponse"` the CSMS's answer to an upstream call, `"ocpp1.6:SetChargingProfileResponse"` a charger's answer to a downstream call (its protocol and the action it was sent) |
-| `ctx` | `TranslationContext` | Context with `identity`, `sourceProtocol`, `targetProtocol`, and `session` |
+| `ctx` | `TranslationContext` | Context with `identity`, `sourceProtocol`, `targetProtocol`, and `session`. A response mapper also gets `call`, the call its answer replies to: `original` holds the sender's action and payload, `translated` the action and payload sent on. StartTransaction, StopTransaction and MeterValues all become `TransactionEvent`, so `ctx.call.original.action` tells their answers apart |
 
 And returns a `TranslationResult`:
 
@@ -645,8 +645,8 @@ Understanding what the proxy translates:
 | Concept | OCPP 1.6 | OCPP 2.1 | Proxy Handles? |
 | :--- | :--- | :--- | :--- |
 | Transaction start | `StartTransaction` (CP→CS) | `TransactionEvent` (`eventType: "Started"`) | ✅ |
-| Transaction stop | `StopTransaction` (CP→CS) | `TransactionEvent` (`eventType: "Ended"`) | ✅ |
-| Meter readings | `MeterValues` (CP→CS) | `TransactionEvent` (`eventType: "Updated"`) | ✅ |
+| Transaction stop | `StopTransaction` (CP→CS) | `TransactionEvent` (`eventType: "Ended"`), with `triggerReason` and `stoppedReason` from the 1.6 `reason` | ✅ |
+| Meter readings | `MeterValues` (CP→CS) | `TransactionEvent` (`eventType: "Updated"`) for a transaction the proxy knows; `MeterValues` otherwise | ✅ |
 | Transaction ID | Integer (assigned by CSMS) | UUID string (assigned by CP) | ✅ Bidirectional mapping |
 | Connector model | Flat `connectorId` | Hierarchical `evseId` + `connectorId` | ✅ |
 | Status values | 9 values (Available, Charging, etc.) | 5 values (Available, Occupied, etc.) | ✅ Enum mapping |
@@ -654,6 +654,21 @@ Understanding what the proxy translates:
 | Error codes | 10 codes | 7 codes (different names) | ✅ Full mapping |
 | Config management | Flat key-value | 3-tier Device Model | ❌ Not yet |
 | Security profiles | Basic | Certificate-based | ❌ Transport layer |
+
+### Values the core preset maps
+
+| 1.6 | 2.1 | Why |
+| :--- | :--- | :--- |
+| StopTransaction `reason` absent | `triggerReason: "StopAuthorized"`, `stoppedReason: "Local"` | 1.6 leaves the reason out only when it is Local |
+| `HardReset`, `SoftReset` | `triggerReason: "ResetCommand"`, `stoppedReason: "ImmediateReset"` | 2.1 has no SoftReset or HardReset stop reason |
+| `UnlockCommand` | `triggerReason: "UnlockCommand"`, `stoppedReason: "Other"` | 2.1 has UnlockCommand only as a trigger |
+| Other stop reasons | The same `stoppedReason`; `triggerReason` Remote → RemoteStop, DeAuthorized → Deauthorized, EVDisconnected → EVCommunicationLost, Reboot → ResetCommand, EmergencyStop, PowerLoss and Other → AbnormalCondition | As EVerest maps them |
+| `sampledValue.value` `"12.5"`, `unit` | `value: 12.5`, `unitOfMeasure: { unit }` | 2.1 reads a number |
+| A `SignedData` sample, a `Temperature` or `RPM` sample | Left out | 2.1 has no number for a signed sample and no such measurands |
+| `idTagInfo.status` | 2.1 `NoCredit`, `NotAllowedTypeEVSE`, `NotAtThisLocation`, `NotAtThisTime`, `Unknown` become `Invalid` | They all mean "not allowed to charge" |
+| Reset `Hard` | 2.1 `Immediate` and `ImmediateAndResume` become `Hard`, `OnIdle` becomes `Soft` | 1.6 has Hard and Soft only |
+
+StartTransaction.conf carries the transaction id. StopTransaction.conf carries `idTagInfo` when the CSMS sent `idTokenInfo`, and MeterValues.conf is empty.
 
 ---
 
