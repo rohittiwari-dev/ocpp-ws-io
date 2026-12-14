@@ -1,3 +1,4 @@
+import { floorAllocation } from "../rounding.js";
 import type { ActiveSession, SessionProfile } from "../types.js";
 
 /** Default grid voltage when none is supplied (European / Indian standard). */
@@ -121,8 +122,6 @@ export function buildSessionProfile(
   voltageV: number = DEFAULT_VOLTAGE_V,
 ): SessionProfile {
   const voltage = voltageV > 0 ? voltageV : DEFAULT_VOLTAGE_V;
-  const floor2 = (n: number) => Math.floor(Math.max(0, n) * 100) / 100;
-
   // Upper bound this session can ever receive (hardware & EV acceptance).
   const cap = Math.min(
     session.maxHardwarePowerKw ?? Infinity,
@@ -138,10 +137,10 @@ export function buildSessionProfile(
   // allocatedKw is already <= cap (the strategy capped it); raise to the floor,
   // and re-cap defensively so the result is always within [effectiveMin, cap].
   const rawKw = Math.min(Math.max(allocatedKw, effectiveMin), cap);
-  const kw = floor2(rawKw);
-  const watts = floor2(kw * 1000);
+  const kw = floorAllocation(rawKw);
+  const watts = floorAllocation(kw * 1000);
   // Amps per phase: P(W) = V * I * phases  →  I = P / (V * phases)
-  const ampsPerPhase = floor2(watts / (voltage * session.phases));
+  const ampsPerPhase = floorAllocation(watts / (voltage * session.phases));
 
   return {
     transactionId: session.transactionId,
@@ -151,7 +150,7 @@ export function buildSessionProfile(
     allocatedW: watts,
     allocatedAmpsPerPhase: ampsPerPhase,
     // Floored like the allocation so `allocatedKw >= minChargeRateKw` holds.
-    minChargeRateKw: floor2(effectiveMin),
+    minChargeRateKw: floorAllocation(effectiveMin),
     phases: session.phases,
     voltageV: voltage,
   };

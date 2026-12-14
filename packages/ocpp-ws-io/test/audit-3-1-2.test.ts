@@ -35,6 +35,17 @@ import type { OCPPResponseType } from "../src/generated/index.js";
 import { corePreset } from "../src/proxy/presets/core.js";
 import { InMemorySessionStore } from "../src/proxy/core/session.js";
 import { OCPPProtocolProxy } from "../src/proxy/proxy.js";
+import { getStandardValidator } from "../src/core/validation/standard-validators.js";
+import {
+  buildOcpp16Profile,
+  buildOcpp201Profile,
+} from "../src/smart-charge/builders.js";
+import { SmartChargingEngine } from "../src/smart-charge/engine.js";
+import { SmartChargingConfigError } from "../src/smart-charge/errors.js";
+import type {
+  SessionProfile,
+  SmartChargingEngineConfig,
+} from "../src/smart-charge/types.js";
 
 // Regressions for the 3.1.1 testing report (artifacts/duet-3-1-1/REPORT.md),
 // each named by its finding ID.
@@ -1835,5 +1846,168 @@ describe("M14: a handler result that is not a JSON object is not sent", () => {
     });
 
     expectResultReplies(replies);
+  });
+});
+
+/** An engine with the given sessions, its safety margin off so the numbers are exact. */
+function engineWith(
+  maxGridPowerKw: number,
+  minChargeRateKws: number[],
+  phases: 1 | 3 = 3,
+): SmartChargingEngine {
+  const engine = new SmartChargingEngine({
+    siteId: "S-312",
+    maxGridPowerKw,
+    safetyMarginPct: 0,
+    phases,
+    algorithm: "EQUAL_SHARE",
+    dispatcher: async () => {},
+  });
+  minChargeRateKws.forEach((minChargeRateKw, i) =>
+    engine.addSession({
+      transactionId: i + 1,
+      clientId: `CP-${i + 1}`,
+      minChargeRateKw,
+    }),
+  );
+  return engine;
+}
+
+describe("M11: the 1.6 profiles the builder makes pass the 1.6 schema", () => {
+  test("M11: every profile passes SetChargingProfile.req, in amps and in watts", () => {
+    const validator = getStandardValidator("ocpp1.6");
+    const failures: string[] = [];
+    for (const gridKw of [95, 100, 33.3, 7.77, 250]) {
+      for (const mins of [[0], [0, 2], [1.234, 2, 3.33], [4, 4, 4, 4]]) {
+        for (const phases of [1, 3] as const) {
+          for (const profile of engineWith(gridKw, mins, phases).optimize()) {
+            for (const rateUnit of ["A", "W"] as const) {
+              const csChargingProfiles = buildOcpp16Profile(profile, {
+                rateUnit,
+              });
+              try {
+                validator?.validate("urn:SetChargingProfile.req", {
+                  connectorId: 1,
+                  csChargingProfiles,
+                });
+              } catch (err) {
+                failures.push(
+                  `${gridKw} kW, mins ${mins}, ${phases} phases, ${rateUnit}: ${(err as Error).message}`,
+                );
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(validator).not.toBeNull();
+    expect(failures).toEqual([]);
+  });
+
+  test("M11: the limit is rounded down, so the site stays under the grid cap", () => {
+    const profiles = engineWith(95, [0, 2]).optimize();
+    const limits = profiles.map(
+      (p) =>
+        buildOcpp16Profile(p, { rateUnit: "A" }).chargingSchedule
+          .chargingSchedulePeriod[0]?.limit ?? Number.NaN,
+    );
+
+    expect(limits).toEqual([68.8, 68.8]);
+    const totalW = limits.reduce((sum, amps) => sum + amps * 3 * 230, 0);
+    expect(totalW).toBeLessThanOrEqual(95_000);
+  });
+
+  test("M11: a session given exactly its minimum keeps limit = minChargingRate", () => {
+    const [profile] = engineWith(8, [4, 4]).optimize();
+    const { chargingSchedule } = buildOcpp16Profile(
+      profile as NonNullable<typeof profile>,
+      { rateUnit: "A" },
+    );
+
+    expect(chargingSchedule.chargingSchedulePeriod[0]?.limit).toBe(5.7);
+    expect(chargingSchedule.minChargingRate).toBe(5.7);
+  });
+
+  test("M11: a rate that is a whole number of tenths is not rounded below itself", () => {
+    // 2.01 * 1000 is 2009.9999999999998, and 4.02 * 1000 / 120 is 33.49999…
+    const profile: SessionProfile = {
+      transactionId: 1,
+      clientId: "CP-1",
+      connectorId: 1,
+      allocatedKw: 10,
+      allocatedW: 10_000,
+      allocatedAmpsPerPhase: 83.33,
+      minChargeRateKw: 2.01,
+      phases: 1,
+      voltageV: 120,
+    };
+    const inWatts = buildOcpp16Profile(profile, { rateUnit: "W" });
+    const inAmps = buildOcpp16Profile(
+      { ...profile, minChargeRateKw: 4.02 },
+      { rateUnit: "A" },
+    );
+
+    expect(inWatts.chargingSchedule.minChargingRate).toBe(2010);
+    expect(inAmps.chargingSchedule.minChargingRate).toBe(33.5);
+  });
+
+  test("X10: the 2.0.1 builder keeps one decimal, as 2.0.1's spec text asks", () => {
+    const [, profile] = engineWith(95, [0, 2]).optimize();
+    const [schedule] = buildOcpp201Profile(
+      profile as NonNullable<typeof profile>,
+      { rateUnit: "A" },
+    ).chargingSchedule;
+
+    expect(schedule?.chargingSchedulePeriod[0]?.limit).toBe(68.8);
+    expect(schedule?.minChargingRate).toBe(2.8);
+  });
+});
+
+describe("X11: the engine's two-decimal floor does not lose a hundredth to float error", () => {
+  test("X11: a minimum or a grid of 2.3 or 4.1 kW stays 2.3 or 4.1", () => {
+    expect(engineWith(50, [2.3], 1).optimize()[0]?.minChargeRateKw).toBe(2.3);
+    expect(engineWith(2.3, [0], 1).optimize()[0]?.allocatedKw).toBe(2.3);
+    expect(engineWith(4.1, [0], 1).optimize()[0]?.allocatedKw).toBe(4.1);
+  });
+
+  test("X11: rounding still goes down, so the site stays under the grid cap", () => {
+    const profiles = engineWith(10, [0, 0, 0], 1).optimize();
+
+    expect(profiles.map((p) => p.allocatedKw)).toEqual([3.33, 3.33, 3.33]);
+  });
+});
+
+describe("L8: the smart charging engine refuses numbers that are not finite", () => {
+  const base: SmartChargingEngineConfig = {
+    siteId: "S-L8",
+    maxGridPowerKw: 50,
+    algorithm: "EQUAL_SHARE",
+    dispatcher: async () => {},
+  };
+
+  test("L8: the constructor refuses NaN and Infinity", () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(
+        () => new SmartChargingEngine({ ...base, maxGridPowerKw: bad }),
+      ).toThrow(SmartChargingConfigError);
+      expect(
+        () => new SmartChargingEngine({ ...base, voltageV: bad }),
+      ).toThrow(SmartChargingConfigError);
+    }
+    expect(
+      () => new SmartChargingEngine({ ...base, safetyMarginPct: Number.NaN }),
+    ).toThrow(SmartChargingConfigError);
+  });
+
+  test("L8: setGridLimit() and setSafetyMargin() refuse them too", () => {
+    const engine = new SmartChargingEngine(base);
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(() => engine.setGridLimit(bad)).toThrow(SmartChargingConfigError);
+    }
+    expect(() => engine.setSafetyMargin(Number.NaN)).toThrow(
+      SmartChargingConfigError,
+    );
+    engine.addSession({ transactionId: 1, clientId: "CP-1" });
+    expect(engine.optimize()[0]?.allocatedKw).toBeGreaterThan(0);
   });
 });

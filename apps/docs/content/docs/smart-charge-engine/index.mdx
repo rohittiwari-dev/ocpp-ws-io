@@ -444,6 +444,8 @@ buildOcpp16Profile(sessionProfile, {
 });
 ```
 
+The 1.6 and 2.0.1 builders round the `limit` and `minChargingRate` they compute down to one decimal. The 1.6 schema requires `multipleOf: 0.1` on both, and 2.0.1 accepts at most one digit fraction; 2.1 has no such rule, so `buildOcpp21Profile()` does not round. Rounding down keeps the sessions under the grid cap, and keeps `limit` at or above `minChargingRate` for a session the engine gave exactly its minimum. Limits you pass in `periods` are sent as given.
+
 ### OCPP 2.1 V2G Discharge
 
 ```typescript
@@ -476,8 +478,10 @@ buildOcpp21Profile(sessionProfile, {
 | `debug` | `boolean` | `false` | Verbose logging |
 
 <Callout type="info">
-  All numeric options are validated at construction; invalid values throw
-  `SmartChargingConfigError`.
+  `maxGridPowerKw` and `voltageV` must be finite numbers above 0, and
+  `safetyMarginPct` a finite number from 0 to below 100. `setGridLimit()` and
+  `setSafetyMargin()` check the same. Anything else, `NaN` and `Infinity`
+  included, throws `SmartChargingConfigError`.
 </Callout>
 
 ### `addSession()` Options

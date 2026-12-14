@@ -16,6 +16,7 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **The proxy sends a 1.6 MeterValues outside a transaction as 2.1 `MeterValues`** (H5). It sent a `TransactionEvent` with no `transactionInfo`, which 2.1 requires. Readings for a transaction the proxy knows still go as `TransactionEvent` `Updated`. Samples 2.1 cannot hold are left out: `SignedData` samples, and the `Temperature` and `RPM` measurands.
 - **`BrowserOCPPClient` closes with code 4002 after too many bad messages** (M12). It closed with 1002, which a browser refuses in `close()`, so in a browser the connection never closed.
 - **A handler that returns nothing answers `{}`** (M14). `undefined` went out as `[3, id, null]`. OCPP-J allows `null` but recommends `{}`, and a peer that checks the payload against the response schema refuses `null`.
+- **`buildOcpp16Profile()` and `buildOcpp201Profile()` round `limit` and `minChargingRate` down to one decimal** (M11). Amps had many decimals, such as 68.84 A and 2.8985… A. `limit` in watts and limits passed in `periods` are unchanged.
 
 ### Added
 
@@ -48,6 +49,9 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **A CALL whose action is not a non-empty string is refused** (M9). It reached the wildcard handler and was answered as a success. It now gets `FormationViolation` on 1.6 and `FormatViolation` on 2.0.1 and 2.1, under its own message ID, and no handler runs. A SEND with such an action is a bad message.
 - **A handler result that is not a JSON object is answered `InternalError`** (M14). A string, an array or a number went on the wire as the payload. The peer dropped the frame, and its call timed out with no error on either side. `handlerError` now names the method.
 - **`BrowserOCPPClient` refuses a malformed CALL** (X9). It never checked a frame's length or payload, so a CALL with no payload, or with a string or an array as its payload, reached the handler and was answered as a success. It now runs the same frame checks as `OCPPClient`.
+- **1.6 charging profiles in amps pass the 1.6 schema** (M11). `buildOcpp16Profile()` with `rateUnit: "A"` sent a `limit` such as 68.84 and a `minChargingRate` such as 2.8985…; the schema's `multipleOf: 0.1` rejects both, so the charger refused `SetChargingProfile`. Both are now rounded down to one decimal, which keeps the site under the grid cap. `buildOcpp201Profile()` rounds the same way, as 2.0.1 accepts at most one digit fraction.
+- **`SmartChargingEngine` refuses `NaN` and `Infinity`** (L8). `maxGridPowerKw`, `safetyMarginPct` and `voltageV` in the constructor, `setGridLimit()` and `setSafetyMargin()` let them through, because `NaN <= 0` is false, and every allocation became `NaN`. They now throw `SmartChargingConfigError`.
+- **The engine no longer loses a hundredth of a kW to float error** (X11). Its two-decimal round-down turned a 2.3 kW `minChargeRateKw` into 2.29 kW, and a 4.1 kW grid into 4.09 kW, because 2.3 × 100 is 229.99999999999997 in floating point. Values already in hundredths now keep their value; everything else still rounds down.
 
 ## v3.1.1 - Security profile checks, reconnect backoff and calls that settle once (2026-12-12)
 

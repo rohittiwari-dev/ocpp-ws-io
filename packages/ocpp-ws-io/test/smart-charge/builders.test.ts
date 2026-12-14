@@ -39,8 +39,9 @@ describe("builders — phase consistency (M2)", () => {
 
   it("minChargingRate amps conversion uses the same phase count as the limit", () => {
     const p16 = buildOcpp16Profile(profile(), { rateUnit: "A" });
-    // min 1.4 kW at 230 V on 1 phase = 1400 / 230 ≈ 6.09 A
-    expect(p16.chargingSchedule.minChargingRate).toBeCloseTo(1400 / 230, 2);
+    // min 1.4 kW at 230 V on 1 phase = 1400 / 230 ≈ 6.09 A, rounded down to
+    // the one decimal the 1.6 schema allows (multipleOf 0.1)
+    expect(p16.chargingSchedule.minChargingRate).toBe(6);
   });
 
   it("an explicit numberPhases option still wins", () => {
