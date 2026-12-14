@@ -176,6 +176,8 @@ const dashboardRouter = server
 
 For larger applications, defining all your routes on the central `server` instance can get messy. You can decouple your routes into separate files using the `createRouter` helper, and then mount them back to the server using `server.attachRouters()`.
 
+Give `createRouter` the protocols the route serves, as in `createRouter<'ocpp1.6'>('/ocpp/:identity')`, to type its handlers for those versions only, the way `server.route()` follows the server's `protocols`. Without them a router is typed for every version. `attachRouters()` does not compare these with the server's `protocols`, so attach a router only to a server whose protocols it lists: a 1.6 router on a server that also serves 2.0.1 would get 2.0.1 calls in handlers typed for 1.6. See [Modular apps](/docs/ocpp-ws-io/type-safety#modular-apps).
+
 ```typescript title="routes/admin.ts"
 import { createRouter } from "ocpp-ws-io";
 

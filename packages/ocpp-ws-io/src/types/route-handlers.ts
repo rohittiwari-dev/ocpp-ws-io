@@ -9,7 +9,9 @@ import type { AnyOCPPProtocol } from "./protocol.js";
 export interface RouterHandlerContext<
   T = unknown,
   P extends AnyOCPPProtocol = AnyOCPPProtocol,
-> extends HandlerContext<T> {
+  M extends string = string,
+  V extends string | undefined = string | undefined,
+> extends HandlerContext<T, M, V> {
   /** The specific server client that issued the message. */
   client: import("../server/server-client.js").OCPPServerClient<P>;
 }
@@ -23,7 +25,7 @@ export type RouterWildcardHandler<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
  */
 export type RouteHandleArgs<P extends AnyOCPPProtocol> = HandleArgs<
   RouterWildcardHandler<P>,
-  (context: RouterHandlerContext<never, P>) => unknown
+  (context: never) => unknown
 >;
 /**
  * A route's `handle()` by its implementation's arguments, for code that

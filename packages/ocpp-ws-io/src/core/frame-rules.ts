@@ -21,6 +21,42 @@ export const PAYLOAD_INDEX: Readonly<Record<MessageType, number>> = {
 /** Where a CALL or SEND names its action: `[type, id, action, payload]`. */
 const ACTION_INDEX = 2;
 
+/** Where a CALLERROR or CALLRESULTERROR carries its error details. */
+const ERROR_DETAILS_INDEX = 4;
+
+function isJsonObject(value: JsonValue | undefined): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * Fills in, in place, what a peer may leave out of a frame, before its shape
+ * is checked. Every OCPP-J version allows an absent payload to be sent as
+ * null (1.6J §4.2.1, 2.0.1/2.1 §4.1.5); it means the same as {}. An error
+ * frame's details must be an object (2.0.1 §4.2.3), but a peer that sends
+ * null, "" or nothing there has still named the call and the error. Its
+ * details become {}, so the call ends with that error instead of waiting out
+ * its timeout (report S3).
+ */
+export function normalizeFrame(
+  message: JsonValue[],
+  messageType: MessageType,
+): void {
+  if (
+    messageType === MessageType.CALLERROR ||
+    messageType === MessageType.CALLRESULTERROR
+  ) {
+    if (
+      message.length >= ERROR_DETAILS_INDEX &&
+      !isJsonObject(message[ERROR_DETAILS_INDEX])
+    ) {
+      message[ERROR_DETAILS_INDEX] = {};
+    }
+    return;
+  }
+  const payloadIndex = PAYLOAD_INDEX[messageType];
+  if (message[payloadIndex] === null) message[payloadIndex] = {};
+}
+
 /** Which error frame answers a bad message, and under which message ID. */
 export interface BadMessageReply {
   frame: typeof MessageType.CALLERROR | typeof MessageType.CALLRESULTERROR;
@@ -111,11 +147,7 @@ export function frameFormatError(
     return "Action must be a non-empty string";
   }
   const payload = message[payloadIndex];
-  if (
-    typeof payload !== "object" ||
-    payload === null ||
-    Array.isArray(payload)
-  ) {
+  if (!isJsonObject(payload)) {
     return `Payload must be a JSON object, got ${jsonKind(payload)}`;
   }
   return undefined;

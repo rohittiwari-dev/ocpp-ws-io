@@ -1,15 +1,32 @@
 /** Handlers and the argument forms of handle() and sendToClient(). */
+import type { AllMethodNames, SendMethodNames } from "../generated/index.js";
 import type { CallOptions } from "./calls.js";
+import type { HandlerResult } from "./exact-keys.js";
+import type {
+  OCPPProtocol,
+  RequestOf,
+  ResponseOf,
+  SendRequestOf,
+} from "./protocol.js";
 
 // ─── Handler Types ───────────────────────────────────────────────
 
-export interface HandlerContext<T = unknown> {
+/**
+ * What a handler gets. M and V are the action and the version when they are
+ * known: a typed `handle()` call and {@link HandlerOf} set them, so `method`
+ * and `protocol` are literals there.
+ */
+export interface HandlerContext<
+  T = unknown,
+  M extends string = string,
+  V extends string | undefined = string | undefined,
+> {
   /** Unique message ID */
   messageId: string;
   /** OCPP method name (e.g. "BootNotification") */
-  method: string;
+  method: M;
   /** Active OCPP protocol version (e.g. "ocpp1.6") */
-  protocol: string | undefined;
+  protocol: V;
   /** Request parameters */
   params: T;
   /**
@@ -29,6 +46,40 @@ export interface HandlerContext<T = unknown> {
 export type CallHandler<TParams = unknown, TResult = unknown> = (
   context: HandlerContext<TParams>,
 ) => TResult | Promise<TResult>;
+/**
+ * The context of the handler for action M on version V. For several versions
+ * it is one context per version that defines M, so checking `protocol`
+ * narrows `params`.
+ */
+export type HandlerContextOf<
+  V extends OCPPProtocol,
+  M extends string,
+> = V extends OCPPProtocol
+  ? M extends AllMethodNames<V>
+    ? HandlerContext<RequestOf<V, M>, M, V>
+    : never
+  : never;
+/**
+ * A handler for action M on version V, written apart from its `handle()`
+ * call: `const onReset: HandlerOf<"ocpp1.6", "Reset"> = ({ params }) => ...`.
+ * Its answer is checked against V's response, and it may return NOREPLY.
+ * Register it with `handle(method, handler)` on a client or route for V
+ * alone, or with `handle(V, method, handler)` where several versions are
+ * served.
+ */
+export type HandlerOf<V extends OCPPProtocol, M extends AllMethodNames<V>> = (
+  context: HandlerContextOf<V, M>,
+) => HandlerResult<ResponseOf<V, M>>;
+/**
+ * A handler for SEND message M on version V, such as OCPP 2.1's
+ * `NotifyPeriodicEventStream`. Nothing is sent back.
+ */
+export type SendHandlerOf<
+  V extends OCPPProtocol,
+  M extends SendMethodNames<V>,
+> = (
+  context: HandlerContext<SendRequestOf<V, M>, M, V>,
+) => void | Promise<void>;
 export type WildcardHandler = (
   context: HandlerContext,
 ) => unknown | Promise<unknown>;
@@ -38,12 +89,14 @@ export type WildcardHandler = (
  * action and its handler. The handler types are a client's by default, or a
  * route's. An action's handler is typed for that action's params, so here
  * it takes `never`: any of them fits, and none can be called with params
- * TypeScript has not checked.
+ * TypeScript has not checked. Its whole context is `never`: a typed
+ * overload's context depends on its action and version, which no other type
+ * can be checked against before they are known.
  * @internal
  */
 export type HandleArgs<
   TWildcard = WildcardHandler,
-  THandler = CallHandler<never>,
+  THandler = (context: never) => unknown,
 > =
   | [handler: TWildcard]
   | [method: string, handler: THandler]

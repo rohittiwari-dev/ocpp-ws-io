@@ -180,6 +180,8 @@ server.auth((ctx) => {
 });
 ```
 
+Profile 3 checks the certificate chain against `tls.ca`. It does not compare the certificate's CN or SAN with the identity, and it does not check revocation (`tls` takes no `crl`). Match the identity in the auth callback, as above. For revocation, create the HTTPS server yourself with Node's `crl` option and pass it to `listen(port, host, { server })`, or check OCSP in the auth callback.
+
 ## Charging Station Identity
 
 **Unknown identity.** OCPP-J §3.2: "If the CSMS does not recognize the Charging Station identifier in the URL path, it SHOULD send an HTTP response with status 404". Only your application knows which chargers exist. Either reject with 404 in the auth callback, as in the Profile 1 example, or give the server a lookup that runs before middleware and auth:
@@ -248,6 +250,40 @@ server.updateTLS({
   Not needed if you terminate TLS at a reverse proxy (Nginx, AWS ALB, Traefik,
   etc.). In that case just reload the proxy — Node.js never sees the TLS layer.
 </Callout>
+
+## Behind a reverse proxy
+
+Behind a load balancer, the socket address is the proxy's. Set `trustProxy` so
+`allowedIPs`, `allowedSchemes` and `connectionRateLimit` see the charger:
+
+```typescript
+server.cors({
+  allowedIPs: ["203.0.113.0/24"],
+  allowedSchemes: ["wss"],
+  trustProxy: true, // one proxy, such as nginx or an AWS ALB
+});
+
+// Rate limiting can trust the proxy without CORS rules:
+new OCPPServer({
+  connectionRateLimit: { limit: 20, windowMs: 10_000, trustProxy: true },
+});
+```
+
+- **`true` trusts one proxy; a number trusts that many.** Use `2` for a CDN in
+  front of a load balancer.
+- **Headers are read from the right.** Each proxy appends what it saw, so a
+  client can write entries only on the left. With one proxy, the client IP is
+  the right-most `X-Forwarded-For` entry, and the scheme the right-most
+  `X-Forwarded-Proto` value. A client cannot choose its IP or scheme.
+- **`X-Forwarded-Proto` is compared without case.** `HTTPS` and `https` both
+  mean `wss`.
+- **Count the proxies exactly.** Too high a count reads entries the client
+  wrote. Too low a count reads a proxy's address.
+- **Only behind the proxies.** If clients can reach the server directly, they
+  can write both headers. Leave `trustProxy` off then.
+
+A `trustProxy` that is not `true`, `false` or a whole number of proxies
+throws when it is set.
 
 ## Security Event Monitoring
 

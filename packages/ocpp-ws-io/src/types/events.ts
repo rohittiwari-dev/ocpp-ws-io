@@ -159,6 +159,21 @@ export interface SecurityEvent {
   /** Event-specific details */
   details?: Record<string, unknown>;
 }
+/**
+ * A listener for client event E, written apart from its `on()` call:
+ * `const onClose: ClientListener<"close"> = ({ code }) => ...`.
+ */
+export type ClientListener<E extends keyof ClientEvents> = (
+  ...args: ClientEvents[E]
+) => void;
+/**
+ * A listener for server event E on a server for protocols P, written apart
+ * from its `on()` call: `ServerListener<"client", "ocpp1.6">`.
+ */
+export type ServerListener<
+  E extends keyof ServerEvents<P>,
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> = (...args: ServerEvents<P>[E]) => void;
 export interface ServerEvents<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   client: [OCPPServerClient<P>];
   error: [Error];

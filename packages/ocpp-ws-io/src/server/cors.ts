@@ -1,5 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import { TLSSocket } from "node:tls";
+import { forwardedEntry, getClientIp, proxyHops } from "../core/ws-util.js";
 import type { CORSOptions } from "../types/index.js";
 import { isIPAllowed } from "./cidr.js";
 
@@ -11,10 +12,10 @@ export function checkCORS(
   request: IncomingMessage,
   options: CORSOptions,
 ): { allowed: boolean; reason?: string } {
-  // 1. IP Check
+  // 1. IP Check: the forwarded client IP when a proxy is trusted (report M8).
   if (options.allowedIPs && options.allowedIPs.length > 0) {
-    const remoteIP = request.socket.remoteAddress;
-    if (!remoteIP || !isIPAllowed(remoteIP, options.allowedIPs)) {
+    const remoteIP = getClientIp(request, options.trustProxy);
+    if (!isIPAllowed(remoteIP, options.allowedIPs)) {
       return { allowed: false, reason: "IP address not allowed" };
     }
   }
@@ -24,12 +25,14 @@ export function checkCORS(
     let scheme = request.socket instanceof TLSSocket ? "wss" : "ws";
 
     // Only honor proxy headers when explicitly trusted — X-Forwarded-Proto
-    // is client-controlled on direct connections (report H5).
-    if (options.trustProxy === true) {
-      const fwdProto = request.headers["x-forwarded-proto"];
-      if (typeof fwdProto === "string") {
-        scheme = fwdProto === "https" || fwdProto === "wss" ? "wss" : "ws";
-      }
+    // is client-controlled on direct connections (report H5). Read like
+    // X-Forwarded-For, and without case (report L4).
+    const fwdProto = forwardedEntry(
+      request.headers["x-forwarded-proto"],
+      proxyHops(options.trustProxy),
+    )?.toLowerCase();
+    if (fwdProto !== undefined) {
+      scheme = fwdProto === "https" || fwdProto === "wss" ? "wss" : "ws";
     }
 
     if (!options.allowedSchemes.includes(scheme as "ws" | "wss")) {

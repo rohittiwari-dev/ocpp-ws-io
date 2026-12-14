@@ -242,6 +242,9 @@ export async function runTest(options: TestOptions): Promise<void> {
     );
   }
 
+  // CI reads the exit code: a HIGH failure fails the run (report L10).
+  if (failedHigh.length > 0) process.exitCode = 1;
+
   p.outro(
     failedHigh.length > 0
       ? pc.red(`${failedHigh.length} critical issue(s) found`)

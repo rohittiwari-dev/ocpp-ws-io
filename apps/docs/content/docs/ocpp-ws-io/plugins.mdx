@@ -633,6 +633,21 @@ server.plugin(kafkaPlugin({
 
 ---
 
+### `mqttPlugin(options)` and `amqpPlugin(options)`
+
+Publish OCPP lifecycle events to an MQTT broker or an AMQP exchange, with a client you bring (`mqtt.js`, `amqplib`).
+
+| Plugin | Where the identity goes | Escaped characters |
+| :--- | :--- | :--- |
+| `mqttPlugin` | A topic level: `{topicPrefix}/{identity}/{event}` (`ocpp/CP-101/connect`) | `%`, `#`, `+`, `/` and NUL |
+| `amqpPlugin` | A routing-key word: `ocpp.{event}.{identity}` (`ocpp.connect.CP-101`) | `%`, `.`, `*` and `#` |
+
+The charger chooses its identity, and `/ocpp/CP%23` arrives as `CP#`. Unescaped, `#` or `+` in an MQTT topic is a protocol violation, and the broker drops the connection for every charger. A `.` in an AMQP routing key adds a word, so bindings no longer match. The plugins percent-encode these characters, so `CP#` is published as `CP%23`, and `decodeURIComponent` gives the identity back. Plain identities are unchanged.
+
+A custom MQTT `topicBuilder` gets the identity as the charger sent it, so it must escape these characters itself.
+
+---
+
 ### `rateLimitNotifierPlugin(options)`
 
 Fires alerts to an external sink (webhook URL or custom object) when clients exceed rate limits. Implements per-identity cooldown and threshold-based alerting to prevent alert storms.

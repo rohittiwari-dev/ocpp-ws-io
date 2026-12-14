@@ -47,6 +47,7 @@ import type { MiddlewareContext } from "../types/middleware.js";
 import {
   type AnyOCPPProtocol,
   ConnectionState,
+  type ContextProtocol,
   type KnownProtocol,
   type OCPPMessage,
   type RequestOf,
@@ -424,7 +425,11 @@ export class OCPPClient<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<KnownProtocol<P>, M>>,
+      context: HandlerContext<
+        OCPPRequestType<KnownProtocol<P>, M>,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): void;
 
@@ -436,7 +441,11 @@ export class OCPPClient<
   handle<M extends SendMethodNames<KnownProtocol<P>>>(
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<KnownProtocol<P>, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<KnownProtocol<P>, M>,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -454,7 +463,7 @@ export class OCPPClient<
     version: V,
     method: CheckedHandler<M, ResponseOf<V, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<V, M>>,
+      context: HandlerContext<OCPPRequestType<V, M>, NoInfer<M>, NoInfer<V>>,
     ) => HandlerReturn<R, ResponseOf<V, M>>,
   ): void;
 
@@ -467,7 +476,11 @@ export class OCPPClient<
     version: V,
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<V, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<V, M>,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => void | Promise<void>,
   ): void;
 

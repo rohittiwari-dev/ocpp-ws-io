@@ -1,6 +1,6 @@
 import type { RPCError } from "./errors.js";
 import * as errors from "./errors.js";
-import type { LoggerLikeNotOptional } from "./types.js";
+import type { LoggerLikeNotOptional, RPCErrorCode } from "./types.js";
 
 /**
  * No-op logger for when logging is disabled.
@@ -16,8 +16,13 @@ export const NOOP_LOGGER: LoggerLikeNotOptional = {
 
 // ─── RPC Error Factory ──────────────────────────────────────────
 
+/**
+ * The RPCError subclass for an error code. Editors suggest the known codes
+ * ({@link RPCErrorCode}); any other string, such as a code read from the
+ * wire, gives an `RPCGenericError`.
+ */
 export function createRPCError(
-  code: string,
+  code: RPCErrorCode | (string & {}),
   message?: string,
   details: Record<string, unknown> = {},
 ): RPCError {

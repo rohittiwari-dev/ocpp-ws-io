@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { LoggerLikeNotOptional, SessionData } from "../types/index.js";
+import type {
+  LoggerLikeNotOptional,
+  RPCErrorCode,
+  SessionData,
+} from "../types/index.js";
 import type { RPCError } from "./errors.js";
 import * as errors from "./errors.js";
 
@@ -15,8 +19,13 @@ export function createId(): string {
 
 // ─── RPC Error Factory ──────────────────────────────────────────
 
+/**
+ * The RPCError subclass for an error code. Editors suggest the known codes
+ * ({@link RPCErrorCode}); any other string, such as a code read from the
+ * wire, gives an `RPCGenericError`.
+ */
 export function createRPCError(
-  code: string,
+  code: RPCErrorCode | (string & {}),
   message?: string,
   details: Record<string, unknown> = {},
 ): RPCError {

@@ -22,6 +22,14 @@ export type KnownProtocol<P extends AnyOCPPProtocol> = string extends P
   ? OCPPProtocol
   : Extract<P, OCPPProtocol>;
 /**
+ * `ctx.protocol` in a handler registered without a version, on a client or
+ * route for P: one of P's protocols, or any string when P is untyped.
+ * @internal
+ */
+export type ContextProtocol<P extends AnyOCPPProtocol> = string extends P
+  ? string | undefined
+  : P;
+/**
  * T where TypeScript does not infer from: a list such as `strictMode` is then
  * checked against the configured protocols instead of adding to them.
  */
@@ -202,6 +210,28 @@ export type SendRequestOf<V, M> = V extends keyof OCPPSendMethodMap
  * Handler for an action the types do not check. A CALL is answered with the
  * object it returns, or not at all with `NOREPLY`.
  */
+/**
+ * The error codes of a CALLERROR (OCPP-J Table 7 in 1.6, §4.3 in 2.0.1 and
+ * 2.1), with both spellings the specs use: 1.6's `FormationViolation` and
+ * `OccurenceConstraintViolation`, 2.0.1 and 2.1's `FormatViolation` and
+ * `OccurrenceConstraintViolation`. `RpcFrameworkError` and
+ * `MessageTypeNotSupported` are 2.0.1 and 2.1 codes.
+ */
+export type RPCErrorCode =
+  | "FormatViolation"
+  | "FormationViolation"
+  | "GenericError"
+  | "InternalError"
+  | "MessageTypeNotSupported"
+  | "NotImplemented"
+  | "NotSupported"
+  | "OccurenceConstraintViolation"
+  | "OccurrenceConstraintViolation"
+  | "PropertyConstraintViolation"
+  | "ProtocolError"
+  | "RpcFrameworkError"
+  | "SecurityError"
+  | "TypeConstraintViolation";
 export type UncheckedHandler<TContext = HandlerContext<JsonObject>> = (
   context: TContext,
 ) => object | typeof NOREPLY | Promise<object | typeof NOREPLY>;

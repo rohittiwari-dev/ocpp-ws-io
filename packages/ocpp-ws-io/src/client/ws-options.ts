@@ -1,4 +1,5 @@
 import type WebSocket from "ws";
+import { assertSecurityProfileValue } from "../core/security-profile.js";
 import { getPackageIdent } from "../core/util.js";
 import type { ClientOptions } from "../types/client.js";
 import type { LoggerLike } from "../types/logger.js";
@@ -103,6 +104,7 @@ export function assertSecurityProfile(
     "endpoint" | "securityProfile" | "password" | "tls"
   >,
 ): void {
+  assertSecurityProfileValue(options.securityProfile);
   const profile = options.securityProfile ?? SecurityProfile.NONE;
   if (profile === SecurityProfile.NONE) return;
   if (

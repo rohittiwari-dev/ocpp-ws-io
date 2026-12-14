@@ -6,6 +6,7 @@ import {
   frameFormatError,
   frameworkErrorCode,
   isKnownMessageType,
+  normalizeFrame,
   replyTo,
   resultPayload,
   UNREADABLE_ID_REPLY,
@@ -76,6 +77,7 @@ import {
   type CallOptions,
   type CloseOptions,
   ConnectionState,
+  type ContextProtocol,
   type HandlerContext,
   type KnownProtocol,
   type LoggerLike,
@@ -520,7 +522,11 @@ export class BrowserOCPPClient<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<KnownProtocol<P>, M>>,
+      context: HandlerContext<
+        OCPPRequestType<KnownProtocol<P>, M>,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): void;
 
@@ -531,7 +537,11 @@ export class BrowserOCPPClient<
   handle<M extends SendMethodNames<KnownProtocol<P>>>(
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<KnownProtocol<P>, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<KnownProtocol<P>, M>,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -547,7 +557,7 @@ export class BrowserOCPPClient<
     version: V,
     method: CheckedHandler<M, ResponseOf<V, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<V, M>>,
+      context: HandlerContext<OCPPRequestType<V, M>, NoInfer<M>, NoInfer<V>>,
     ) => HandlerReturn<R, ResponseOf<V, M>>,
   ): void;
 
@@ -559,7 +569,11 @@ export class BrowserOCPPClient<
     version: V,
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<V, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<V, M>,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -1109,16 +1123,7 @@ export class BrowserOCPPClient<
       }
     }
 
-    // Every OCPP-J version allows an absent payload to be sent as null
-    // (1.6J §4.2.1, 2.0.1/2.1 §4.1.5); it means the same as {}.
-    if (
-      (messageType === MessageType.CALL || messageType === MessageType.SEND) &&
-      message[3] === null
-    ) {
-      (message as OCPPCall)[3] = {};
-    } else if (messageType === MessageType.CALLRESULT && message[2] === null) {
-      (message as OCPPCallResult)[2] = {};
-    }
+    normalizeFrame(message, messageType);
 
     const formatError = frameFormatError(message, messageType);
     if (formatError) {

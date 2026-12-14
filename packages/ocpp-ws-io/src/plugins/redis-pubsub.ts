@@ -1,5 +1,6 @@
 import type { OCPPPlugin } from "../types/index.js";
 import type { AsyncWorkerPlugin } from "./async-worker.js";
+import { ignoreRejection } from "./ignore-rejection.js";
 
 /**
  * Minimal Redis client contract — compatible with `ioredis` and `node-redis`.
@@ -80,6 +81,14 @@ export interface RedisPubSubPluginOptions {
    * Optional async worker for non-blocking publishes.
    */
   worker?: AsyncWorkerPlugin;
+
+  /**
+   * Quit `client` when the server closes. Set false when the app shares the
+   * client with other code, or restarts the server with `close()` then
+   * `listen()`: a quit client cannot publish after the restart.
+   * @default true
+   */
+  closeClient?: boolean;
 }
 
 /**
@@ -290,9 +299,12 @@ export function redisPubSubPlugin(
 
     onClose() {
       // connectionTimes is a WeakMap — entries are released with their clients.
+      if (options.closeClient === false) return;
       try {
         if (options.client.quit) {
-          options.client.quit();
+          // node-redis returns a promise that rejects on a closed client; left
+          // unhandled, it is an unhandledRejection in the app (report L1).
+          void ignoreRejection(options.client.quit());
         } else if (options.client.disconnect) {
           options.client.disconnect();
         }

@@ -5,7 +5,7 @@ import { BrowserOCPPClient } from "../src/browser/client.js";
 import { OCPPClient } from "../src/client/client.js";
 import { TimeoutError } from "../src/core/errors.js";
 import { OCPPServer } from "../src/server/server.js";
-import { SecurityProfile } from "../src/types/protocol.js";
+import { ConnectionState, SecurityProfile } from "../src/types/protocol.js";
 
 // Regressions for the 3.1.0 audit (artifacts/duet-audit/REPORT.md), each
 // named by its finding ID.
@@ -310,6 +310,11 @@ describe("B4: reconnect backoff across short-lived connections", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     await client.connect();
     await vi.waitFor(() => expect(live).toHaveLength(2), { timeout: 2000 });
+    // The client records when it opened in its own open handler, which under
+    // load runs after the server has seen the connection.
+    await vi.waitFor(() => expect(client.state).toBe(ConnectionState.OPEN), {
+      timeout: 2000,
+    });
     // The second connection has now been up for longer than an incident.
     vi.setSystemTime(Date.now() + 11_000);
     await live[1]?.close();

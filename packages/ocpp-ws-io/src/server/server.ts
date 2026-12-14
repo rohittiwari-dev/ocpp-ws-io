@@ -5,12 +5,17 @@ import { initLogger } from "../core/init-logger.js";
 import { LRUMap } from "../core/lru-map.js";
 import { withoutUndefined } from "../core/options.js";
 import { assertUniqueProtocols } from "../core/protocol-list.js";
+import { assertSecurityProfileValue } from "../core/security-profile.js";
 import { createId, NOOP_LOGGER } from "../core/util.js";
 import {
   assertStrictValidators,
   getStandardValidator,
 } from "../core/validation/standard-validators.js";
-import { abortHandshake, parseSubprotocols } from "../core/ws-util.js";
+import {
+  abortHandshake,
+  assertTrustProxy,
+  parseSubprotocols,
+} from "../core/ws-util.js";
 import type { AllMethodNames, OCPPResponseType } from "../generated/index.js";
 import type { EventAdapterInterface } from "../types/adapter.js";
 import type {
@@ -56,7 +61,11 @@ import { AdaptiveLimiter } from "./adaptive-limiter.js";
 import { checkCORS } from "./cors.js";
 import { EventEmitterBase } from "./emitter-base.js";
 import { assertHealthEndpointAuth } from "./health-auth.js";
-import { createHealthHandler, type HealthContext } from "./health-endpoint.js";
+import {
+  answerUpgradeRequired,
+  createHealthHandler,
+  type HealthContext,
+} from "./health-endpoint.js";
 import { assertMaxIdentityLength, identityRefusal } from "./identity.js";
 import {
   closeHttpServers,
@@ -270,6 +279,11 @@ export class OCPPServer<
     }
 
     assertMaxIdentityLength(options.maxIdentityLength);
+    assertSecurityProfileValue(options.securityProfile);
+    assertTrustProxy(
+      "connectionRateLimit.trustProxy",
+      options.connectionRateLimit?.trustProxy,
+    );
     assertUniqueProtocols(options.protocols);
     assertStrictValidators(
       options.protocols,
@@ -716,6 +730,7 @@ export class OCPPServer<
    * Applies global CORS rules to all incoming connections before routing.
    */
   cors(options: CORSOptions): this {
+    assertTrustProxy("cors trustProxy", options.trustProxy);
     this._globalCORS = options;
     return this;
   }
@@ -1026,6 +1041,9 @@ export class OCPPServer<
         this._options.healthEndpoint,
         ownsServer,
       );
+      httpServer.on("request", requestHandler);
+    } else if (ownsServer) {
+      requestHandler = answerUpgradeRequired;
       httpServer.on("request", requestHandler);
     }
     this._attachedHttpHandlers.set(httpServer, {
@@ -1811,6 +1829,11 @@ export class OCPPServer<
 
   reconfigure(options: Partial<ServerOptions<P>>): void {
     assertMaxIdentityLength(options.maxIdentityLength);
+    assertSecurityProfileValue(options.securityProfile);
+    assertTrustProxy(
+      "connectionRateLimit.trustProxy",
+      options.connectionRateLimit?.trustProxy,
+    );
     const given = withoutUndefined(options);
     // Checked on the combined options before any is applied.
     const next = { ...this._options, ...given };

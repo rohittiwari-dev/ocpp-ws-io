@@ -1,4 +1,5 @@
 import { assertUniqueProtocols } from "../core/protocol-list.js";
+import { assertTrustProxy } from "../core/ws-util.js";
 import type {
   AllMethodNames,
   OCPPRequestType,
@@ -11,6 +12,7 @@ import type {
   CheckedHandler,
   CORSOptions,
   ConnectionMiddleware,
+  ContextProtocol,
   HandleArgs,
   HandlerContext,
   HandlerResult,
@@ -240,6 +242,7 @@ export class OCPPRouter<
    * Applies specific CORS rules to connections matching this router's paths.
    */
   cors(options: CORSOptions): this {
+    assertTrustProxy("cors trustProxy", options.trustProxy);
     this._routeCORS = options;
     return this;
   }
@@ -284,7 +287,12 @@ export class OCPPRouter<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: RouterHandlerContext<OCPPRequestType<KnownProtocol<P>, M>, P>,
+      context: RouterHandlerContext<
+        OCPPRequestType<KnownProtocol<P>, M>,
+        P,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): this;
 
@@ -297,7 +305,9 @@ export class OCPPRouter<
     handler: (
       context: RouterHandlerContext<
         OCPPSendRequestType<KnownProtocol<P>, M>,
-        P
+        P,
+        NoInfer<M>,
+        ContextProtocol<P>
       >,
     ) => void | Promise<void>,
   ): this;
@@ -315,7 +325,12 @@ export class OCPPRouter<
     version: V,
     method: CheckedHandler<M, ResponseOf<V, M>, R>,
     handler: (
-      context: RouterHandlerContext<OCPPRequestType<V, M>, P>,
+      context: RouterHandlerContext<
+        OCPPRequestType<V, M>,
+        P,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => HandlerReturn<R, ResponseOf<V, M>>,
   ): this;
 
@@ -327,7 +342,12 @@ export class OCPPRouter<
     version: V,
     method: M,
     handler: (
-      context: RouterHandlerContext<OCPPSendRequestType<V, M>, P>,
+      context: RouterHandlerContext<
+        OCPPSendRequestType<V, M>,
+        P,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => void | Promise<void>,
   ): this;
 
@@ -402,8 +422,14 @@ export type AnyOCPPRouter = Omit<OCPPRouter, ProtocolTypedMember>;
 
 /**
  * Creates a standalone, modular `OCPPRouter` instance that can be attached
- * to an `OCPPServer` later via `server.attachRouters()`.
+ * to an `OCPPServer` later via `server.attachRouters()`. Give the protocols it
+ * serves, `createRouter<"ocpp1.6">("/ocpp/:identity")`, to type its handlers
+ * for those only, as `server.route()` does; without them it is typed for every
+ * version. `attachRouters()` does not compare P with the server's protocols:
+ * attach the router only to a server whose protocols are all in P.
  */
-export function createRouter(...patterns: Array<string | RegExp>): OCPPRouter {
-  return new OCPPRouter(patterns);
+export function createRouter<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
+  ...patterns: Array<string | RegExp>
+): OCPPRouter<P> {
+  return new OCPPRouter<P>(patterns);
 }

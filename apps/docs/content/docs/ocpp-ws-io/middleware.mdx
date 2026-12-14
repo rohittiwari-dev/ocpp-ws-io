@@ -229,7 +229,7 @@ server.auth(
   combineAuth(
     // Firewall Check
     async (ctx) => {
-      if (isBlocked(ctx.handshake.headers["x-forwarded-for"])) {
+      if (isBlocked(ctx.handshake.remoteAddress)) {
         return ctx.reject(403, "IP Blocked");
       }
     },

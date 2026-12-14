@@ -58,14 +58,19 @@ export type {
   OCPPSendRequestType,
   SendMethodNames,
 } from "./generated/index.js";
+// The named payload and enum types of each version. Names repeat across
+// versions with different members, so each version is its own namespace.
+export type * as OCPP16 from "./generated/ocpp16.js";
 export type {
   OCPP16Methods,
   OCPP16SendMethods,
 } from "./generated/ocpp16.js";
+export type * as OCPP21 from "./generated/ocpp21.js";
 export type {
   OCPP21Methods,
   OCPP21SendMethods,
 } from "./generated/ocpp21.js";
+export type * as OCPP201 from "./generated/ocpp201.js";
 export type {
   OCPP201Methods,
   OCPP201SendMethods,
@@ -99,6 +104,7 @@ export {
   type CallHandler,
   type CallOptions,
   type ClientEvents,
+  type ClientListener,
   type ClientOptions,
   type CloseOptions,
   type CORSOptions,
@@ -110,6 +116,8 @@ export {
   type DuplicateConnectionPolicy,
   type EventAdapterInterface,
   type HandlerContext,
+  type HandlerContextOf,
+  type HandlerOf,
   type HandshakeInfo,
   type HealthEndpointAuth,
   type HealthEndpointBasicAuth,
@@ -145,9 +153,12 @@ export {
   type PersistedSession,
   type RateLimitOptions,
   type RouterConfig,
+  type RPCErrorCode,
   type SecurityEvent,
   SecurityProfile,
+  type SendHandlerOf,
   type ServerEvents,
+  type ServerListener,
   type ServerOptions,
   type SessionData,
   type SessionValue,

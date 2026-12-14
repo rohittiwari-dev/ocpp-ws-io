@@ -118,24 +118,14 @@ client.handle('DataTransfer', async ({ params }) => {
 client.handle('Reset', () => ({ status: 'Maybe' }));
 ```
 
-To write a handler as its own function, type it with `HandlerContext` and the action's request and response types:
+To write a handler as its own function, type it with `HandlerOf` and the version and action. Its `params` and its answer are checked as in an inline handler:
 
 ```typescript
-import {
-	OCPPClient,
-	type HandlerContext,
-	type OCPPRequestType,
-	type OCPPResponseType,
-} from 'ocpp-ws-io';
+import { OCPPClient, type HandlerOf } from 'ocpp-ws-io';
 
-function onReset({
-	params,
-}: HandlerContext<OCPPRequestType<'ocpp1.6', 'Reset'>>): OCPPResponseType<
-	'ocpp1.6',
-	'Reset'
-> {
-	return { status: params.type === 'Hard' ? 'Rejected' : 'Accepted' };
-}
+const onReset: HandlerOf<'ocpp1.6', 'Reset'> = ({ params }) => ({
+	status: params.type === 'Hard' ? 'Rejected' : 'Accepted',
+});
 
 const client = new OCPPClient({
 	identity: 'CP001',
@@ -145,7 +135,67 @@ const client = new OCPPClient({
 client.handle('Reset', onReset);
 ```
 
+`ctx.method` is the action, `'Reset'`, and `ctx.protocol` is one of the client's protocols, here `'ocpp1.6'`. On a client or route for several versions, register a version's handler with its version, `client.handle('ocpp1.6', 'Reset', onReset)`: the same action arrives in each version's own shape, and only there is `ctx.protocol` that one version. Comparing `ctx.protocol` or `ctx.method` with a value the handler never sees is a type error (TS2367).
+
 A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action.
+
+## Modular apps
+
+The types are the same in one file and across modules. Each helper takes the version and the action, so a module needs one import and no types of its own.
+
+| Helper | For |
+| --- | --- |
+| `HandlerOf<V, M>` | A handler for action `M` on version `V` |
+| `SendHandlerOf<V, M>` | A handler for a SEND message, such as OCPP 2.1's `NotifyPeriodicEventStream` |
+| `HandlerContextOf<V, M>` | A handler's context, for a function the handler calls. With several versions, checking `protocol` narrows `params` |
+| `OCPP16`, `OCPP201`, `OCPP21` | Each version's named request, response and enum types, such as `OCPP201.ChargingProfileType` |
+| `RPCErrorCode` | The CALLERROR codes, in both spellings. `createRPCError()` suggests them |
+| `createRouter<P>(...)` | A route in its own module, typed for protocols `P`. Attach it only to a server whose protocols are all in `P` |
+| `ServerListener<E, P>`, `ClientListener<E>` | An event listener in its own module |
+
+```typescript title="handlers/authorize.ts"
+import type { HandlerContextOf, HandlerOf } from 'ocpp-ws-io';
+
+declare function isAllowed(id: string): Promise<boolean>;
+
+// The shared part takes either version's context; protocol narrows params.
+function idOf(ctx: HandlerContextOf<'ocpp1.6' | 'ocpp2.0.1', 'Authorize'>): string {
+	return ctx.protocol === 'ocpp1.6' ? ctx.params.idTag : ctx.params.idToken.idToken;
+}
+
+// Each version answers in its own shape, so each has its own handler.
+export const onAuthorize16: HandlerOf<'ocpp1.6', 'Authorize'> = async (ctx) => ({
+	idTagInfo: { status: (await isAllowed(idOf(ctx))) ? 'Accepted' : 'Invalid' },
+});
+export const onAuthorize201: HandlerOf<'ocpp2.0.1', 'Authorize'> = async (ctx) => ({
+	idTokenInfo: { status: (await isAllowed(idOf(ctx))) ? 'Accepted' : 'Invalid' },
+});
+```
+
+```typescript title="routes/charging.ts"
+import { createRouter } from 'ocpp-ws-io';
+import { onAuthorize16, onAuthorize201 } from '../handlers/authorize.js';
+
+export const charging = createRouter<'ocpp1.6' | 'ocpp2.0.1'>('/ocpp/:identity')
+	.handle('ocpp1.6', 'Authorize', onAuthorize16)
+	.handle('ocpp2.0.1', 'Authorize', onAuthorize201);
+```
+
+```typescript title="index.ts"
+import { OCPPServer, type ServerListener } from 'ocpp-ws-io';
+import { charging } from './routes/charging.js';
+
+const onClient: ServerListener<'client', 'ocpp1.6' | 'ocpp2.0.1'> = (client) => {
+	console.log(`${client.identity} connected over ${client.protocol}`);
+};
+
+const server = new OCPPServer({ protocols: ['ocpp1.6', 'ocpp2.0.1'] });
+server.attachRouters(charging);
+server.on('client', onClient);
+await server.listen(3000);
+```
+
+OCPP 1.6's schemas define nested objects inline, so `OCPP16` has its requests, responses and enums but no charging profile type of its own. Use `OCPP16.SetChargingProfileRequest['csChargingProfiles']`. OCPP 2.0.1 and 2.1 name it `ChargingProfileType`.
 
 ## Exact payloads
 

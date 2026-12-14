@@ -11,6 +11,7 @@ import {
   frameFormatError,
   frameworkErrorCode,
   isKnownMessageType,
+  normalizeFrame,
   replyTo,
   resultPayload,
   UNREADABLE_ID_REPLY,
@@ -156,16 +157,7 @@ export function handleMessage(
     }
   }
 
-  // Every OCPP-J version allows an absent payload to be sent as null
-  // (1.6J §4.2.1, 2.0.1/2.1 §4.1.5); it means the same as {}.
-  if (
-    (messageType === MessageType.CALL || messageType === MessageType.SEND) &&
-    message[3] === null
-  ) {
-    (message as OCPPCall)[3] = {};
-  } else if (messageType === MessageType.CALLRESULT && message[2] === null) {
-    (message as OCPPCallResult)[2] = {};
-  }
+  normalizeFrame(message, messageType);
   const formatError = frameFormatError(message, messageType);
   if (formatError) {
     onBadMessage(

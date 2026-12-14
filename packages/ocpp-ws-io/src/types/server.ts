@@ -124,25 +124,33 @@ export interface CORSOptions {
   /** Allowed WebSocket protocol schemes */
   allowedSchemes?: ("ws" | "wss")[];
   /**
-   * Trust a reverse proxy's forwarding headers. (default: false)
+   * Trust reverse proxies' forwarding headers. (default: false)
    *
-   * Two effects: `X-Forwarded-Proto` is honoured when evaluating
-   * `allowedSchemes`, and `X-Forwarded-For` becomes the client IP for
-   * `allowedIPs` and `connectionRateLimit`.
+   * `true` trusts one proxy; a number trusts that many in a chain, as in
+   * Express. Two effects: `X-Forwarded-For` gives the client IP for
+   * `allowedIPs` and `connectionRateLimit`, and `X-Forwarded-Proto` the
+   * scheme for `allowedSchemes` (compared without case).
    *
-   * Leave false unless the server is only reachable through a trusted proxy —
-   * otherwise clients can spoof either header, bypassing wss-only rules or
-   * getting themselves a private rate-limit bucket.
+   * Each proxy appends what it saw, so both headers are read from the right:
+   * with one proxy, the right-most entry. Entries further left were written by
+   * the client and are ignored, so a client cannot choose its IP or scheme.
+   *
+   * Leave false unless the server is only reachable through the proxies,
+   * otherwise clients can write either header themselves.
    *
    * `connectionRateLimit.trustProxy` overrides this for IP resolution, so
    * rate limiting can trust a proxy without enabling CORS.
    */
-  trustProxy?: boolean;
+  trustProxy?: boolean | number;
 }
 // ─── Server Options ──────────────────────────────────────────────
 
 interface ServerOptionsBase<P extends AnyOCPPProtocol> {
-  /** OCPP Security Profile (default: NONE) */
+  /**
+   * OCPP Security Profile, the integers 0 to 3 (default: NONE). Any other
+   * value, such as the string `"3"` from an environment variable, throws
+   * when the server is created and on `reconfigure()`.
+   */
   securityProfile?: SecurityProfile;
   /**
    * Under security profile 1 or 2, answer HTTP 401 to a connection that has
@@ -293,7 +301,9 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * before any auth, TLS or JSON parsing occurs — blocks DDoS connection floods in ~1µs.
    * - `limit`: Max upgrade requests per IP within `windowMs` (default: 20)
    * - `windowMs`: Sliding window in ms (default: 10000)
-   * - `trustProxy`: resolve the client IP from `X-Forwarded-For`
+   * - `trustProxy`: resolve the client IP from `X-Forwarded-For`: `true` for
+   *   one proxy, a number for that many (read from the right, see
+   *   `CORSOptions.trustProxy`)
    *
    * **Behind a proxy, set `trustProxy`.** The client IP comes from the socket
    * unless a proxy is trusted, so behind a load balancer or ingress every
@@ -308,7 +318,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
   connectionRateLimit?: {
     limit: number;
     windowMs: number;
-    trustProxy?: boolean;
+    trustProxy?: boolean | number;
   };
   /**
    * Maximum number of inactive sessions to retain in the bounded LRU cache.
@@ -334,7 +344,9 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * - `true` — endpoints enabled, no access control
    * - `{ auth }` — endpoints enabled with access control
    *
-   * (default: false)
+   * (default: false) When off, a server `listen()` creates answers any plain
+   * HTTP request with `426 Upgrade Required` and closes it, so a probe does
+   * not wait for `requestTimeout`.
    *
    * @example
    * ```ts

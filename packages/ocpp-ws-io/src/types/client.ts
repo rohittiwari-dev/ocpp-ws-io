@@ -71,7 +71,11 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   identity: string;
   /** WebSocket endpoint URL (ws:// or wss://) */
   endpoint: string;
-  /** OCPP Security Profile (default: NONE) */
+  /**
+   * OCPP Security Profile, the integers 0 to 3 (default: NONE). Any other
+   * value, such as the string `"3"` from an environment variable, throws
+   * when the client is created and on `reconfigure()`.
+   */
   securityProfile?: SecurityProfile;
   /**
    * Password for HTTP Basic Auth, with the identity as the username. Sent

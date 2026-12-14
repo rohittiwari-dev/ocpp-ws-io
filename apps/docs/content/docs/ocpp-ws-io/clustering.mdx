@@ -223,6 +223,8 @@ Adapters that omit them keep working — the server falls back to the
 unconditional calls, with the race described above. The shipped `RedisAdapter`
 and `InMemoryAdapter` both implement them.
 
+**The same identity on two nodes.** When a charger reconnects to another node while its old socket on this node has not dropped yet, this node loses the presence claim and logs "Presence held by another node — local socket is stale". It does not close that socket; it closes when the charger drops it or the ping times out.
+
 ### When an adapter breaks the contract
 
 A custom adapter is your code, and a broker connection can hang with no socket timeout. The server stays up either way:

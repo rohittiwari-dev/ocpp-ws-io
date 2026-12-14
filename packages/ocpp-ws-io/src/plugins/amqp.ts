@@ -1,5 +1,10 @@
 import type { OCPPPlugin } from "../types/index.js";
 import type { AsyncWorkerPlugin } from "./async-worker.js";
+import { ignoreRejection } from "./ignore-rejection.js";
+import { percentEncode } from "./percent-encode.js";
+
+/** `.` separates routing-key words; `*` and `#` are the binding wildcards. */
+const ROUTING_WORD_SPECIAL = ".*#";
 
 /**
  * Minimal AMQP channel contract — compatible with `amqplib`.
@@ -62,7 +67,9 @@ export interface AmqpPluginOptions {
   exchange?: string;
 
   /**
-   * Routing key pattern. `{event}` and `{identity}` are interpolated.
+   * Routing key pattern. `{event}` and `{identity}` are interpolated. The
+   * charger chooses its identity, so `%`, `.`, `*` and `#` in it are
+   * percent-encoded (`a.b` is `a%2Eb`): it stays one word.
    * @default "ocpp.{event}.{identity}"
    */
   routingKey?: string;
@@ -147,9 +154,14 @@ export function amqpPlugin(options: AmqpPluginOptions): OCPPPlugin {
   const connectionTimes = new WeakMap<object, number>();
 
   function buildRoutingKey(event: string, identity?: string): string {
+    // Replacer functions, so `$&` and the like in an identity stay literal.
+    const word =
+      identity === undefined
+        ? "server"
+        : percentEncode(identity, ROUTING_WORD_SPECIAL);
     return routingKeyPattern
-      .replace("{event}", event)
-      .replace("{identity}", identity ?? "server");
+      .replace("{event}", () => event)
+      .replace("{identity}", () => word);
   }
 
   function send(
@@ -279,7 +291,8 @@ export function amqpPlugin(options: AmqpPluginOptions): OCPPPlugin {
     onClose() {
       // connectionTimes is a WeakMap — entries are released with their clients.
       try {
-        options.channel.close();
+        // amqplib's close() rejects on a channel already closed (report X13).
+        void ignoreRejection(options.channel.close());
       } catch {
         // Ignore — channel may already be closed
       }

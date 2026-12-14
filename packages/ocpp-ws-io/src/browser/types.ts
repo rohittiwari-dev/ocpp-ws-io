@@ -15,6 +15,9 @@ import type {
 import type {
   CallHandler as _CallHandler,
   HandlerContext as _HandlerContext,
+  HandlerContextOf as _HandlerContextOf,
+  HandlerOf as _HandlerOf,
+  SendHandlerOf as _SendHandlerOf,
   WildcardHandler as _WildcardHandler,
 } from "../types/handlers.js";
 import type { JsonObject as _JsonObject } from "../types/json.js";
@@ -32,6 +35,7 @@ import type { WireCall as _WireCall } from "../types/middleware.js";
  */
 import type {
   AnyOCPPProtocol as _AnyOCPPProtocol,
+  ContextProtocol as _ContextProtocol,
   KnownProtocol as _KnownProtocol,
   MessageIdGenerator as _MessageIdGenerator,
   MessageIdValidator as _MessageIdValidator,
@@ -42,6 +46,7 @@ import type {
   OCPPMessage as _OCPPMessage,
   OCPPProtocol as _OCPPProtocol,
   OCPPSend as _OCPPSend,
+  RPCErrorCode as _RPCErrorCode,
   UncheckedAction as _UncheckedAction,
   UncheckedHandler as _UncheckedHandler,
 } from "../types/protocol.js";
@@ -50,19 +55,38 @@ import type {
 export type OCPPProtocol = _OCPPProtocol;
 export type AnyOCPPProtocol = _AnyOCPPProtocol;
 export type KnownProtocol<P extends AnyOCPPProtocol> = _KnownProtocol<P>;
+/** @internal */
+export type ContextProtocol<P extends AnyOCPPProtocol> = _ContextProtocol<P>;
 export type OCPPCall<T = unknown> = _OCPPCall<T>;
 export type OCPPCallResult<T = unknown> = _OCPPCallResult<T>;
 export type OCPPCallError = _OCPPCallError;
 export type OCPPCallResultError = _OCPPCallResultError;
 export type OCPPSend<T = unknown> = _OCPPSend<T>;
 export type OCPPMessage<T = unknown> = _OCPPMessage<T>;
-export type HandlerContext<T = unknown> = _HandlerContext<T>;
+export type HandlerContext<
+  T = unknown,
+  M extends string = string,
+  V extends string | undefined = string | undefined,
+> = _HandlerContext<T, M, V>;
 export type CallHandler<TParams = unknown, TResult = unknown> = _CallHandler<
   TParams,
   TResult
 >;
 export type WildcardHandler = _WildcardHandler;
 export type JsonObject = _JsonObject;
+export type HandlerContextOf<
+  V extends OCPPProtocol,
+  M extends string,
+> = _HandlerContextOf<V, M>;
+export type HandlerOf<
+  V extends OCPPProtocol,
+  M extends AllMethodNames<V>,
+> = _HandlerOf<V, M>;
+export type SendHandlerOf<
+  V extends OCPPProtocol,
+  M extends SendMethodNames<V>,
+> = _SendHandlerOf<V, M>;
+export type RPCErrorCode = _RPCErrorCode;
 export type UncheckedAction = _UncheckedAction;
 export type UncheckedHandler<TContext = HandlerContext<JsonObject>> =
   _UncheckedHandler<TContext>;

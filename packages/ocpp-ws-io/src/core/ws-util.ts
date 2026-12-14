@@ -267,34 +267,71 @@ export function abortHandshake(
 }
 
 /**
+ * How many reverse proxies stand in front of the server: `true` is one, a
+ * number is that many, `false` or unset is none.
+ */
+export function proxyHops(trustProxy: boolean | number | undefined): number {
+  if (trustProxy === true) return 1;
+  return typeof trustProxy === "number" ? trustProxy : 0;
+}
+
+/** Refuse a `trustProxy` that is not `true`, `false` or a whole number of hops. */
+export function assertTrustProxy(
+  name: string,
+  trustProxy: boolean | number | undefined,
+): void {
+  if (
+    typeof trustProxy === "number" &&
+    !(Number.isInteger(trustProxy) && trustProxy >= 0)
+  ) {
+    throw new Error(
+      `${name} must be true, false or a whole number of proxies, got ${trustProxy}`,
+    );
+  }
+}
+
+/**
+ * The value of a forwarding header that the trusted proxies wrote.
+ *
+ * Each proxy appends what it saw, so the entries a client wrote are on the
+ * left and the trusted ones on the right: with `hops` proxies, the entry
+ * `hops` in from the right is the one the outermost proxy added. A shorter
+ * list gives its left-most entry. `undefined` when no proxy is trusted or the
+ * header has no entries.
+ */
+export function forwardedEntry(
+  header: string | string[] | undefined,
+  hops: number,
+): string | undefined {
+  if (hops === 0 || header === undefined) return undefined;
+  const entries = (Array.isArray(header) ? header.join(",") : header)
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0);
+  return entries[Math.max(0, entries.length - hops)];
+}
+
+/**
  * The client's IP for rate limiting, allowlists and security events.
  *
  * `req.socket.remoteAddress` is the *proxy's* address behind a load balancer,
  * so per-IP connection limits collapse into a single bucket for the whole fleet
  * and IP allowlists match the proxy rather than the charger. `X-Forwarded-For`
- * carries the real client, but it is attacker-controlled on a direct
- * connection — so it is only read when the deployment has declared a trusted
- * proxy, matching how `X-Forwarded-Proto` is already gated.
- *
- * The leftmost entry is the originating client; later entries are the proxy
- * chain.
+ * carries the real client, but a client can write any entries into it, so it
+ * is read only when a proxy is trusted, and from the right (report X1).
  */
 export function getClientIp(
   req: {
     headers: Record<string, string | string[] | undefined>;
-    socket: { remoteAddress?: string };
+    socket: { remoteAddress?: string | undefined };
   },
-  trustProxy: boolean | undefined,
+  trustProxy: boolean | number | undefined,
 ): string {
   const direct = req.socket.remoteAddress ?? "unknown";
-  if (trustProxy !== true) return direct;
-
-  const header = req.headers["x-forwarded-for"];
-  const raw = Array.isArray(header) ? header[0] : header;
-  if (!raw) return direct;
-
-  const first = raw.split(",")[0]?.trim();
-  return first && first.length > 0 ? first : direct;
+  return (
+    forwardedEntry(req.headers["x-forwarded-for"], proxyHops(trustProxy)) ??
+    direct
+  );
 }
 
 /** True for a WebSocket message with no content, in any shape `ws` delivers. */

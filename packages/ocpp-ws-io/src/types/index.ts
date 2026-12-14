@@ -32,11 +32,13 @@ export type { ConnectionOf } from "./connection.js";
 export type {
   BroadcastResult,
   ClientEvents,
+  ClientListener,
   MessageDirection,
   MessageEventContext,
   MessageEventPayload,
   SecurityEvent,
   ServerEvents,
+  ServerListener,
   TypedEventEmitter,
 } from "./events.js";
 export type {
@@ -53,8 +55,11 @@ export type {
   CallHandler,
   HandleArgs,
   HandlerContext,
+  HandlerContextOf,
+  HandlerOf,
   HandlesByArgs,
   PlainSendArgs,
+  SendHandlerOf,
   SendsToClientByArgs,
   SendToClientArgs,
   VersionNamedSendArgs,
@@ -79,6 +84,7 @@ export type {
 } from "./plugins.js";
 export type {
   AnyOCPPProtocol,
+  ContextProtocol,
   KnownProtocol,
   MessageIdGenerator,
   MessageIdValidator,
@@ -91,6 +97,7 @@ export type {
   OCPPSend,
   RequestOf,
   ResponseOf,
+  RPCErrorCode,
   SendRequestOf,
   StrictModeMethod,
   StrictModeMethodsFor,

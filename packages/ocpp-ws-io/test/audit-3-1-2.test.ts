@@ -29,6 +29,22 @@ import type { OCPPServerClient } from "../src/server/server-client.js";
 import type { JsonObject, JsonValue } from "../src/types/json.js";
 import { InMemoryAdapter } from "../src/adapters/adapter.js";
 import { OCPPServer } from "../src/server/server.js";
+import { checkCORS } from "../src/server/cors.js";
+import { mqttPlugin } from "../src/plugins/mqtt.js";
+import { amqpPlugin } from "../src/plugins/amqp.js";
+import { asyncWorkerPlugin } from "../src/plugins/async-worker.js";
+import { redisPubSubPlugin } from "../src/plugins/redis-pubsub.js";
+import { createServer, get as httpGet } from "node:http";
+import { SecurityProfile } from "../src/types/protocol.js";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { transportSuite } from "../src/cli/tests/transport.js";
+import { runTest } from "../src/cli/commands/test.js";
+import { runLoadTest } from "../src/cli/commands/load-test.js";
+import { getClientIp } from "../src/core/ws-util.js";
+import type { IncomingMessage } from "node:http";
+import type { ServerOptions } from "../src/types/server.js";
 import { OcppWsIoAdapter } from "../src/proxy/adapters/ocpp-ws-io.adapter.js";
 import { presets } from "../src/proxy/presets/index.js";
 import type { OCPPResponseType } from "../src/generated/index.js";
@@ -2010,4 +2026,677 @@ describe("L8: the smart charging engine refuses numbers that are not finite", ()
     engine.addSession({ transactionId: 1, clientId: "CP-1" });
     expect(engine.optimize()[0]?.allocatedKw).toBeGreaterThan(0);
   });
+});
+
+/** Open a WebSocket upgrade with these headers; "connected" or "HTTP <status>". */
+async function upgradeWith(
+  server: OCPPServer,
+  headers: Record<string, string>,
+): Promise<string> {
+  const http = await server.listen(0);
+  const { port } = http.address() as AddressInfo;
+  return new Promise((resolve) => {
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/CP1`, ["ocpp1.6"], {
+      headers,
+    });
+    ws.on("open", () => {
+      ws.terminate();
+      resolve("connected");
+    });
+    ws.on("unexpected-response", (_req, res) => {
+      res.resume();
+      resolve(`HTTP ${res.statusCode}`);
+    });
+    ws.on("error", (err) => resolve(`error ${err.message}`));
+  });
+}
+
+function proxied(xff: string | undefined, proto?: string): IncomingMessage {
+  const headers: Record<string, string> = {};
+  if (xff !== undefined) headers["x-forwarded-for"] = xff;
+  if (proto !== undefined) headers["x-forwarded-proto"] = proto;
+  return { headers, socket: { remoteAddress: "10.0.0.1" } } as never;
+}
+
+function corsServer(options: Parameters<OCPPServer["cors"]>[0]): OCPPServer {
+  const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+  servers.push(server);
+  return server.cors(options);
+}
+
+describe("X1: the client IP is the address the trusted proxy saw", () => {
+  test("X1: trustProxy true takes the right-most X-Forwarded-For entry", () => {
+    // The client wrote 1.2.3.4; the proxy appended the address it saw.
+    expect(getClientIp(proxied("1.2.3.4, 203.0.113.7"), true)).toBe(
+      "203.0.113.7",
+    );
+    expect(getClientIp(proxied("203.0.113.7"), true)).toBe("203.0.113.7");
+  });
+
+  test("X1: a hop count walks that many entries in from the right", () => {
+    const chain = proxied("1.2.3.4, 203.0.113.7, 70.41.3.18");
+    expect(getClientIp(chain, 1)).toBe("70.41.3.18");
+    expect(getClientIp(chain, 2)).toBe("203.0.113.7");
+    expect(getClientIp(chain, 3)).toBe("1.2.3.4");
+    expect(getClientIp(chain, 9)).toBe("1.2.3.4");
+    expect(getClientIp(chain, 0)).toBe("10.0.0.1");
+  });
+
+  test("X1: a client cannot pick its own rate-limit bucket", async () => {
+    const server = new OCPPServer({
+      protocols: ["ocpp1.6"],
+      logging: false,
+      connectionRateLimit: { limit: 1, windowMs: 60_000, trustProxy: true },
+    });
+    servers.push(server);
+
+    const first = await upgradeWith(server, {
+      "X-Forwarded-For": "1.1.1.1, 203.0.113.7",
+    });
+    const second = await upgradeWith(server, {
+      "X-Forwarded-For": "2.2.2.2, 203.0.113.7",
+    });
+
+    expect(first).toBe("connected");
+    expect(second).toBe("HTTP 429");
+  });
+
+  test("X1: a trustProxy that is not a whole number of hops is refused", () => {
+    for (const bad of [-1, 1.5, Number.NaN]) {
+      expect(() => corsServer({ trustProxy: bad })).toThrow(/trustProxy/);
+      expect(
+        () =>
+          new OCPPServer({
+            connectionRateLimit: { limit: 1, windowMs: 1000, trustProxy: bad },
+          }),
+      ).toThrow(/trustProxy/);
+    }
+    const options: ServerOptions = {
+      connectionRateLimit: { limit: 1, windowMs: 1000, trustProxy: 2 },
+    };
+    expect(() => new OCPPServer(options)).not.toThrow();
+  });
+});
+
+describe("M8: allowedIPs reads the forwarded client IP when a proxy is trusted", () => {
+  test("M8: an allowed client behind the proxy connects", async () => {
+    const server = corsServer({ allowedIPs: ["203.0.113.7"], trustProxy: true });
+
+    expect(
+      await upgradeWith(server, { "X-Forwarded-For": "203.0.113.7" }),
+    ).toBe("connected");
+  });
+
+  test("M8: a client that writes the allowed IP itself is refused", async () => {
+    const server = corsServer({ allowedIPs: ["203.0.113.7"], trustProxy: true });
+
+    expect(
+      await upgradeWith(server, {
+        "X-Forwarded-For": "203.0.113.7, 198.51.100.4",
+      }),
+    ).toBe("HTTP 403");
+  });
+
+  test("M8: without trustProxy the socket address is still what counts", async () => {
+    const server = corsServer({ allowedIPs: ["203.0.113.7"] });
+
+    expect(
+      await upgradeWith(server, { "X-Forwarded-For": "203.0.113.7" }),
+    ).toBe("HTTP 403");
+  });
+});
+
+describe("L4: X-Forwarded-Proto is read without case, hop by hop", () => {
+  test("L4: HTTPS and WSS in upper case count as secure", () => {
+    for (const proto of ["HTTPS", "Wss", " https "]) {
+      expect(
+        checkCORS(proxied(undefined, proto), {
+          allowedSchemes: ["wss"],
+          trustProxy: true,
+        }).allowed,
+      ).toBe(true);
+    }
+  });
+
+  test("L4: a list is read like X-Forwarded-For, from the right", () => {
+    // The client claimed https; the one trusted proxy appended what it saw.
+    const spoofed = proxied(undefined, "https, http");
+    expect(
+      checkCORS(spoofed, { allowedSchemes: ["wss"], trustProxy: true }).allowed,
+    ).toBe(false);
+    // Two proxies: the outer one saw https, the inner one plain http.
+    expect(
+      checkCORS(spoofed, { allowedSchemes: ["wss"], trustProxy: 2 }).allowed,
+    ).toBe(true);
+  });
+});
+
+/** A connected charger as the broker plugins see it. */
+function pluginClient(identity: string) {
+  return { identity, handshake: { remoteAddress: "127.0.0.1" } } as never;
+}
+
+/** The topic the MQTT plugin publishes a connect for this identity on. */
+function mqttConnectTopic(identity: string): string {
+  const topics: string[] = [];
+  const plugin = mqttPlugin({
+    client: {
+      connected: true,
+      publish: (topic: string) => {
+        topics.push(topic);
+      },
+      end: () => {},
+    },
+  });
+  plugin.onConnection?.(pluginClient(identity));
+  return topics[0] ?? "";
+}
+
+/** The routing key the AMQP plugin publishes a connect for this identity with. */
+function amqpConnectKey(identity: string, routingKey?: string): string {
+  const keys: string[] = [];
+  const plugin = amqpPlugin({
+    channel: {
+      publish: (_exchange: string, key: string) => {
+        keys.push(key);
+        return true;
+      },
+      close: () => {},
+    },
+    ...(routingKey !== undefined && { routingKey }),
+  });
+  plugin.onConnection?.(pluginClient(identity));
+  return keys[0] ?? "";
+}
+
+describe("M6: the MQTT topic holds no wildcard or extra level from the identity", () => {
+  test("M6: #, +, / and NUL are percent-encoded, and so is %", () => {
+    expect(mqttConnectTopic("CP#")).toBe("ocpp/CP%23/connect");
+    expect(mqttConnectTopic("x+y")).toBe("ocpp/x%2By/connect");
+    expect(mqttConnectTopic("a/b")).toBe("ocpp/a%2Fb/connect");
+    expect(mqttConnectTopic("n\u0000ul")).toBe("ocpp/n%00ul/connect");
+    expect(mqttConnectTopic("CP%23")).toBe("ocpp/CP%2523/connect");
+  });
+
+  test("M6: the encoded level decodes back to the identity", () => {
+    for (const identity of ["CP#", "x+y", "a/b", "CP%23", "CP-001"]) {
+      const level = mqttConnectTopic(identity).split("/")[1] ?? "";
+      expect(decodeURIComponent(level)).toBe(identity);
+    }
+  });
+
+  test("M6: a plain identity is unchanged", () => {
+    expect(mqttConnectTopic("CP-001")).toBe("ocpp/CP-001/connect");
+  });
+});
+
+describe("X2: the AMQP routing key takes the identity as one literal word", () => {
+  test("X2: $ patterns are not expanded", () => {
+    expect(amqpConnectKey("$&")).toBe("ocpp.connect.$&");
+    expect(amqpConnectKey("$'x")).toBe("ocpp.connect.$'x");
+  });
+
+  test("X2: ., * and # are percent-encoded, and so is %", () => {
+    expect(amqpConnectKey("a.b")).toBe("ocpp.connect.a%2Eb");
+    expect(amqpConnectKey("CP*")).toBe("ocpp.connect.CP%2A");
+    expect(amqpConnectKey("CP#")).toBe("ocpp.connect.CP%23");
+    expect(amqpConnectKey("50%")).toBe("ocpp.connect.50%25");
+    expect(amqpConnectKey("CP-001")).toBe("ocpp.connect.CP-001");
+  });
+
+  test("X2: a custom pattern gets the same escaping", () => {
+    expect(amqpConnectKey("a.b", "site1.{identity}.{event}")).toBe(
+      "site1.a%2Eb.connect",
+    );
+  });
+});
+
+/** Rejections no one handled while `run` ran, after the queues have drained. */
+async function unhandledRejections(run: () => void): Promise<string[]> {
+  const seen: string[] = [];
+  const listener = (reason: Error) => seen.push(reason.message);
+  process.on("unhandledRejection", listener);
+  try {
+    run();
+    await new Promise((r) => setImmediate(r));
+    await new Promise((r) => setImmediate(r));
+  } finally {
+    process.off("unhandledRejection", listener);
+  }
+  return seen;
+}
+
+describe("M7, X12: the async worker works again after close() then listen()", () => {
+  test("M7: a restarted server's worker accepts and runs tasks", async () => {
+    const worker = asyncWorkerPlugin();
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    server.plugin(worker);
+    await server.listen(0);
+    await server.close();
+    await server.listen(0);
+
+    let ran = false;
+    const accepted = worker.enqueue("after-restart", async () => {
+      ran = true;
+    });
+    await until(() => ran, 1000).catch(() => {});
+
+    expect(accepted).toBe(true);
+    expect(ran).toBe(true);
+  });
+
+  test("X12: the old drain timer does not empty the restarted worker's queue", async () => {
+    const warn = vi.fn();
+    const worker = asyncWorkerPlugin({
+      concurrency: 1,
+      drainTimeoutMs: 150,
+      logger: { warn },
+    });
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    server.plugin(worker);
+    await server.listen(0);
+    // A task in flight at close(), so close() waits for the drain.
+    worker.enqueue("in-flight", async () => {
+      await sleep(30);
+    });
+    await server.close();
+    await server.listen(0);
+
+    worker.enqueue("blocking", () => new Promise(() => {}));
+    worker.enqueue("queued", async () => {});
+    await sleep(250);
+
+    expect(worker.queueSize()).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("L2: a task that throws before returning a promise", () => {
+  test("L2: frees its slot, reaches onError, and the next task runs", async () => {
+    const onError = vi.fn();
+    const worker = asyncWorkerPlugin({ concurrency: 1, onError });
+
+    expect(() =>
+      worker.enqueue("throws", () => {
+        throw new Error("sync boom");
+      }),
+    ).not.toThrow();
+    let ran = false;
+    worker.enqueue("next", async () => {
+      ran = true;
+    });
+    await until(() => ran, 1000).catch(() => {});
+
+    expect(onError).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "sync boom" }),
+      "throws",
+    );
+    expect(ran).toBe(true);
+    expect(worker.activeCount()).toBe(0);
+  });
+});
+
+describe("L1, X13: closing a broker plugin leaves no unhandled rejection", () => {
+  test("L1: a Redis quit() that rejects is handled", async () => {
+    const plugin = redisPubSubPlugin({
+      client: {
+        publish: async () => 0,
+        quit: () => Promise.reject(new Error("redis already closed")),
+      },
+    });
+
+    expect(await unhandledRejections(() => plugin.onClose?.())).toEqual([]);
+  });
+
+  test("L1: closeClient false leaves the app's Redis client open", () => {
+    const quit = vi.fn(async () => "OK");
+    const plugin = redisPubSubPlugin({
+      client: { publish: async () => 0, quit },
+      closeClient: false,
+    });
+    plugin.onClose?.();
+
+    expect(quit).not.toHaveBeenCalled();
+  });
+
+  test("X13: an AMQP channel close() that rejects is handled", async () => {
+    const plugin = amqpPlugin({
+      channel: {
+        publish: () => true,
+        close: () => Promise.reject(new Error("channel already closed")),
+      },
+    });
+
+    expect(await unhandledRejections(() => plugin.onClose?.())).toEqual([]);
+  });
+});
+
+/** GET a path: its status and headers, or "no answer" after `ms`. */
+function plainGet(
+  port: number,
+  path = "/",
+  ms = 2000,
+): Promise<{ status: number | "no answer"; upgrade?: string | undefined }> {
+  return new Promise((resolve) => {
+    const req = httpGet({ host: "127.0.0.1", port, path }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode ?? 0, upgrade: res.headers.upgrade });
+    });
+    req.setTimeout(ms, () => {
+      req.destroy();
+      resolve({ status: "no answer" });
+    });
+    req.on("error", () => resolve({ status: "no answer" }));
+  });
+}
+
+describe("L3: securityProfile accepts only the integers 0 to 3", () => {
+  const BAD_PROFILES = ["3", 4, Number.NaN, 2.5, -1];
+
+  test("L3: the client refuses any other value", () => {
+    for (const bad of BAD_PROFILES) {
+      expect(
+        () =>
+          new OCPPClient({
+            identity: "CP1",
+            endpoint: "wss://csms.example.com/ocpp",
+            protocols: ["ocpp1.6"],
+            securityProfile: bad as never,
+            password: "secret-password",
+            logging: false,
+          }),
+      ).toThrow(/securityProfile must be 0, 1, 2 or 3/);
+    }
+  });
+
+  test("L3: the server refuses any other value, in the constructor and reconfigure()", () => {
+    for (const bad of BAD_PROFILES) {
+      expect(() => new OCPPServer({ securityProfile: bad as never })).toThrow(
+        /securityProfile must be 0, 1, 2 or 3/,
+      );
+    }
+    const server = new OCPPServer({ securityProfile: SecurityProfile.NONE });
+    expect(() => server.reconfigure({ securityProfile: 4 as never })).toThrow(
+      /securityProfile must be 0, 1, 2 or 3/,
+    );
+  });
+
+  test("L3: the four profiles are still accepted", () => {
+    for (const profile of [0, 1, 2, 3]) {
+      expect(() => new OCPPServer({ securityProfile: profile })).not.toThrow();
+    }
+  });
+});
+
+describe("L5: a plain HTTP request is answered, not left hanging", () => {
+  test("L5: with healthEndpoint off, the server answers 426 Upgrade Required", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    const http = await server.listen(0);
+    const { port } = http.address() as AddressInfo;
+
+    const reply = await plainGet(port);
+
+    expect(reply.status).toBe(426);
+    expect(reply.upgrade).toBe("websocket");
+  });
+
+  test("L5: WebSocket upgrades still connect", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+
+    expect(await upgradeWith(server, {})).toBe("connected");
+  });
+
+  test("L5: with healthEndpoint on, unknown paths still get 404", async () => {
+    const server = new OCPPServer({
+      protocols: ["ocpp1.6"],
+      logging: false,
+      healthEndpoint: { auth: { bearer: "a-long-enough-health-token" } },
+    });
+    servers.push(server);
+    const http = await server.listen(0);
+    const { port } = http.address() as AddressInfo;
+
+    expect((await plainGet(port, "/nope")).status).toBe(404);
+  });
+
+  test("L5: on the app's own HTTP server, the app keeps answering", async () => {
+    const app = createServer((_req, res) => {
+      res.writeHead(200);
+      res.end("app");
+    });
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    await server.listen(0, undefined, { server: app });
+    await new Promise<void>((r) => app.listen(0, "127.0.0.1", () => r()));
+    const { port } = app.address() as AddressInfo;
+
+    try {
+      expect((await plainGet(port)).status).toBe(200);
+    } finally {
+      await new Promise<void>((r) => app.close(() => r()));
+    }
+  });
+});
+
+/** A WebSocket server that accepts a client offering no subprotocol and keeps it. */
+async function laxWsServer(): Promise<{ port: number; close(): Promise<void> }> {
+  const wss = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  await new Promise((r) => wss.once("listening", r));
+  return {
+    port: (wss.address() as AddressInfo).port,
+    close: () =>
+      new Promise<void>((r) => {
+        for (const ws of wss.clients) ws.terminate();
+        wss.close(() => r());
+      }),
+  };
+}
+
+async function subprotocolCheck(baseUrl: string): Promise<boolean | undefined> {
+  let passed: boolean | undefined;
+  await transportSuite.run({ baseUrl, protocol: "ocpp1.6" }, async (name, _s, fn) => {
+    if (name === "Server requires subprotocol") passed = (await fn()).passed;
+  });
+  return passed;
+}
+
+/** Run with console and stdout muted; the CLI draws to the terminal. */
+async function quietly<T>(run: () => Promise<T>): Promise<T> {
+  const write = vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    return await run();
+  } finally {
+    write.mockRestore();
+    log.mockRestore();
+  }
+}
+
+describe("L10: ocpp test agrees with OCPP-J and fails CI on a HIGH issue", () => {
+  test("L10: a server that completes the handshake without a protocol and closes passes", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    const port = ((await server.listen(0)).address() as AddressInfo).port;
+
+    expect(await subprotocolCheck(`ws://127.0.0.1:${port}/CP1`)).toBe(true);
+  }, 30_000);
+
+  test("L10: a server that keeps a connection with no protocol open fails", async () => {
+    const lax = await laxWsServer();
+    try {
+      expect(await subprotocolCheck(`ws://127.0.0.1:${lax.port}/CP1`)).toBe(
+        false,
+      );
+    } finally {
+      await lax.close();
+    }
+  }, 30_000);
+
+  test("L10: a failed HIGH check sets exit code 1", async () => {
+    const lax = await laxWsServer();
+    const reportDir = mkdtempSync(join(tmpdir(), "ocpp-test-"));
+    const before = process.exitCode;
+    try {
+      await quietly(() =>
+        runTest({
+          endpoint: `ws://127.0.0.1:${lax.port}`,
+          identity: "CP1",
+          protocol: "ocpp1.6",
+          suite: "transport",
+          report: "json",
+          reportDir,
+        }),
+      );
+      expect(process.exitCode).toBe(1);
+    } finally {
+      process.exitCode = before;
+      await lax.close();
+      rmSync(reportDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
+
+/** Timers keeping the event loop alive. */
+const liveTimers = () =>
+  process.getActiveResourcesInfo().filter((r) => r === "Timeout").length;
+
+describe("L9: ocpp load-test leaves no timer running once stopped", () => {
+  test("L9: Ctrl-C clears every heartbeat, drop and ramp-up timer", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    let booted = 0;
+    server.on("client", (c) => {
+      c.handle("ocpp1.6", "BootNotification", () => {
+        booted++;
+        return { status: "Accepted", currentTime: new Date().toISOString(), interval: 60 };
+      });
+    });
+    const port = ((await server.listen(0)).address() as AddressInfo).port;
+    const reportDir = mkdtempSync(join(tmpdir(), "ocpp-load-"));
+    const before = liveTimers();
+    const sigintBefore = new Set(process.listeners("SIGINT"));
+
+    try {
+      await quietly(async () => {
+        const run = runLoadTest({
+          endpoint: `ws://127.0.0.1:${port}`,
+          clients: 3,
+          rampUp: 1,
+          mode: "heartbeat",
+          protocol: "ocpp1.6",
+          report: "json",
+          reportDir,
+        });
+        await until(() => booted === 3, 5000);
+        // Ctrl-C, without signalling the test runner: call the CLI's listener.
+        const stop = process
+          .listeners("SIGINT")
+          .find((listener) => !sigintBefore.has(listener));
+        stop?.("SIGINT");
+        await run;
+      });
+      await server.close({ force: true });
+
+      await vi.waitFor(() => expect(liveTimers()).toBeLessThanOrEqual(before), {
+        timeout: 3000,
+      });
+    } finally {
+      rmSync(reportDir, { recursive: true, force: true });
+    }
+  }, 30_000);
+});
+
+/** A raw 1.6 peer that answers each CALL with [4, id, "NotImplemented", "nope", ...tail]. */
+async function errorReplyPeer(
+  tail: JsonValue[],
+): Promise<{ port: number; close(): Promise<void> }> {
+  const peer = new WebSocketServer({ port: 0, handleProtocols: () => "ocpp1.6" });
+  peer.on("connection", (ws) =>
+    ws.on("message", (data) => {
+      const frame = JSON.parse(data.toString()) as JsonValue[];
+      if (frame[0] === 2) {
+        ws.send(JSON.stringify([4, frame[1], "NotImplemented", "nope", ...tail]));
+      }
+    }),
+  );
+  await new Promise((resolve) => peer.once("listening", resolve));
+  return {
+    port: (peer.address() as AddressInfo).port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        for (const ws of peer.clients) ws.terminate();
+        peer.close(() => resolve());
+      }),
+  };
+}
+
+/** How a call ended: the peer's code and details, or "timed out". */
+async function callOutcome(
+  call: () => Promise<unknown>,
+): Promise<{ code: string; details: JsonValue } | "timed out"> {
+  try {
+    await call();
+    return "timed out";
+  } catch (err) {
+    // The browser client has its own TimeoutError class; the name is shared.
+    if ((err as Error).name === "TimeoutError") return "timed out";
+    const rpc = err as { rpcErrorCode: string; details: JsonValue };
+    return { code: rpc.rpcErrorCode, details: rpc.details };
+  }
+}
+
+const BAD_DETAILS: Array<[string, JsonValue[]]> = [
+  ["null", [null]],
+  ["an empty string", [""]],
+  ["an array", [[]]],
+  ["missing", []],
+];
+
+describe("S3: a CALLERROR whose ErrorDetails is not an object still ends its call", () => {
+  for (const [label, tail] of BAD_DETAILS) {
+    test(`S3: OCPPClient rejects with the peer's code when ErrorDetails is ${label}`, async () => {
+      const peer = await errorReplyPeer(tail);
+      try {
+        const client = makeClient(peer.port);
+        await client.connect();
+
+        const outcome = await callOutcome(() =>
+          client.call("ocpp1.6", "Heartbeat", {}, { timeoutMs: 3000 }),
+        );
+
+        expect(outcome).toEqual({ code: "NotImplemented", details: {} });
+      } finally {
+        await peer.close();
+      }
+    });
+
+    test(`S3: BrowserOCPPClient rejects with the peer's code when ErrorDetails is ${label}`, async () => {
+      vi.stubGlobal("WebSocket", WebSocket);
+      const peer = await errorReplyPeer(tail);
+      try {
+        const browser = new BrowserOCPPClient({
+          endpoint: `ws://localhost:${peer.port}`,
+          identity: "B-S3",
+          protocols: ["ocpp1.6"],
+          reconnect: false,
+          logging: false,
+        });
+        browser.on("error", () => {});
+        browserClosers.push(() => browser.close({ force: true }));
+        await browser.connect();
+
+        const outcome = await callOutcome(() =>
+          browser.call("ocpp1.6", "Heartbeat", {}, { timeoutMs: 3000 }),
+        );
+
+        expect(outcome).toEqual({ code: "NotImplemented", details: {} });
+      } finally {
+        await peer.close();
+      }
+    });
+  }
 });
