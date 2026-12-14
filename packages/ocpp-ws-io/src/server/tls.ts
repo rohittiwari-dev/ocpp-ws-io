@@ -3,7 +3,11 @@ import {
   createServer as createHttpsServer,
   type ServerOptions as HttpsServerOptions,
 } from "node:https";
-import type { SecureContextOptions, Server as TlsServer } from "node:tls";
+import type {
+  PeerCertificate,
+  SecureContextOptions,
+  Server as TlsServer,
+} from "node:tls";
 import { SecurityProfile } from "../types/protocol.js";
 import type { ServerOptions } from "../types/server.js";
 import type { TLSOptions } from "../types/transport.js";
@@ -17,6 +21,24 @@ export function canReloadSecureContext(
   );
 }
 
+/**
+ * Whether a client certificate names `identity`: its subject commonName, which
+ * OCPP 2.0.1 gives the station's serial number (A00.FR.405), or one of its DNS
+ * subjectAltNames. Compared exactly, since an identity is case sensitive.
+ */
+export function certNamesIdentity(
+  cert: PeerCertificate | undefined,
+  identity: string,
+): boolean {
+  // A socket without a certificate gives `{}`; a subject with several CNs
+  // gives an array.
+  const cn: string | string[] | undefined = cert?.subject?.CN;
+  if ([cn].flat().includes(identity)) return true;
+  return (cert?.subjectaltname ?? "")
+    .split(", ")
+    .some((name) => name === `DNS:${identity}`);
+}
+
 /** The certificate and protocol settings of a TLS context, from TLSOptions. */
 export function secureContextOptions(
   tlsOpts: TLSOptions,
@@ -25,6 +47,7 @@ export function secureContextOptions(
   if (tlsOpts.cert) options.cert = tlsOpts.cert;
   if (tlsOpts.key) options.key = tlsOpts.key;
   if (tlsOpts.ca) options.ca = tlsOpts.ca;
+  if (tlsOpts.crl) options.crl = tlsOpts.crl;
   if (tlsOpts.passphrase) options.passphrase = tlsOpts.passphrase;
   if (tlsOpts.minVersion) options.minVersion = tlsOpts.minVersion;
   if (tlsOpts.maxVersion) options.maxVersion = tlsOpts.maxVersion;

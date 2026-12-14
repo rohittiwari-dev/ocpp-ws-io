@@ -20,7 +20,11 @@ import {
   type MiddlewareFunction,
   MiddlewareStack,
 } from "../core/middleware.js";
-import { STABLE_CONNECTION_MS, withoutUndefined } from "../core/options.js";
+import {
+  assertWholeNumber,
+  STABLE_CONNECTION_MS,
+  withoutUndefined,
+} from "../core/options.js";
 import { assertUniqueProtocols, supportsSend } from "../core/protocol-list.js";
 import { Queue } from "../core/queue.js";
 // Type-only. Through the re-exports in ./types.js the compiler rejects the
@@ -149,6 +153,15 @@ function callErrorFor(
   };
 }
 
+/** A call held by `offlineQueue` until the connection opens. */
+interface OfflineCall {
+  method: string;
+  params: unknown;
+  options: CallOptions | NoReplyCallOptions;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
+}
+
 interface PendingCall {
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
@@ -238,6 +251,7 @@ export class BrowserOCPPClient<
   private _badMessageCount = 0;
   private _badMessageWindowStart = 0;
   private _outboundBuffer: string[] = [];
+  private _offlineQueue: OfflineCall[] = [];
   private _logger: LoggerLike;
   private _middleware: MiddlewareStack<MiddlewareContext>;
 
@@ -248,6 +262,8 @@ export class BrowserOCPPClient<
       throw new Error("identity is required");
     }
     assertUniqueProtocols(options.protocols);
+    assertWholeNumber("stableConnectionMs", options.stableConnectionMs, 0);
+    assertWholeNumber("offlineQueueMaxSize", options.offlineQueueMaxSize, 1);
 
     this._identity = options.identity;
 
@@ -360,6 +376,7 @@ export class BrowserOCPPClient<
           this._outboundBuffer = [];
           for (const msg of buffer) this._ws?.send(msg);
         }
+        this._flushOfflineQueue();
 
         this._logger.info?.("Connected", {
           protocol: ws.protocol || undefined,
@@ -407,15 +424,22 @@ export class BrowserOCPPClient<
       awaitPending = true,
       force = false,
     } = options;
+    assertWholeNumber("timeoutMs", options.timeoutMs, 0);
 
     if (this._closePromise) {
       // force ends a close still waiting for pending calls instead of
       // joining it (report H7).
       if (force) this._endCloseWait?.();
+      else if (options.timeoutMs !== undefined) {
+        this._endCloseWaitAfter(this._closePromise, options.timeoutMs);
+      }
       return this._closePromise;
     }
 
     if (this._state === CLOSED) {
+      // No socket to close, but a client that never connected can still hold
+      // offline calls whose callers are waiting.
+      this._drainOfflineQueue("Client closed");
       return { code: 1000, reason: "" };
     }
 
@@ -426,7 +450,16 @@ export class BrowserOCPPClient<
     }
 
     this._closePromise = this._closeInternal(code, reason, awaitPending, force);
+    if (options.timeoutMs !== undefined && !force) {
+      this._endCloseWaitAfter(this._closePromise, options.timeoutMs);
+    }
     return this._closePromise;
+  }
+
+  /** At the deadline, stop waiting for pending calls, as `force` would. */
+  private _endCloseWaitAfter(closing: Promise<unknown>, timeoutMs: number) {
+    const deadline = setTimeout(() => this._endCloseWait?.(), timeoutMs);
+    void closing.finally(() => clearTimeout(deadline));
   }
 
   private async _closeInternal(
@@ -441,6 +474,7 @@ export class BrowserOCPPClient<
     // Calls queued behind callConcurrency were never sent; once closing
     // starts they never will be (as on the Node client).
     this._callQueue.clear(new Error("Client closed before the call was sent"));
+    this._drainOfflineQueue("Client closed");
 
     let forced = force;
     if (!force && awaitPending) {
@@ -783,10 +817,53 @@ export class BrowserOCPPClient<
     }
 
     if (this._state !== OPEN) {
+      if (
+        this._options.offlineQueue &&
+        (this._state === CLOSED || this._state === CONNECTING)
+      ) {
+        return this._queueOffline({ method, params, options });
+      }
       throw new Error(`Cannot call: client is in state ${this._state}`);
     }
 
     return this._callQueue.push(() => this._sendCall(method, params, options));
+  }
+
+  /** Hold a call until the connection opens, dropping the oldest past the cap. */
+  private _queueOffline(
+    call: Pick<OfflineCall, "method" | "params" | "options">,
+  ): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const max = this._options.offlineQueueMaxSize ?? 100;
+      while (this._offlineQueue.length >= max) {
+        this._offlineQueue
+          .shift()
+          ?.reject(
+            new Error("Offline queue overflow — oldest queued call dropped"),
+          );
+        this._logger.warn?.("Offline queue full — dropping oldest message", {
+          method: call.method,
+          queueSize: this._offlineQueue.length,
+        });
+      }
+      this._offlineQueue.push({ ...call, resolve, reject });
+    });
+  }
+
+  /** The connection opened: send the held calls, in order. */
+  private _flushOfflineQueue(): void {
+    for (const held of this._offlineQueue.splice(0)) {
+      this._callQueue
+        .push(() => this._sendCall(held.method, held.params, held.options))
+        .then(held.resolve, held.reject);
+    }
+  }
+
+  /** Nothing will send the held calls: reject them. */
+  private _drainOfflineQueue(reason: string): void {
+    for (const held of this._offlineQueue.splice(0)) {
+      held.reject(new Error(reason));
+    }
   }
 
   private async _sendCall(
@@ -1000,6 +1077,8 @@ export class BrowserOCPPClient<
 
   reconfigure(options: Partial<BrowserClientOptions<P>>): void {
     assertUniqueProtocols(options.protocols ?? this._options.protocols);
+    assertWholeNumber("stableConnectionMs", options.stableConnectionMs, 0);
+    assertWholeNumber("offlineQueueMaxSize", options.offlineQueueMaxSize, 1);
     const detailedBefore = this._options.respondWithDetailedErrors;
     Object.assign(this._options, withoutUndefined(options));
 
@@ -1697,7 +1776,8 @@ export class BrowserOCPPClient<
       this._logger?.info?.("Disconnected", { code, reason });
       this.emit("disconnect", { code, reason });
 
-      if (Date.now() - this._openedAt >= STABLE_CONNECTION_MS) {
+      const stableMs = this._options.stableConnectionMs ?? STABLE_CONNECTION_MS;
+      if (Date.now() - this._openedAt >= stableMs) {
         this._reconnectAttempt = 0;
       }
 
@@ -1725,6 +1805,9 @@ export class BrowserOCPPClient<
       `Connection closed permanently (${code}: ${reason})`,
     );
     this._outboundBuffer.length = 0;
+    this._drainOfflineQueue(
+      `Connection closed permanently (${code}: ${reason})`,
+    );
     this.emit("close", { code, reason });
   }
 

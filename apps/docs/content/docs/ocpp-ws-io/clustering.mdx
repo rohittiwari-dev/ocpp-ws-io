@@ -223,7 +223,7 @@ Adapters that omit them keep working — the server falls back to the
 unconditional calls, with the race described above. The shipped `RedisAdapter`
 and `InMemoryAdapter` both implement them.
 
-**The same identity on two nodes.** When a charger reconnects to another node while its old socket on this node has not dropped yet, this node loses the presence claim and logs "Presence held by another node — local socket is stale". It does not close that socket; it closes when the charger drops it or the ping times out.
+**The same identity on two nodes.** When a charger reconnects to another node while its old socket on this node has not dropped yet, this node loses the presence claim and logs "Presence held by another node — local socket is stale" at its next presence heartbeat (a third of `presenceTtlSeconds`, about 100 s by default). With `duplicateConnection: "replace"`, the default, it then closes that socket with code 4000 and the reason "Evicted by new connection", as one node does. The close leaves the new node's presence entry and session alone. With `"reject"`, the socket stays until the charger drops it or the ping times out. The adapter must report owners (`getPresenceBatch` or `claimPresence`) for a node to notice.
 
 ### When an adapter breaks the contract
 

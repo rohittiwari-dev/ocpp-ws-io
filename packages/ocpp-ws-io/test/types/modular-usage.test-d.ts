@@ -95,10 +95,39 @@ type Profile201 = OCPP201.ChargingProfileType;
 expectTypeOf<Profile201["chargingProfileKind"]>().toEqualTypeOf<
   OCPP201.ChargingProfileKindEnumType
 >();
-// 1.6's schemas define nested objects inline, so its profile is reached
-// through the request that carries it.
-type Profile16 = OCPP16.SetChargingProfileRequest["csChargingProfiles"];
+// 1.6's nested objects carry the names OCPP 1.6 §7 gives them (TY10).
+type Profile16 = OCPP16.ChargingProfile;
 expectTypeOf<Profile16["stackLevel"]>().toEqualTypeOf<number>();
+expectTypeOf<
+  OCPP16.SetChargingProfileRequest["csChargingProfiles"]
+>().toEqualTypeOf<Profile16>();
+expectTypeOf<
+  OCPP16.RemoteStartTransactionRequest["chargingProfile"]
+>().toEqualTypeOf<Profile16 | undefined>();
+expectTypeOf<
+  Profile16["chargingSchedule"]
+>().toEqualTypeOf<OCPP16.ChargingSchedule>();
+expectTypeOf<
+  OCPP16.ChargingSchedule["chargingSchedulePeriod"]
+>().toEqualTypeOf<OCPP16.ChargingSchedulePeriod[]>();
+expectTypeOf<
+  OCPP16.AuthorizeResponse["idTagInfo"]
+>().toEqualTypeOf<OCPP16.IdTagInfo>();
+expectTypeOf<OCPP16.MeterValuesRequest["meterValue"]>().toEqualTypeOf<
+  OCPP16.MeterValue[]
+>();
+expectTypeOf<
+  OCPP16.StopTransactionRequest["transactionData"]
+>().toEqualTypeOf<OCPP16.MeterValue[] | undefined>();
+expectTypeOf<OCPP16.MeterValue["sampledValue"]>().toEqualTypeOf<
+  OCPP16.SampledValue[]
+>();
+expectTypeOf<
+  OCPP16.GetConfigurationResponse["configurationKey"]
+>().toEqualTypeOf<OCPP16.KeyValue[] | undefined>();
+expectTypeOf<
+  OCPP16.SendLocalListRequest["localAuthorizationList"]
+>().toEqualTypeOf<OCPP16.AuthorizationData[] | undefined>();
 expectTypeOf<OCPP16.ResetRequest>().toEqualTypeOf<
   OCPPRequestType<"ocpp1.6", "Reset">
 >();

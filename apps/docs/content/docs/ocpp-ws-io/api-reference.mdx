@@ -33,7 +33,9 @@ A typed client still fits a variable or list typed as plain `OCPPClient`, which 
 | `wsOpts`                    | `WsClientOptions`                  | —          | Raw `ws` client options: a proxy `agent`, `localAddress`, `family`, `origin`, `maxPayload`, `followRedirects`… (see wsOpts below)                                                                                |
 | `query`                     | `Record<string, string> \| string` | —          | URL query parameters, as an object or a query string (`"a=1&b=2"`, leading `?` optional); added after any query in `endpoint`                                                                                    |
 | `reconnect`                 | `boolean`                          | `true`     | Auto-reconnect on disconnect                                                                                                                                                                                     |
-| `maxReconnects`             | `number`                           | `Infinity` | Max reconnection attempts per outage. A connection that stays up 10 s ends the outage; one closed sooner counts as a failed attempt |
+| `maxReconnects`             | `number`                           | `Infinity` | Max reconnection attempts per outage. A connection that stays up `stableConnectionMs` (10 s) ends the outage; one closed sooner counts as a failed attempt |
+| `stableConnectionMs`        | `number`                           | `10000`    | How long (ms) a connection must stay up before a later drop starts a new reconnect count. A whole number, 0 or more |
+| `outboundBufferMax`         | `number`                           | `1000`     | Most frames held while not connected, sent once connected. Past it the oldest is dropped and its call rejects with `Outbound buffer full`. A whole number, 1 or more |
 | `pingIntervalMs`            | `number`                           | `30000`    | Includes ±25% randomized jitter                                                                                                                                                                                  |
 | `strictMode`                | `boolean \| string[]`              | `false`    | Schema validation, off by default. Set `true` (or a list of protocols) for full payload validation (2.0.1 / 2.1 §4.1.7). The OCA schemas allow no extra keys, so a vendor field fails; use `customData` on 2.0.1 and 2.1, or `DataTransfer`                                                                                          |
 | `strictModeMethods`         | `string[]`                         | —          | Restrict validation to specific methods                                                                                                                                                                          |
@@ -73,7 +75,7 @@ Its type, `WsClientOptions`, leaves out the options the client sets itself, so t
 | `handshakeTimeout`                                                                             | `connectTimeoutMs`                                                                                                 |
 | `perMessageDeflate`                                                                            | `compression`                                                                                                      |
 | `headers`                                                                                      | `headers` (names compared without case, as HTTP does; with `password`, its `Authorization` header wins)            |
-| `ca`, `cert`, `key`, `passphrase`, `rejectUnauthorized`, `minVersion`, `maxVersion`, `ciphers` | `tls`, which applies on every security profile                                                                     |
+| `ca`, `crl`, `cert`, `key`, `passphrase`, `rejectUnauthorized`, `minVersion`, `maxVersion`, `ciphers` | `tls`, which applies on every security profile                                                                     |
 | `autoPong`                                                                                     | Nothing: pings are always answered (RFC 6455 §5.5.2), since a CSMS disconnects a charger that stops answering them |
 
 From plain JavaScript, where the type does not apply, these are dropped and a warning names the option to use instead. `closeTimeout` (how long a closing connection waits for the CSMS's close frame; `ws` default 30 s) is accepted although `ws`'s own type definitions do not list it yet.
@@ -264,6 +266,8 @@ A reason longer than 123 UTF-8 bytes, the most a close frame carries, is cut at 
 
 A call that times out or is aborted during the wait counts as answered, so the wait never outlasts the slowest call's own timeout. `close({ force: true })` drops the connection at once, and also ends a `close()` that is still waiting: both promises resolve once the socket is gone. The same holds for `server.close({ force: true })` during a `server.close()`, and for `BrowserOCPPClient`.
 
+`close({ timeoutMs })` sets a deadline in ms for a hard stop. Past it, what is still open is dropped as `force` drops it: the wait for pending calls ends, and a socket still waiting for the peer's close frame, such as a charger whose link died, is terminated. On `server.close()` the deadline covers every connection; plugin hooks keep their own bound, `pluginShutdownTimeoutMs`. `BrowserOCPPClient` stops waiting at the deadline, but the browser closes the socket when it completes the close handshake. `timeoutMs` must be a whole number, 0 or more, or `close()` rejects with a `RangeError`.
+
 With an adapter set, `server.close()` waits at most 2 seconds for each adapter step: withdrawing the node's presence, the last presence and session writes, and `disconnect()`. A step that fails or runs over is logged as a warning, and the close completes.
 
 ```typescript
@@ -275,6 +279,9 @@ await client.close({ force: true });
 
 // Graceful WS close, but skips waiting for pending asynchronous RPC calls
 await client.close({ awaitPending: false });
+
+// Graceful, but dropped after 5 s whatever is still pending
+await server.close({ timeoutMs: 5000 });
 ```
 
 ### Properties
@@ -327,6 +334,7 @@ server.on('client', client => {
 | `idGenerator`               | `() => string`                                         | —           | Creates the message ID of each CALL sent to a charging station. A per-call `idempotencyKey` wins; without either, a random UUID                                                                                                                                |
 | `idValidator`               | `(id: string) => boolean`                              | —           | Checks each incoming CALL / SEND message ID, in any mode, in place of the built-in check (see Message IDs)                                                                                                                                                     |
 | `requireBasicAuth`          | `boolean`                                              | `true`      | On profile 1 or 2, answer HTTP 401 when Basic Auth credentials are missing or the username is not the identity. `false` leaves it to the auth callback                                                                                                         |
+| `verifyClientCertIdentity`  | `boolean`                                              | `false`     | On profile 3, answer HTTP 401 when the client certificate's CN and DNS subjectAltNames do not include the identity, or there is no certificate. OCPP 2.0.1 puts the serial number in the CN (A00.FR.405) |
 | `isKnownIdentity`           | `(identity, handshake) => boolean \| Promise<boolean>` | —           | Unknown identity → HTTP 404 before middleware and auth (OCPP-J §3.2). A throw → 500                                                                                                                                                                            |
 | `duplicateConnection`       | `"replace" \| "reject"`                                | `"replace"` | A charger that is already connected: replace the old connection (closed with 4000, "Evicted by new connection"), or refuse the new one with HTTP 409. A handshake overtaken by a newer connection for the same identity is refused with 409 either way                                                                                                          |
 | `maxIdentityLength`         | `number`                                               | —           | Longest identity accepted, in any mode; replaces the spec's 48. Without it, `strictMode` applies the spec's identity rules per version. Violation → HTTP 400                                                                                                   |
@@ -405,6 +413,7 @@ Used by `ServerOptions.tls` (profiles 2 and 3) and `ClientOptions.tls`.
 | `cert`               | `string \| Buffer \| Array<…>`                   | —           | Certificate(s), PEM. Pass an RSA and an ECDSA one to serve all four cipher suites OCPP 2.0.1 requires |
 | `key`                | `string \| Buffer \| Array<…>`                   | —           | Private key(s), PEM, in the same order as `cert`                                                      |
 | `ca`                 | `string \| Buffer \| Array<…>`                   | —           | CA certificate(s) for verification                                                                    |
+| `crl`                | `string \| Buffer \| Array<…>`                   | —           | Certificate revocation lists, PEM. A peer certificate they list fails the handshake. Give one for each CA in the chain |
 | `passphrase`         | `string`                                         | —           | Passphrase of an encrypted key                                                                        |
 | `rejectUnauthorized` | `boolean`                                        | `true`      | Reject peers whose certificate does not verify                                                        |
 | `minVersion`         | `"TLSv1" \| "TLSv1.1" \| "TLSv1.2" \| "TLSv1.3"` | `"TLSv1.2"` | Lowest TLS version. Lower it only for legacy OCPP 1.6 charge points                                   |
@@ -476,7 +485,7 @@ healthEndpoint: true
 | `allowedOrigins` | `string[]`          | —       | Origins allowed to connect via WebSocket     |
 | `allowedIPs`     | `string[]`          | —       | Exact IPv4/v6 or CIDR IP ranges (e.g. `/24`) |
 | `allowedSchemes` | `("ws" \| "wss")[]` | —       | Restrict connections to specific protocols   |
-| `trustProxy`     | `boolean \| number` | `false` | Proxies in front of the server: `true` is one, a number that many. `X-Forwarded-For` and `X-Forwarded-Proto` are then read from the right. See [Behind a reverse proxy](/docs/ocpp-ws-io/security#behind-a-reverse-proxy) |
+| `trustProxy`     | `boolean \| number \| string[]` | `false` | Proxies in front of the server: `true` is one, a number that many, or a list of their IP addresses and CIDR ranges. `X-Forwarded-For` and `X-Forwarded-Proto` are then read from the right. See [Behind a reverse proxy](/docs/ocpp-ws-io/security#behind-a-reverse-proxy) |
 
 ---
 
@@ -626,8 +635,17 @@ Broadcast an identical RPC call to many stations concurrently. For clustered arc
 ```typescript
 const targets = ['CP-001', 'CP-002', 'CP-003', ...thousands];
 
-await server.broadcastBatch(targets, 'Reset', { type: 'Hard' });
+const result = await server.broadcastBatch(targets, 'Reset', { type: 'Hard' });
+// { delivered: ['CP-001'], failed: [{ identity: 'CP-002', error: '...' }],
+//   published: ['CP-003'], notFound: [] }
 ```
+
+It resolves with a `BroadcastBatchResult` that puts each identity in one list:
+
+- `delivered`: on this node, and the call was answered.
+- `failed`: on this node, and the call failed, with the reason.
+- `published`: on another node, and the call was handed to the adapter for it. That node calls the charger, but nothing reports the answer back, so this is not proof of delivery.
+- `notFound`: on no node. It is not on this one, and the adapter has no presence entry for it, or there is no adapter.
 
 Each adapter step (the presence lookup, then the publish) waits at most `options.timeoutMs`, or `callTimeoutMs` without it. Past that, the promise rejects with a `TimeoutError`. `broadcast()` waits as long for its publish, then resolves with `remotePublished: false`, and `publish()` rejects with a `TimeoutError`.
 
@@ -772,12 +790,15 @@ const client = new BrowserOCPPClient(options: BrowserClientOptions);
 | `protocols`                 | `string[]`                         | `[]`       | OCPP subprotocols to negotiate                                                                                                                                                           |
 | `query`                     | `Record<string, string> \| string` | —          | URL query parameters, as an object or a query string (`"a=1&b=2"`, leading `?` optional); added after any query in `endpoint`                                                            |
 | `reconnect`                 | `boolean`                          | `true`     | Auto-reconnect on disconnect                                                                                                                                                             |
-| `maxReconnects`             | `number`                           | `Infinity` | Max reconnection attempts per outage. A connection that stays up 10 s ends the outage; one closed sooner counts as a failed attempt |
+| `maxReconnects`             | `number`                           | `Infinity` | Max reconnection attempts per outage. A connection that stays up `stableConnectionMs` (10 s) ends the outage; one closed sooner counts as a failed attempt |
 | `backoffMin`                | `number`                           | `1000`     | First reconnect delay (ms), doubled after each failed attempt; every wait adds up to 25% at random                                                                                       |
 | `backoffMax`                | `number`                           | `30000`    | Where the doubling stops (ms); the random 25% still applies on top                                                                                                                       |
+| `stableConnectionMs`        | `number`                           | `10000`    | How long (ms) a connection must stay up before a later drop starts a new reconnect count. A whole number, 0 or more |
 | `callTimeoutMs`             | `number`                           | `30000`    | Default RPC call timeout (ms)                                                                                                                                                            |
 | `handlerTimeoutMs`          | `number`                           | `0` (off)  | How long a handler may take to answer an incoming call. Past it, the call is answered `InternalError`, the handler's `signal` aborts with a `TimeoutError`, and the error is logged       |
 | `callConcurrency`           | `number`                           | `1`        | Outbound CALLs in flight at once. `1` follows OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out. Above 1 only for a CSMS known to cope. Calls still waiting their turn are rejected when the connection drops or closes. |
+| `offlineQueue`              | `boolean`                          | `false`    | Hold calls made while the connection is not open (before `connect()`, or while reconnecting) and send them, in order, once it opens. `close()` and giving up on reconnecting reject what is held. |
+| `offlineQueueMaxSize`       | `number`                           | `100`      | The most calls `offlineQueue` holds. Past it, the oldest is dropped and its promise rejected. |
 | `maxBadMessages`            | `number`                           | `50`       | Close with code 4002 on the Nth bad message in a row; a valid message resets the count. `0` = zero tolerance, `Infinity` = no limit (logs warning).                                                     |
 | `badMessageWindowMs`        | `number`                           | —          | Also reset a run of bad messages once it is older than this many ms.                                                                                                                     |
 | `respondWithDetailedErrors` | `boolean`                          | `false`    | Send a handler error's properties (not its stack) in CALLERROR `details`. Logs a warning when on; keep it off in production                                                              |

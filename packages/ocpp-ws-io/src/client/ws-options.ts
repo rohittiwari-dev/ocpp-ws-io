@@ -38,6 +38,7 @@ const WS_OPTION_HINT: Record<ManagedWsClientOption, string> = {
   headers: "use headers",
   autoPong: "always on: pings are answered, RFC 6455 §5.5.2",
   ca: "use tls",
+  crl: "use tls",
   cert: "use tls",
   key: "use tls",
   passphrase: "use tls",
@@ -182,6 +183,7 @@ export function buildWsOptions<P extends AnyOCPPProtocol>(
   const tls = options.tls;
   if (tls) {
     if (tls.ca) opts.ca = tls.ca;
+    if (tls.crl) opts.crl = tls.crl;
     if (tls.rejectUnauthorized !== undefined)
       opts.rejectUnauthorized = tls.rejectUnauthorized;
     if (tls.minVersion) opts.minVersion = tls.minVersion;

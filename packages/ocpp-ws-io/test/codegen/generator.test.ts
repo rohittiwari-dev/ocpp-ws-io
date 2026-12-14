@@ -31,6 +31,44 @@ const vendor: VersionConfig = {
 };
 
 describe("type generator", () => {
+  it("names inline objects by the property that holds them (TY10)", () => {
+    const v16 = LIBRARY_VERSIONS[0]!;
+    const schema = readSchema(v16.file);
+    const code = generateVersionFile(v16, extractMethods(schema));
+    expect(code).toContain("export interface IdTagInfo {");
+    expect(code).toContain("  idTagInfo: IdTagInfo;");
+    expect(code).toContain("  meterValue: MeterValue[];");
+    expect(code).toContain("  transactionData?: MeterValue[];");
+    expect(code.match(/export interface MeterValue \{/g)).toHaveLength(1);
+  });
+
+  it("refuses a name given to two different inline objects", () => {
+    const object = (field: string): SchemaEntry => ({
+      type: "object",
+      additionalProperties: false,
+      properties: { [field]: { type: "string" } },
+      required: [field],
+    });
+    const methods = new Map([
+      [
+        "Ping",
+        {
+          request: {
+            type: "object",
+            properties: { a: object("x"), b: object("y") },
+          },
+        },
+      ],
+    ]);
+    expect(() =>
+      generateVersionFile(
+        { ...vendor, inlineNames: { a: "Thing", b: "Thing" } },
+        methods,
+      ),
+    ).toThrow("Thing would name two different objects");
+    expect(generateVersionFile(vendor, methods)).not.toContain("Thing");
+  });
+
   it("keeps each action's request and response schemas", () => {
     const v16 = extractMethods(readSchema("ocpp1_6.json")).get(
       "BootNotification",

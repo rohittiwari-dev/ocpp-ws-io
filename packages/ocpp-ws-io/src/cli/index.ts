@@ -13,112 +13,121 @@ import { runSimulate } from "./commands/simulate.js";
 import { runStudio } from "./commands/studio.js";
 import { runTest } from "./commands/test.js";
 import { printBanner } from "./lib/banner.js";
+import { setAssumeYes } from "./lib/prompt.js";
 
 const require = createRequire(import.meta.url);
 const pkg = require("../package.json");
 
 const cli = cac("ocpp");
 
+cli.option("-y, --yes", "Answer every prompt with its default (for CI)");
+
 // ── Banner ─────────────────────────────────────────────────────
 
-cli.command("", "Interactive Menu").action(async () => {
-  printBanner(pkg.version);
-
-  async function mainMenu() {
-    while (true) {
-      const command = await p.select({
-        message: "What would you like to do?",
-        options: [
-          {
-            value: "test",
-            label: "Run OCTT Compliance Tests",
-            hint: "ocpp test",
-          },
-          {
-            value: "audit",
-            label: "Production Security Audit",
-            hint: "ocpp audit",
-          },
-          {
-            value: "generate",
-            label: "Generate Types from Schema",
-            hint: "ocpp generate",
-          },
-          {
-            value: "mock",
-            label: "Run Mock SSE Server",
-            hint: "ocpp mock",
-          },
-          {
-            value: "certs",
-            label: "Generate TLS/mTLS Certificates",
-            hint: "ocpp certs",
-          },
-          {
-            value: "simulate",
-            label: "Run Stateful Charge Point Simulator (Terminal)",
-            hint: "ocpp simulate",
-          },
-          {
-            value: "studio",
-            label: "Open Visual Web Simulator (ocpp.rohittiwari.me)",
-            hint: "ocpp studio",
-          },
-          {
-            value: "load-test",
-            label: "Distributed Load Testing Engine",
-            hint: "ocpp load-test",
-          },
-          {
-            value: "bench",
-            label: "Benchmark Server Throughput & Latency",
-            hint: "ocpp bench",
-          },
-          {
-            value: "fuzz",
-            label: "Protocol Chaos Engine (Fuzzer)",
-            hint: "ocpp fuzz",
-          },
-          {
-            value: "quit",
-            label: "Quit",
-          },
-        ],
-      });
-
-      if (p.isCancel(command) || command === "quit") {
-        p.outro("Goodbye!");
-        process.exit(0);
-      }
-
-      if (command === "test") {
-        await runTest({});
-      } else if (command === "audit") {
-        await runAudit();
-      } else if (command === "mock") {
-        await runMock();
-      } else if (command === "certs") {
-        await runCerts();
-      } else if (command === "simulate") {
-        await runSimulate({});
-      } else if (command === "studio") {
-        await runStudio();
-      } else if (command === "load-test") {
-        await runLoadTest({});
-      } else if (command === "bench") {
-        await runBench({});
-      } else if (command === "fuzz") {
-        await runFuzz({});
-      } else if (command === "generate") {
-        await runGenerate({});
-      }
-
-      console.log("\n"); // Add some spacing before re-rendering the menu
+cli
+  .command("", "Interactive Menu")
+  .action(async (options: { yes?: boolean }) => {
+    if (options.yes) {
+      cli.outputHelp();
+      throw new Error("--yes needs a command, such as: ocpp test --yes");
     }
-  }
+    printBanner(pkg.version);
 
-  await mainMenu();
-});
+    async function mainMenu() {
+      while (true) {
+        const command = await p.select({
+          message: "What would you like to do?",
+          options: [
+            {
+              value: "test",
+              label: "Run OCTT Compliance Tests",
+              hint: "ocpp test",
+            },
+            {
+              value: "audit",
+              label: "Production Security Audit",
+              hint: "ocpp audit",
+            },
+            {
+              value: "generate",
+              label: "Generate Types from Schema",
+              hint: "ocpp generate",
+            },
+            {
+              value: "mock",
+              label: "Run Mock SSE Server",
+              hint: "ocpp mock",
+            },
+            {
+              value: "certs",
+              label: "Generate TLS/mTLS Certificates",
+              hint: "ocpp certs",
+            },
+            {
+              value: "simulate",
+              label: "Run Stateful Charge Point Simulator (Terminal)",
+              hint: "ocpp simulate",
+            },
+            {
+              value: "studio",
+              label: "Open Visual Web Simulator (ocpp.rohittiwari.me)",
+              hint: "ocpp studio",
+            },
+            {
+              value: "load-test",
+              label: "Distributed Load Testing Engine",
+              hint: "ocpp load-test",
+            },
+            {
+              value: "bench",
+              label: "Benchmark Server Throughput & Latency",
+              hint: "ocpp bench",
+            },
+            {
+              value: "fuzz",
+              label: "Protocol Chaos Engine (Fuzzer)",
+              hint: "ocpp fuzz",
+            },
+            {
+              value: "quit",
+              label: "Quit",
+            },
+          ],
+        });
+
+        if (p.isCancel(command) || command === "quit") {
+          p.outro("Goodbye!");
+          process.exit(0);
+        }
+
+        if (command === "test") {
+          await runTest({});
+        } else if (command === "audit") {
+          await runAudit();
+        } else if (command === "mock") {
+          await runMock();
+        } else if (command === "certs") {
+          await runCerts();
+        } else if (command === "simulate") {
+          await runSimulate({});
+        } else if (command === "studio") {
+          await runStudio();
+        } else if (command === "load-test") {
+          await runLoadTest({});
+        } else if (command === "bench") {
+          await runBench({});
+        } else if (command === "fuzz") {
+          await runFuzz({});
+        } else if (command === "generate") {
+          await runGenerate({});
+        }
+
+        console.log("\n"); // Add some spacing before re-rendering the menu
+      }
+    }
+
+    await mainMenu();
+  });
 
 // ── Generate Command ───────────────────────────────────────────
 
@@ -438,4 +447,9 @@ cli
 cli.help();
 cli.version(pkg.version);
 
-cli.parse();
+const { options } = cli.parse(process.argv, { run: false });
+setAssumeYes(options.yes === true);
+Promise.resolve(cli.runMatchedCommand()).catch((err: unknown) => {
+  p.log.error(err instanceof Error ? err.message : String(err));
+  process.exitCode = 1;
+});

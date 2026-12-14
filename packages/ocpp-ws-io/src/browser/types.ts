@@ -155,6 +155,13 @@ export interface BrowserClientOptions<
    * random addition of up to 25% still applies on top of it.
    */
   backoffMax?: number;
+  /**
+   * How long (ms) a connection must stay up before a later drop starts a new
+   * reconnect count (default: 10000). A connection the CSMS closes sooner,
+   * such as an eviction, counts toward `maxReconnects` and keeps the
+   * back-off growing.
+   */
+  stableConnectionMs?: number;
   /** Call timeout in ms (default: 30000) */
   callTimeoutMs?: number;
   /**
@@ -169,6 +176,17 @@ export interface BrowserClientOptions<
    * their turn are rejected when the connection drops or closes.
    */
   callConcurrency?: number;
+  /**
+   * Hold calls made while the connection is not open (before `connect()`,
+   * or while reconnecting) and send them, in order, once it opens. `close()`
+   * and giving up on reconnecting reject what is still held. (default: false)
+   */
+  offlineQueue?: boolean;
+  /**
+   * The most calls `offlineQueue` holds. Past it, the oldest is dropped and
+   * its promise rejected. (default: 100)
+   */
+  offlineQueueMaxSize?: number;
   /**
    * Creates the message ID of each outgoing CALL and SEND. A per-call
    * `idempotencyKey` still wins; without this, a random UUID is used.

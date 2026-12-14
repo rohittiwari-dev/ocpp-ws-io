@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type WebSocket from "ws";
 import { initLogger } from "../core/init-logger.js";
 import { type MiddlewareFunction, MiddlewareStack } from "../core/middleware";
-import { withoutUndefined } from "../core/options.js";
+import { assertWholeNumber, withoutUndefined } from "../core/options.js";
 import { assertUniqueProtocols } from "../core/protocol-list.js";
 import { Queue } from "../core/queue.js";
 import { NOOP_LOGGER } from "../core/util.js";
@@ -210,6 +210,8 @@ export class OCPPClient<
       options.strictModeValidators,
     );
     assertSecurityProfile(options);
+    assertWholeNumber("stableConnectionMs", options.stableConnectionMs, 0);
+    assertWholeNumber("outboundBufferMax", options.outboundBufferMax, 1);
 
     this._identity = options.identity;
 
@@ -919,6 +921,8 @@ export class OCPPClient<
       next.strictModeValidators,
     );
     assertSecurityProfile(next);
+    assertWholeNumber("stableConnectionMs", given.stableConnectionMs, 0);
+    assertWholeNumber("outboundBufferMax", given.outboundBufferMax, 1);
     const detailedBefore = this._options.respondWithDetailedErrors;
     Object.assign(this._options, given);
 

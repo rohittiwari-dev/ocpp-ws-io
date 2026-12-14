@@ -52,6 +52,64 @@ export interface FirmwareType {
 
 export type UpdateFirmwareStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled" | "InvalidCertificate" | "RevokedCertificate";
 
+export interface IdTagInfo {
+  expiryDate?: string;
+  parentIdTag?: string;
+  status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
+}
+
+export interface ChargingSchedulePeriod {
+  startPeriod: number;
+  limit: number;
+  numberPhases?: number;
+}
+
+export interface ChargingSchedule {
+  duration?: number;
+  startSchedule?: string;
+  chargingRateUnit: "A" | "W";
+  chargingSchedulePeriod: ChargingSchedulePeriod[];
+  minChargingRate?: number;
+}
+
+export interface KeyValue {
+  key: string;
+  readonly: boolean;
+  value?: string;
+}
+
+export interface SampledValue {
+  value: string;
+  context?: "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other";
+  format?: "Raw" | "SignedData";
+  measurand?: "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM";
+  phase?: "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1";
+  location?: "Cable" | "EV" | "Inlet" | "Outlet" | "Body";
+  unit?: "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent";
+}
+
+export interface MeterValue {
+  timestamp: string;
+  sampledValue: SampledValue[];
+}
+
+export interface ChargingProfile {
+  chargingProfileId: number;
+  transactionId?: number;
+  stackLevel: number;
+  chargingProfilePurpose: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
+  chargingProfileKind: "Absolute" | "Recurring" | "Relative";
+  recurrencyKind?: "Daily" | "Weekly";
+  validFrom?: string;
+  validTo?: string;
+  chargingSchedule: ChargingSchedule;
+}
+
+export interface AuthorizationData {
+  idTag: string;
+  idTagInfo?: IdTagInfo;
+}
+
 // ═══ Method Types ═══
 
 export interface AuthorizeRequest {
@@ -59,7 +117,7 @@ export interface AuthorizeRequest {
 }
 
 export interface AuthorizeResponse {
-  idTagInfo: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" };
+  idTagInfo: IdTagInfo;
 }
 
 export interface BootNotificationRequest {
@@ -184,7 +242,7 @@ export interface GetCompositeScheduleResponse {
   status: "Accepted" | "Rejected";
   connectorId?: number;
   scheduleStart?: string;
-  chargingSchedule?: { duration?: number; startSchedule?: string; chargingRateUnit: "A" | "W"; chargingSchedulePeriod: ({ startPeriod: number; limit: number; numberPhases?: number })[]; minChargingRate?: number };
+  chargingSchedule?: ChargingSchedule;
 }
 
 export interface GetConfigurationRequest {
@@ -192,7 +250,7 @@ export interface GetConfigurationRequest {
 }
 
 export interface GetConfigurationResponse {
-  configurationKey?: ({ key: string; readonly: boolean; value?: string })[];
+  configurationKey?: KeyValue[];
   unknownKey?: string[];
 }
 
@@ -264,7 +322,7 @@ export interface LogStatusNotificationResponse extends Record<string, never> {
 export interface MeterValuesRequest {
   connectorId: number;
   transactionId?: number;
-  meterValue: ({ timestamp: string; sampledValue: ({ value: string; context?: "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other"; format?: "Raw" | "SignedData"; measurand?: "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM"; phase?: "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1"; location?: "Cable" | "EV" | "Inlet" | "Outlet" | "Body"; unit?: "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent" })[] })[];
+  meterValue: MeterValue[];
 }
 
 export interface MeterValuesResponse extends Record<string, never> {
@@ -273,7 +331,7 @@ export interface MeterValuesResponse extends Record<string, never> {
 export interface RemoteStartTransactionRequest {
   connectorId?: number;
   idTag: string;
-  chargingProfile?: { chargingProfileId: number; transactionId?: number; stackLevel: number; chargingProfilePurpose: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile"; chargingProfileKind: "Absolute" | "Recurring" | "Relative"; recurrencyKind?: "Daily" | "Weekly"; validFrom?: string; validTo?: string; chargingSchedule: { duration?: number; startSchedule?: string; chargingRateUnit: "A" | "W"; chargingSchedulePeriod: ({ startPeriod: number; limit: number; numberPhases?: number })[]; minChargingRate?: number } };
+  chargingProfile?: ChargingProfile;
 }
 
 export interface RemoteStartTransactionResponse {
@@ -319,7 +377,7 @@ export interface SecurityEventNotificationResponse extends Record<string, never>
 
 export interface SendLocalListRequest {
   listVersion: number;
-  localAuthorizationList?: ({ idTag: string; idTagInfo?: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" } })[];
+  localAuthorizationList?: AuthorizationData[];
   updateType: "Differential" | "Full";
 }
 
@@ -329,7 +387,7 @@ export interface SendLocalListResponse {
 
 export interface SetChargingProfileRequest {
   connectorId: number;
-  csChargingProfiles: { chargingProfileId: number; transactionId?: number; stackLevel: number; chargingProfilePurpose: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile"; chargingProfileKind: "Absolute" | "Recurring" | "Relative"; recurrencyKind?: "Daily" | "Weekly"; validFrom?: string; validTo?: string; chargingSchedule: { duration?: number; startSchedule?: string; chargingRateUnit: "A" | "W"; chargingSchedulePeriod: ({ startPeriod: number; limit: number; numberPhases?: number })[]; minChargingRate?: number } };
+  csChargingProfiles: ChargingProfile;
 }
 
 export interface SetChargingProfileResponse {
@@ -372,7 +430,7 @@ export interface StartTransactionRequest {
 }
 
 export interface StartTransactionResponse {
-  idTagInfo: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" };
+  idTagInfo: IdTagInfo;
   transactionId: number;
 }
 
@@ -395,11 +453,11 @@ export interface StopTransactionRequest {
   timestamp: string;
   transactionId: number;
   reason?: "EmergencyStop" | "EVDisconnected" | "HardReset" | "Local" | "Other" | "PowerLoss" | "Reboot" | "Remote" | "SoftReset" | "UnlockCommand" | "DeAuthorized";
-  transactionData?: ({ timestamp: string; sampledValue: ({ value: string; context?: "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other"; format?: "Raw" | "SignedData"; measurand?: "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM"; phase?: "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1"; location?: "Cable" | "EV" | "Inlet" | "Outlet" | "Body"; unit?: "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent" })[] })[];
+  transactionData?: MeterValue[];
 }
 
 export interface StopTransactionResponse {
-  idTagInfo?: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" };
+  idTagInfo?: IdTagInfo;
 }
 
 export interface TriggerMessageRequest {

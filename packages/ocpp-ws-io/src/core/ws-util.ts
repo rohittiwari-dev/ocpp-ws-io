@@ -8,7 +8,10 @@
 
 import { timingSafeEqual } from "node:crypto";
 import http from "node:http";
+import { isIP } from "node:net";
 import type { Duplex } from "node:stream";
+import type { TrustProxy } from "../types/server.js";
+import { isIPAllowed } from "./cidr.js";
 
 // ─── Subprotocol Parsing ────────────────────────────────────────
 
@@ -266,26 +269,81 @@ export function abortHandshake(
   );
 }
 
-/**
- * How many reverse proxies stand in front of the server: `true` is one, a
- * number is that many, `false` or unset is none.
- */
-export function proxyHops(trustProxy: boolean | number | undefined): number {
-  if (trustProxy === true) return 1;
-  return typeof trustProxy === "number" ? trustProxy : 0;
+/** The fields of a request that the proxy settings read. */
+interface ForwardedRequest {
+  headers: Record<string, string | string[] | undefined>;
+  socket: { remoteAddress?: string | undefined };
 }
 
-/** Refuse a `trustProxy` that is not `true`, `false` or a whole number of hops. */
+/**
+ * How many proxies in front of the server to trust for this request: `true`
+ * is one, a number is that many, `false` or unset is none. With a list of
+ * proxy addresses, the hops from the socket's peer back through
+ * `X-Forwarded-For` while each address is in the list, so the next one is
+ * the client (as Express reads it).
+ */
+export function proxyHops(
+  trustProxy: TrustProxy | undefined,
+  req: ForwardedRequest,
+): number {
+  if (trustProxy === true) return 1;
+  if (typeof trustProxy === "number") return trustProxy;
+  if (trustProxy === false || trustProxy === undefined) return 0;
+  const entries = forwardedEntries(req.headers["x-forwarded-for"]);
+  let hops = 0;
+  let address = req.socket.remoteAddress;
+  while (
+    hops < entries.length &&
+    address !== undefined &&
+    isIPAllowed(address, trustProxy)
+  ) {
+    hops++;
+    address = entries[entries.length - hops];
+  }
+  return hops;
+}
+
+/** Whether `trustProxy` trusts any proxy at all. */
+export function trustsAnyProxy(trustProxy: TrustProxy | undefined): boolean {
+  if (typeof trustProxy === "object") return trustProxy.length > 0;
+  if (typeof trustProxy === "number") return trustProxy > 0;
+  return trustProxy === true;
+}
+
+/** An IP address, or one with a prefix length that fits it: a CIDR range. */
+function isAddressOrRange(entry: string): boolean {
+  const [address = "", prefix, extra] = entry.split("/");
+  const version = isIP(address);
+  if (version === 0 || extra !== undefined) return false;
+  if (prefix === undefined) return true;
+  return (
+    /^\d{1,3}$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)
+  );
+}
+
+/**
+ * Refuse a `trustProxy` that is not `true`, `false`, a whole number of
+ * hops, or a list of IP addresses and CIDR ranges.
+ */
 export function assertTrustProxy(
   name: string,
-  trustProxy: boolean | number | undefined,
+  trustProxy: TrustProxy | undefined,
 ): void {
+  if (typeof trustProxy === "object") {
+    const bad = trustProxy.find((entry) => !isAddressOrRange(entry));
+    if (bad !== undefined) {
+      throw new Error(
+        `${name} lists "${bad}", which is not an IP address or a CIDR range`,
+      );
+    }
+    return;
+  }
   if (
     typeof trustProxy === "number" &&
     !(Number.isInteger(trustProxy) && trustProxy >= 0)
   ) {
     throw new Error(
-      `${name} must be true, false or a whole number of proxies, got ${trustProxy}`,
+      `${name} must be true, false, a whole number of proxies or a list of their addresses, got ${trustProxy}`,
     );
   }
 }
@@ -304,11 +362,17 @@ export function forwardedEntry(
   hops: number,
 ): string | undefined {
   if (hops === 0 || header === undefined) return undefined;
-  const entries = (Array.isArray(header) ? header.join(",") : header)
+  const entries = forwardedEntries(header);
+  return entries[Math.max(0, entries.length - hops)];
+}
+
+/** A forwarding header's entries, left to right. */
+function forwardedEntries(header: string | string[] | undefined): string[] {
+  if (header === undefined) return [];
+  return (Array.isArray(header) ? header.join(",") : header)
     .split(",")
     .map((entry) => entry.trim())
     .filter((entry) => entry.length > 0);
-  return entries[Math.max(0, entries.length - hops)];
 }
 
 /**
@@ -321,16 +385,15 @@ export function forwardedEntry(
  * is read only when a proxy is trusted, and from the right (report X1).
  */
 export function getClientIp(
-  req: {
-    headers: Record<string, string | string[] | undefined>;
-    socket: { remoteAddress?: string | undefined };
-  },
-  trustProxy: boolean | number | undefined,
+  req: ForwardedRequest,
+  trustProxy: TrustProxy | undefined,
 ): string {
   const direct = req.socket.remoteAddress ?? "unknown";
   return (
-    forwardedEntry(req.headers["x-forwarded-for"], proxyHops(trustProxy)) ??
-    direct
+    forwardedEntry(
+      req.headers["x-forwarded-for"],
+      proxyHops(trustProxy, req),
+    ) ?? direct
   );
 }
 

@@ -52,3 +52,24 @@ const client = new OCPPClient({
 });
 client.handle("ocpp2.1", "NotifyPeriodicEventStream", onStream);
 client.on("close", onClose);
+
+expectTypeOf<
+  OCPP16.SetChargingProfileRequest["csChargingProfiles"]
+>().toEqualTypeOf<OCPP16.ChargingProfile>();
+
+// F5, F6: the result of broadcast/broadcastBatch and the trustProxy option
+// are nameable from the root entry.
+import type {
+  BroadcastBatchResult,
+  BroadcastResult,
+  OCPPServer as PublishedServer,
+  TrustProxy,
+} from "ocpp-ws-io";
+
+expectTypeOf<
+  Awaited<ReturnType<PublishedServer["broadcastBatch"]>>
+>().toEqualTypeOf<BroadcastBatchResult>();
+expectTypeOf<
+  Awaited<ReturnType<PublishedServer["broadcast"]>>
+>().toEqualTypeOf<BroadcastResult>();
+expectTypeOf<["10.0.0.0/8"]>().toMatchTypeOf<TrustProxy>();

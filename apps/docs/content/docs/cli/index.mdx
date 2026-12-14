@@ -133,6 +133,16 @@ ocpp mock --port 8080 --rate 500
 
 ---
 
+### Running in CI: `--yes`
+
+Commands ask for what their options leave out. `--yes` (or `-y`) answers each of those prompts as Enter would: the value shown, the first choice of a list, or the default of a yes/no question. Each answer is printed. A prompt with no usable default stops the command with exit code 1 and names the prompt, so pass that value as an option. `ocpp --yes` with no command prints the help and exits with code 1.
+
+```bash
+ocpp test --yes --endpoint ws://localhost:9000/ocpp --suite all
+```
+
+---
+
 ### Need Help?
 
 You can access the command list and flags at any time directly in your terminal:

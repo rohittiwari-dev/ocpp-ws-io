@@ -105,6 +105,15 @@ export interface RouterConfig<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    */
   rateLimit?: RateLimitOptions;
 }
+/**
+ * Which reverse proxies to trust: `true` for one, a number for that many, or
+ * the proxies' addresses and CIDR ranges, such as `["10.0.0.0/8"]`. With a
+ * list, the client is the nearest address, from the socket's peer back
+ * through `X-Forwarded-For`, that is not in it, so the number of proxies may
+ * vary.
+ */
+export type TrustProxy = boolean | number | readonly string[];
+
 export interface CORSOptions {
   /**
    * Allowed exact IPv4/IPv6 addresses or CIDR ranges
@@ -141,7 +150,7 @@ export interface CORSOptions {
    * `connectionRateLimit.trustProxy` overrides this for IP resolution, so
    * rate limiting can trust a proxy without enabling CORS.
    */
-  trustProxy?: boolean | number;
+  trustProxy?: TrustProxy;
 }
 // ─── Server Options ──────────────────────────────────────────────
 
@@ -152,6 +161,16 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * when the server is created and on `reconfigure()`.
    */
   securityProfile?: SecurityProfile;
+  /**
+   * Under security profile 3, answer HTTP 401 to a connection whose client
+   * certificate does not name its identity: neither the subject commonName
+   * nor a DNS subjectAltName equals it. OCPP 2.0.1 puts the station's serial
+   * number in the commonName (A00.FR.405), so this suits a fleet whose
+   * identities are their serial numbers. Otherwise compare
+   * `handshake.clientCertificate` in the auth callback. A connection without
+   * a client certificate is refused too. (default: false)
+   */
+  verifyClientCertIdentity?: boolean;
   /**
    * Under security profile 1 or 2, answer HTTP 401 to a connection that has
    * no Basic Auth username and password, or whose username is not its
@@ -302,8 +321,8 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * - `limit`: Max upgrade requests per IP within `windowMs` (default: 20)
    * - `windowMs`: Sliding window in ms (default: 10000)
    * - `trustProxy`: resolve the client IP from `X-Forwarded-For`: `true` for
-   *   one proxy, a number for that many (read from the right, see
-   *   `CORSOptions.trustProxy`)
+   *   one proxy, a number for that many, or the proxies' addresses (read from
+   *   the right, see `CORSOptions.trustProxy`)
    *
    * **Behind a proxy, set `trustProxy`.** The client IP comes from the socket
    * unless a proxy is trusted, so behind a load balancer or ingress every
@@ -318,7 +337,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
   connectionRateLimit?: {
     limit: number;
     windowMs: number;
-    trustProxy?: boolean | number;
+    trustProxy?: TrustProxy;
   };
   /**
    * Maximum number of inactive sessions to retain in the bounded LRU cache.

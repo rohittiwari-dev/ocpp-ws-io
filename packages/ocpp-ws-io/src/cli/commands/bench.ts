@@ -3,6 +3,7 @@ import * as p from "@clack/prompts";
 import logUpdate from "log-update";
 import pc from "picocolors";
 import WebSocket from "ws";
+import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
 
 export interface BenchOptions {
@@ -42,7 +43,7 @@ export async function runBench(options: BenchOptions = {}): Promise<void> {
 
       let endpoint = options.endpoint;
       if (!endpoint) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Server WebSocket endpoint",
           initialValue: "ws://localhost:5000/ocpp",
           validate: (val) => {
@@ -61,7 +62,7 @@ export async function runBench(options: BenchOptions = {}): Promise<void> {
 
       let duration = options.duration ? Number(options.duration) : undefined;
       if (!duration) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Benchmark duration in seconds",
           initialValue: "30",
           validate: (val) => {
@@ -81,7 +82,7 @@ export async function runBench(options: BenchOptions = {}): Promise<void> {
         ? Number(options.concurrency)
         : undefined;
       if (!concurrency) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Number of parallel benchmark clients",
           initialValue: "1",
           validate: (val) => {
@@ -99,7 +100,7 @@ export async function runBench(options: BenchOptions = {}): Promise<void> {
 
       let reportFormat = options.report;
       if (!reportFormat) {
-        const wantsReport = await p.confirm({
+        const wantsReport = await ask.confirm({
           message: "Do you want to save a report file?",
           initialValue: false,
         });
@@ -108,7 +109,7 @@ export async function runBench(options: BenchOptions = {}): Promise<void> {
           return resolve();
         }
         if (wantsReport) {
-          const formatResult = await p.select({
+          const formatResult = await ask.select({
             message: "Select report format",
             options: [
               { value: "json", label: "JSON" },

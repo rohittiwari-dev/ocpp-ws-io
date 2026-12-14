@@ -125,6 +125,7 @@ The `OCPPProtocolProxy` is an `EventEmitter`. It manages the lifecycle of connec
 | `sessionStore` | `ISessionStore` | ❌ | Custom session store (defaults to `InMemorySessionStore`) |
 | `sessionTtlMs` | `number` | ❌ | How long a charger's session is kept after it disconnects (default `604800000`, a week). `0` clears it at once; `Infinity` never clears it. See [Across reconnects](#across-reconnects) |
 | `middlewares` | `ProxyMiddleware[]` | ❌ | Array of middleware functions |
+| `validateTranslations` | `"warn" \| "refuse"` | ❌ | Check each translated call and answer against the schema of the version it is sent in. A mismatch emits `invalidTranslation`. `"warn"` sends it anyway; `"refuse"` answers its sender `InternalError` instead. Off by default |
 
 </Step>
 
@@ -622,6 +623,7 @@ class MyCustomAdapter implements ITransportAdapter {
 | `disconnect` | `(identity: string) => void` | EVSE disconnects |
 | `translationError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Translation mapper threw |
 | `middlewareError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Middleware threw |
+| `invalidTranslation` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | With `validateTranslations`, a translated message does not match its version's schema. `error.message` names the action, the version and the field |
 
 <Callout type="warn">
   Unlike generic Node.js `EventEmitter`, the proxy uses **specific event

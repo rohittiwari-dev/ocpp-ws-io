@@ -1,6 +1,7 @@
 import http from "node:http";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
+import * as ask from "../lib/prompt.js";
 
 export interface MockOptions {
   port?: number | undefined;
@@ -12,7 +13,7 @@ export async function runMock(options: MockOptions = {}): Promise<void> {
 
   let port = options.port;
   if (!port) {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Port to run the SSE server on",
       initialValue: "8080",
       validate: (val) => {
@@ -32,7 +33,7 @@ export async function runMock(options: MockOptions = {}): Promise<void> {
 
   let rate = options.rate;
   if (!rate) {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Event generation rate (milliseconds)",
       initialValue: "500",
       validate: (val) => {

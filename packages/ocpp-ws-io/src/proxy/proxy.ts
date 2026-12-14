@@ -1,7 +1,8 @@
 import { EventEmitter } from "node:events";
 import { OCPPClient } from "../client/client.js";
-import { RPCGenericError } from "../core/errors.js";
+import { RPCGenericError, RPCInternalError } from "../core/errors.js";
 import { unchecked } from "../core/unchecked.js";
+import { getStandardValidator } from "../core/validation/standard-validators.js";
 import { callErrorMessage, ProxiedCallError } from "./core/errors.js";
 import type { ISessionStore } from "./core/session.js";
 import { InMemorySessionStore } from "./core/session.js";
@@ -43,6 +44,14 @@ export interface OCPPProtocolProxyOptions {
    */
   sessionTtlMs?: number;
   middlewares?: ProxyMiddleware[];
+  /**
+   * Check each translated message against the schema of the version it is
+   * sent in: a call to the CSMS against `upstreamProtocol`, a call or an
+   * answer to the charger against its version. A message that does not match
+   * emits `invalidTranslation`. `"warn"` sends it anyway. `"refuse"` does
+   * not send it, and answers its sender `InternalError`. Off by default.
+   */
+  validateTranslations?: "warn" | "refuse";
 }
 
 export class OCPPProtocolProxy extends EventEmitter {
@@ -64,6 +73,12 @@ export class OCPPProtocolProxy extends EventEmitter {
       );
     }
     this.sessionTtlMs = ttl;
+    const check = options.validateTranslations;
+    if (check !== undefined && check !== "warn" && check !== "refuse") {
+      throw new TypeError(
+        `validateTranslations must be "warn" or "refuse" (got ${String(check)})`,
+      );
+    }
     this.translator = new OCPPTranslator({ upstream: {}, downstream: {} });
     this.sessionStore = options.sessionStore || new InMemorySessionStore();
   }
@@ -164,12 +179,14 @@ export class OCPPProtocolProxy extends EventEmitter {
           );
           if (translatedCall.type === MessageType.CALLRESULT) {
             // The mapper answered the call itself: nothing goes to the CSMS.
-            return await this.executeMiddlewares(
+            const reply = await this.executeMiddlewares(
               translatedCall,
               context,
               "response",
               "post",
             );
+            this.checkTranslation(reply, sourceProtocol, msg.action, context);
+            return reply;
           }
 
           // Post-middleware
@@ -178,6 +195,13 @@ export class OCPPProtocolProxy extends EventEmitter {
             context,
             "upstream",
             "post",
+          );
+
+          this.checkTranslation(
+            postMsg,
+            targetProtocol,
+            (postMsg as CallMessage).action,
+            context,
           );
 
           // Forward to CSMS
@@ -242,12 +266,14 @@ export class OCPPProtocolProxy extends EventEmitter {
           );
 
           // Post-response middleware
-          return await this.executeMiddlewares(
+          const reply = await this.executeMiddlewares(
             translatedResponse,
             context,
             "response",
             "post",
           );
+          this.checkTranslation(reply, sourceProtocol, msg.action, context);
+          return reply;
         } catch (err) {
           const errMessage: Extract<
             OCPPMessage,
@@ -306,6 +332,12 @@ export class OCPPProtocolProxy extends EventEmitter {
             "response",
             "post",
           );
+          this.checkTranslation(
+            reply,
+            targetProtocol,
+            downstreamCall.action,
+            context,
+          );
           return (reply as ResultMessage).payload;
         }
 
@@ -316,6 +348,12 @@ export class OCPPProtocolProxy extends EventEmitter {
           "post",
         );
 
+        this.checkTranslation(
+          postMsg,
+          sourceProtocol,
+          (postMsg as CallMessage).action,
+          context,
+        );
         const evseResponse = await evseConnection.send(postMsg);
 
         if (evseResponse?.type === MessageType.CALLERROR) {
@@ -376,6 +414,12 @@ export class OCPPProtocolProxy extends EventEmitter {
             "response",
             "post",
           );
+          this.checkTranslation(
+            postResMsg,
+            targetProtocol,
+            downstreamCall.action,
+            context,
+          );
           return (postResMsg as ResultMessage).payload;
         }
       } catch (err) {
@@ -420,6 +464,34 @@ export class OCPPProtocolProxy extends EventEmitter {
     }, this.sessionTtlMs);
     timer.unref?.();
     this.sessionTimers.set(identity, timer);
+  }
+
+  /**
+   * `validateTranslations`: check a call or an answer about to be sent in
+   * `protocol` against that version's schema for `action`. A mismatch emits
+   * `invalidTranslation`, and in "refuse" mode throws, so the message is
+   * answered `InternalError` instead of sent.
+   */
+  private checkTranslation(
+    message: OCPPMessage,
+    protocol: string,
+    action: string,
+    context: TranslationContext,
+  ): void {
+    const mode = this.options.validateTranslations;
+    if (mode === undefined || message.type === MessageType.CALLERROR) return;
+    const validator = getStandardValidator(protocol);
+    if (!validator) return;
+    const kind = message.type === MessageType.CALL ? "req" : "conf";
+    try {
+      validator.validate(`urn:${action}.${kind}`, message.payload);
+    } catch (err) {
+      const error = new RPCInternalError(
+        `Translated ${action} ${kind === "req" ? "call" : "answer"} does not match the ${protocol} schema: ${(err as Error).message}`,
+      );
+      this.emit("invalidTranslation", error, message, context);
+      if (mode === "refuse") throw error;
+    }
   }
 
   /** The CSMS's answer to a forwarded call: its result, or its CALLERROR. */

@@ -17,6 +17,25 @@ export function assertUniqueProtocols(
 }
 
 /**
+ * Throws when a route lists a version its server does not serve. The handshake
+ * picks from the route's list alone, so that version would reach `client`
+ * listeners and plugins typed for the server's versions. A server without a
+ * list serves any version.
+ */
+export function assertRouteProtocols(
+  route: readonly string[] | undefined,
+  server: readonly string[] | undefined,
+): void {
+  if (!route || !server) return;
+  const missing = route.find((protocol) => !server.includes(protocol));
+  if (missing !== undefined) {
+    throw new TypeError(
+      `a route's protocols list "${missing}", which the server's protocols do not include`,
+    );
+  }
+}
+
+/**
  * OCPP versions before 2.1: their RPC framework has message types 2 to 4
  * only (OCPP-J 1.6 §4.1.3, OCPP 2.0.1 Part 4 §4.1.3).
  */

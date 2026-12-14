@@ -14,6 +14,12 @@ export interface VersionConfig {
   sendMapName: string;
   /** The subprotocol, such as "vendor-proto". */
   protocol: string;
+  /**
+   * Names for objects the schemas define inline, by the property that holds
+   * them, such as `{ idTagInfo: "IdTagInfo" }`. Each becomes a shared type of
+   * that name; an array property names its items.
+   */
+  inlineNames?: Readonly<Record<string, string>>;
 }
 
 /** A value a schema can list in `enum`. */
@@ -211,6 +217,72 @@ export function jsonSchemaToTS(
   return "JsonValue";
 }
 
+// ── Named inline objects ───────────────────────────────────────
+
+/**
+ * Moves each inline object held by a property in `names` into a shared
+ * definition of that name, so schemas that define their objects inline, as
+ * OCPP 1.6's do, still give them names. The property's type is unchanged.
+ */
+function nameInlineObjects(
+  schema: SchemaEntry,
+  names: Readonly<Record<string, string>>,
+  definitions: Map<string, SchemaEntry>,
+): SchemaEntry {
+  if (schema.type === "array" && schema.items) {
+    return {
+      ...schema,
+      items: nameInlineObjects(schema.items, names, definitions),
+    };
+  }
+  if (!schema.properties) return schema;
+  const properties: Record<string, SchemaEntry> = {};
+  for (const [prop, propSchema] of Object.entries(schema.properties)) {
+    const inner = nameInlineObjects(propSchema, names, definitions);
+    const name = names[prop];
+    properties[prop] =
+      name === undefined ? inner : defineNamed(name, inner, definitions);
+  }
+  return { ...schema, properties };
+}
+
+/** The object, or an array's items, as a reference to definition `name`. */
+function defineNamed(
+  name: string,
+  schema: SchemaEntry,
+  definitions: Map<string, SchemaEntry>,
+): SchemaEntry {
+  if (schema.type === "array" && schema.items) {
+    return { ...schema, items: defineNamed(name, schema.items, definitions) };
+  }
+  if (schema.type !== "object" || !schema.properties) return schema;
+  const existing = definitions.get(name);
+  if (!existing) {
+    definitions.set(name, schema);
+  } else if (
+    jsonSchemaToTS(existing, definitions) !==
+    jsonSchemaToTS(schema, definitions)
+  ) {
+    throw new Error(`${name} would name two different objects`);
+  }
+  return { $ref: `#/definitions/${name}` };
+}
+
+function nameMethodObjects(
+  schemas: MethodSchemas,
+  names: Readonly<Record<string, string>>,
+  definitions: Map<string, SchemaEntry>,
+): MethodSchemas {
+  const named: MethodSchemas = {};
+  if (schemas.request) {
+    named.request = nameInlineObjects(schemas.request, names, definitions);
+  }
+  if (schemas.response) {
+    named.response = nameInlineObjects(schemas.response, names, definitions);
+  }
+  return named;
+}
+
 // ── Generate Named Type ────────────────────────────────────────
 
 function generateNamedType(
@@ -268,7 +340,7 @@ function generateInterface(
  */
 export function generateVersionFile(
   version: VersionConfig,
-  methods: Map<string, MethodSchemas>,
+  schemaMethods: Map<string, MethodSchemas>,
   sendMethods: Map<string, SchemaEntry> = new Map(),
   options: GenerateOptions = {},
 ): string {
@@ -282,7 +354,7 @@ export function generateVersionFile(
   // Collect all definitions across all schema entries
   const allDefinitions = new Map<string, SchemaEntry>();
   const entryGroups = [
-    ...[...methods.values()].map((s) => [s.request, s.response]),
+    ...[...schemaMethods.values()].map((s) => [s.request, s.response]),
     ...[...sendMethods.values()].map((entry) => [entry]),
   ];
   for (const entries of entryGroups) {
@@ -296,6 +368,16 @@ export function generateVersionFile(
       }
     }
   }
+
+  const { inlineNames } = version;
+  const methods = inlineNames
+    ? new Map(
+        [...schemaMethods].map(([name, schemas]) => [
+          name,
+          nameMethodObjects(schemas, inlineNames, allDefinitions),
+        ]),
+      )
+    : schemaMethods;
 
   // Shared types
   if (allDefinitions.size > 0) {

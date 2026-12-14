@@ -222,3 +222,19 @@ export interface BroadcastResult {
   /** True once the message was handed to the adapter. NOT proof of delivery. */
   remotePublished: boolean;
 }
+
+/**
+ * Outcome of a `broadcastBatch`, by identity: each identity given lands in
+ * one list. A call to a charger on another node goes over pub/sub and is not
+ * answered, so `published` means handed to the adapter, never delivered.
+ */
+export interface BroadcastBatchResult {
+  /** On this node, and the call was answered. */
+  delivered: string[];
+  /** On this node, and the call failed, with the reason. */
+  failed: Array<{ identity: string; error: string }>;
+  /** On another node, and the call was handed to the adapter for it. */
+  published: string[];
+  /** On no node: not on this one, and no presence entry, or no adapter. */
+  notFound: string[];
+}

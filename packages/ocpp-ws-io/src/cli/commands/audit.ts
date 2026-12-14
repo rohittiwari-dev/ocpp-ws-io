@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
+import * as ask from "../lib/prompt.js";
 import type { TestResult } from "../lib/test-runner.js";
 import { chaosSuite } from "../tests/chaos.js";
 import { rpcSuite } from "../tests/rpc.js";
@@ -402,7 +403,7 @@ export async function runAudit(options: AuditOptions = {}): Promise<void> {
   if (options.endpoint) {
     endpoint = options.endpoint;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Server WebSocket endpoint",
       initialValue: "ws://localhost:5000/ocpp",
       validate: (val) => {
@@ -423,7 +424,7 @@ export async function runAudit(options: AuditOptions = {}): Promise<void> {
   if (options.identity) {
     identity = options.identity;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Charge point identity (URL path suffix)",
       initialValue: "CP001",
       validate: (val) => {
@@ -442,7 +443,7 @@ export async function runAudit(options: AuditOptions = {}): Promise<void> {
   if (options.protocol) {
     protocol = options.protocol;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "OCPP subprotocol to use for valid connections",
       initialValue: "ocpp1.6",
       validate: (val) => {
@@ -459,10 +460,11 @@ export async function runAudit(options: AuditOptions = {}): Promise<void> {
 
   const baseUrl = `${endpoint}/${identity}`;
 
-  const domainSelection = await p.multiselect({
+  const domainSelection = await ask.multiselect({
     message:
       "Select audit domains to cover (Space to select, Enter to confirm):",
     options: AUDIT_DOMAINS.map((d) => ({ value: d.id, label: d.title })),
+    initialValues: AUDIT_DOMAINS.map((d) => d.id),
     required: true,
   });
 
@@ -532,7 +534,7 @@ export async function runAudit(options: AuditOptions = {}): Promise<void> {
       if (point.severity === "CRITICAL") color = pc.red;
       if (point.severity === "HIGH") color = pc.yellow;
 
-      const answer = await p.select({
+      const answer = await ask.select({
         message: `${color(`[${point.severity}]`)} ${point.desc}`,
         options: [
           { value: "PASS", label: "PASS" },

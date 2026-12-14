@@ -2,6 +2,7 @@ import WebSocket from "ws";
 import { fitCloseReason } from "../core/close-frame.js";
 import { UnexpectedHttpResponse } from "../core/errors.js";
 import { waitForAnswers } from "../core/handler-run.js";
+import { assertWholeNumber } from "../core/options.js";
 import { isValidStatusCode } from "../core/ws-util.js";
 import type { CloseOptions } from "../types/calls.js";
 import type { ClientOptions } from "../types/client.js";
@@ -181,8 +182,12 @@ export async function closeClient(
     awaitPending = true,
     force = false,
   } = options;
+  assertWholeNumber("timeoutMs", options.timeoutMs, 0);
 
   if (client.closePromise) {
+    if (options.timeoutMs !== undefined) {
+      forceCloseAfter(client, client.closePromise, options.timeoutMs);
+    }
     // force ends a close already in progress instead of joining it (report
     // H7): it stops the wait for pending calls, or, once the close frame is
     // out, drops the socket instead of waiting for the peer's reply.
@@ -220,7 +225,23 @@ export async function closeClient(
     awaitPending,
     force,
   );
+  if (options.timeoutMs !== undefined && !force) {
+    forceCloseAfter(client, client.closePromise, options.timeoutMs);
+  }
   return client.closePromise;
+}
+
+/** At the deadline, end a close still in progress as `force` would. */
+function forceCloseAfter(
+  client: ClientContext,
+  closing: Promise<unknown>,
+  timeoutMs: number,
+): void {
+  const deadline = setTimeout(() => {
+    if (client.endCloseWait) client.endCloseWait();
+    else client.ws?.terminate();
+  }, timeoutMs);
+  void closing.finally(() => clearTimeout(deadline));
 }
 
 /**

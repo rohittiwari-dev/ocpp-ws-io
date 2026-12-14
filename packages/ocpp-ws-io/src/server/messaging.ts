@@ -3,13 +3,12 @@ import { unchecked } from "../core/unchecked.js";
 import { createId, createRPCError } from "../core/util.js";
 import type { EventAdapterInterface } from "../types/adapter.js";
 import type { CallOptions } from "../types/calls.js";
-import type { BroadcastResult } from "../types/events.js";
+import type { BroadcastBatchResult, BroadcastResult } from "../types/events.js";
 import type { BatchCall } from "../types/exact-keys.js";
 import type {
   SendToClientArgs,
   VersionNamedSendArgs,
 } from "../types/handlers.js";
-import type { JsonObject } from "../types/json.js";
 import type { LoggerLike } from "../types/logger.js";
 import type { OCPPPlugin, UnroutableCall } from "../types/plugins.js";
 import type { AnyOCPPProtocol, KnownProtocol } from "../types/protocol.js";
@@ -364,9 +363,15 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
   method: string,
   params?: object,
   options?: CallOptions,
-): Promise<void> {
+): Promise<BroadcastBatchResult> {
+  const result: BroadcastBatchResult = {
+    delivered: [],
+    failed: [],
+    published: [],
+    notFound: [],
+  };
   const localIdentities = new Set<string>();
-  const localPromises: Promise<JsonObject | undefined>[] = [];
+  const localPromises: Promise<void>[] = [];
 
   // 1. Send to local clients immediately (O(1) lookup via _clientsByIdentity)
   for (const identity of identities) {
@@ -374,7 +379,17 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
     if (client) {
       localIdentities.add(identity);
       localPromises.push(
-        client.call(unchecked(method), params, options).catch(() => undefined),
+        client.call(unchecked(method), params, options).then(
+          () => {
+            result.delivered.push(identity);
+          },
+          (err: unknown) => {
+            result.failed.push({
+              identity,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          },
+        ),
       );
     }
   }
@@ -410,12 +425,16 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
 
     for (let i = 0; i < remoteIdentities.length; i++) {
       const nodeId = presences[i];
-      if (nodeId) {
+      const target = remoteIdentities[i]!;
+      if (!nodeId) {
+        result.notFound.push(target);
+      } else {
+        result.published.push(target);
         batchMessages.push({
           channel: `ocpp:node:${nodeId}`,
           data: {
             source: ctx.nodeId,
-            target: remoteIdentities[i],
+            target,
             method,
             params,
             options,
@@ -444,9 +463,12 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
         );
       }
     }
+  } else {
+    result.notFound.push(...remoteIdentities);
   }
 
   await Promise.all(localPromises);
+  return result;
 }
 
 /** A broadcast published by another node: delivered to every local client. */

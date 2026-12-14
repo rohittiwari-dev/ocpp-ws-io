@@ -125,6 +125,19 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * random addition of up to 25% still applies on top of it.
    */
   backoffMax?: number;
+  /**
+   * How long (ms) a connection must stay up before a later drop starts a new
+   * reconnect count (default: 10000). A connection the CSMS closes sooner,
+   * such as an eviction, counts toward `maxReconnects` and keeps the
+   * back-off growing.
+   */
+  stableConnectionMs?: number;
+  /**
+   * The most frames held while the client is not connected, sent once it is
+   * (default: 1000). Past it the oldest frame is dropped, and its call
+   * rejects with `Outbound buffer full`.
+   */
+  outboundBufferMax?: number;
   /** Call timeout in ms (default: 30000) */
   callTimeoutMs?: number | undefined;
   /**

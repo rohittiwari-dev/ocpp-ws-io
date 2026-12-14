@@ -16,6 +16,19 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP16Methods",
     sendMapName: "OCPP16SendMethods",
     protocol: "ocpp1.6",
+    // OCPP 1.6 §7's type names, which its schemas leave inline.
+    inlineNames: {
+      chargingProfile: "ChargingProfile",
+      csChargingProfiles: "ChargingProfile",
+      chargingSchedule: "ChargingSchedule",
+      chargingSchedulePeriod: "ChargingSchedulePeriod",
+      configurationKey: "KeyValue",
+      idTagInfo: "IdTagInfo",
+      localAuthorizationList: "AuthorizationData",
+      meterValue: "MeterValue",
+      transactionData: "MeterValue",
+      sampledValue: "SampledValue",
+    },
   },
   {
     key: "ocpp201",

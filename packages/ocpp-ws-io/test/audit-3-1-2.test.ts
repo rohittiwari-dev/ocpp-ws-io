@@ -28,6 +28,7 @@ import {
 import type { OCPPServerClient } from "../src/server/server-client.js";
 import type { JsonObject, JsonValue } from "../src/types/json.js";
 import { InMemoryAdapter } from "../src/adapters/adapter.js";
+import { createRouter } from "../src/server/router.js";
 import { OCPPServer } from "../src/server/server.js";
 import { checkCORS } from "../src/server/cors.js";
 import { mqttPlugin } from "../src/plugins/mqtt.js";
@@ -3365,5 +3366,68 @@ describe("X16: a StartTransaction the charger resends stays one transaction", ()
     expect(
       new Set(started.map((e) => e.transactionInfo.transactionId)).size,
     ).toBe(3);
+  });
+});
+
+describe("X18: a route never lists a version its server does not serve", () => {
+  const servers: OCPPServer[] = [];
+  afterEach(async () => {
+    await Promise.all(
+      servers.splice(0).map((s) => s.close({ force: true }).catch(() => {})),
+    );
+  });
+  const serve = (protocols?: string[]) => {
+    const server = new OCPPServer({
+      ...(protocols ? { protocols } : {}),
+      logging: false,
+    });
+    servers.push(server);
+    return server;
+  };
+
+  test("attachRouters() refuses a route configured with another version", () => {
+    const server = serve(["ocpp1.6"]);
+    const route = createRouter("/ocpp/:identity").config({
+      protocols: ["ocpp1.6", "ocpp2.0.1"],
+    });
+    expect(() => server.attachRouters(route)).toThrow(/"ocpp2\.0\.1"/);
+  });
+
+  test("config() on an attached route is checked the same way", () => {
+    const server = serve(["ocpp1.6"]);
+    const route = createRouter("/ocpp/:identity");
+    server.attachRouters(route);
+    expect(() => route.config({ protocols: ["ocpp2.1"] })).toThrow(
+      /"ocpp2\.1"/,
+    );
+  });
+
+  test("reconfigure() refuses to drop a version a route lists, and changes nothing", async () => {
+    const server = serve(["ocpp1.6", "ocpp2.0.1"]);
+    server.route("/ocpp/:identity");
+    server.attachRouters(
+      createRouter("/v201/:identity").config({ protocols: ["ocpp2.0.1"] }),
+    );
+    expect(() => server.reconfigure({ protocols: ["ocpp1.6"] })).toThrow(
+      /"ocpp2\.0\.1"/,
+    );
+    const http = await server.listen(0);
+    const port = (http.address() as AddressInfo).port;
+    const ws = new WebSocket(`ws://127.0.0.1:${port}/ocpp/CP1`, ["ocpp2.0.1"]);
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    expect(ws.protocol).toBe("ocpp2.0.1");
+    ws.terminate();
+  });
+
+  test("a route narrowing the server's list, or a server with no list, is accepted", () => {
+    serve(["ocpp1.6", "ocpp2.0.1"]).attachRouters(
+      createRouter("/v16/:identity").config({ protocols: ["ocpp1.6"] }),
+    );
+    serve().attachRouters(
+      createRouter("/any/:identity").config({ protocols: ["ocpp2.1"] }),
+    );
   });
 });

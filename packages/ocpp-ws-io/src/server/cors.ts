@@ -1,8 +1,8 @@
 import type { IncomingMessage } from "node:http";
 import { TLSSocket } from "node:tls";
+import { isIPAllowed } from "../core/cidr.js";
 import { forwardedEntry, getClientIp, proxyHops } from "../core/ws-util.js";
 import type { CORSOptions } from "../types/index.js";
-import { isIPAllowed } from "./cidr.js";
 
 /**
  * Validates an incoming WebSocket upgrade request against CORS rules.
@@ -29,7 +29,7 @@ export function checkCORS(
     // X-Forwarded-For, and without case (report L4).
     const fwdProto = forwardedEntry(
       request.headers["x-forwarded-proto"],
-      proxyHops(options.trustProxy),
+      proxyHops(options.trustProxy, request),
     )?.toLowerCase();
     if (fwdProto !== undefined) {
       scheme = fwdProto === "https" || fwdProto === "wss" ? "wss" : "ws";

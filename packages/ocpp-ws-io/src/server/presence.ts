@@ -25,6 +25,11 @@ export interface PresenceContext {
   refreshInFlight: boolean;
   /** The identities of this node's own clients. */
   localIdentities(): string[];
+  /**
+   * Local clients whose identity the registry gives to another node: the
+   * charger reconnected there, so these sockets are stale.
+   */
+  evictMoved(identities: string[]): void;
 }
 
 const NODE_LIVENESS_TTL_MS = 5000;
@@ -249,6 +254,7 @@ export async function refreshPresence(
       "Presence held by another node — local socket is stale",
       { identities: foreign.slice(0, 20), count: foreign.length },
     );
+    ctx.evictMoved(foreign);
   };
 
   // No batch write available, but atomic claim is: use it. Preferring this

@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { TimeoutError } from "../core/errors.js";
+import { OUTBOUND_BUFFER_MAX } from "../core/options.js";
 import { supportsSend } from "../core/protocol-list.js";
 import { createId } from "../core/util.js";
 import type {
@@ -26,7 +27,6 @@ const { CONNECTING, OPEN, CLOSED } = ConnectionState;
  * finishes connecting accumulates every send until the process runs out of
  * memory. Oldest frames are dropped first, matching the offline queue.
  */
-const OUTBOUND_BUFFER_MAX = 1000;
 
 /**
  * call(): the arguments sorted out, then the call queued offline, retried,
@@ -403,11 +403,13 @@ export function bufferOutbound(
   message: string,
   callId?: string,
 ): void {
-  if (client.outboundBuffer.length >= OUTBOUND_BUFFER_MAX) {
+  const max = client.options.outboundBufferMax ?? OUTBOUND_BUFFER_MAX;
+  // A loop, so a cap lowered by reconfigure() takes effect on the next frame.
+  while (client.outboundBuffer.length >= max) {
     const droppedId = client.outboundBuffer.shift()?.callId;
     client.logger?.warn?.("Outbound buffer full — dropped oldest frame", {
       identity: client.identity,
-      max: OUTBOUND_BUFFER_MAX,
+      max,
     });
     // Its caller would otherwise wait out the whole timeout for a frame that
     // will never be sent.

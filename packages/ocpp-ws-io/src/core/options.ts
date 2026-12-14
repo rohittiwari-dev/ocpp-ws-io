@@ -25,3 +25,21 @@ export function withoutUndefined<T extends object>(
  * forever and maxReconnects would never be reached.
  */
 export const STABLE_CONNECTION_MS = 10_000;
+
+/** The most frames OCPPClient holds while it is not connected, by default. */
+export const OUTBOUND_BUFFER_MAX = 1000;
+
+/**
+ * Throws a RangeError unless `value` is undefined or a whole number of at
+ * least `min`.
+ */
+export function assertWholeNumber(
+  name: string,
+  value: number | undefined,
+  min: number,
+): void {
+  if (value === undefined) return;
+  if (!Number.isInteger(value) || value < min) {
+    throw new RangeError(`${name} must be a whole number of at least ${min}`);
+  }
+}

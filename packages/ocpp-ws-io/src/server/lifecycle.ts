@@ -17,8 +17,8 @@ export interface HttpServerListeners {
 export async function drainClients<P extends AnyOCPPProtocol>(
   clients: Iterable<OCPPServerClient<P>>,
   logger: LoggerLike | null,
+  drainTimeout = 5000,
 ): Promise<void> {
-  const drainTimeout = 5000;
   const drainPromises = Array.from(clients).map(async (client) => {
     if (client.bufferedAmount > 0) {
       logger?.debug?.("Waiting for client buffer to drain", {

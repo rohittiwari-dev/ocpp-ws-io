@@ -1,5 +1,6 @@
 import * as p from "@clack/prompts";
 import pc from "picocolors";
+import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
 import {
   printSummary,
@@ -37,7 +38,7 @@ export async function runTest(options: TestOptions): Promise<void> {
   if (options.endpoint) {
     endpoint = options.endpoint;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Server WebSocket endpoint",
       initialValue: "ws://localhost:5000/ocpp",
       validate: (val) => {
@@ -58,7 +59,7 @@ export async function runTest(options: TestOptions): Promise<void> {
   if (options.identity) {
     identity = options.identity;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Charge point identity (URL path suffix)",
       initialValue: "CP001",
       validate: (val) => {
@@ -77,7 +78,7 @@ export async function runTest(options: TestOptions): Promise<void> {
   if (options.protocol) {
     protocol = options.protocol;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "OCPP subprotocol to use for valid connections",
       initialValue: "ocpp1.6",
       validate: (val) => {
@@ -105,7 +106,7 @@ export async function runTest(options: TestOptions): Promise<void> {
       selectedSuites = [match];
     }
   } else {
-    const result = await p.select({
+    const result = await ask.select({
       message: "Which test suite would you like to run?",
       options: [
         { value: "all", label: "All Suites" },
@@ -126,7 +127,7 @@ export async function runTest(options: TestOptions): Promise<void> {
 
   let reportFormat = options.report;
   if (!reportFormat) {
-    const wantsReport = await p.confirm({
+    const wantsReport = await ask.confirm({
       message: "Do you want to save a report file?",
       initialValue: false,
     });
@@ -136,7 +137,7 @@ export async function runTest(options: TestOptions): Promise<void> {
     }
 
     if (wantsReport) {
-      const formatResult = await p.select({
+      const formatResult = await ask.select({
         message: "Select report format",
         options: [
           { value: "json", label: "JSON" },

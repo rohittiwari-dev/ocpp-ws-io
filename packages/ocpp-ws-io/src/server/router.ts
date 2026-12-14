@@ -200,6 +200,12 @@ export class OCPPRouter<
    */
   _onPatternAdded?: (pattern: string | RegExp) => void;
 
+  /**
+   * @internal Set by OCPPServer when the router is registered, so a route
+   * configured after registration is checked against the server's protocols.
+   */
+  _onConfig?: (protocols: readonly string[] | undefined) => void;
+
   constructor(
     patterns?: Array<string | RegExp>,
     middlewares?: ConnectionMiddleware[],
@@ -259,6 +265,7 @@ export class OCPPRouter<
   // The same router; only its type narrows to the route's protocols.
   config(options: RouterConfig<P>): object {
     assertUniqueProtocols(options.protocols);
+    this._onConfig?.(options.protocols);
     this._routeConfig = options;
     return this;
   }

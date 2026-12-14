@@ -3,6 +3,7 @@ import * as p from "@clack/prompts";
 import logUpdate from "log-update";
 import pc from "picocolors";
 import WebSocket from "ws";
+import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
 import type { CallFrame, OutgoingPayload } from "../types.js";
 
@@ -23,7 +24,7 @@ export async function runLoadTest(
     (async () => {
       let endpoint = options.endpoint;
       if (!endpoint) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Server WebSocket endpoint",
           initialValue: "ws://localhost:5000/ocpp",
           validate: (val) => {
@@ -42,7 +43,7 @@ export async function runLoadTest(
 
       let numClients = options.clients ? Number(options.clients) : undefined;
       if (!numClients) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Number of concurrent simulated clients",
           initialValue: "100",
           validate: (val) => {
@@ -60,7 +61,7 @@ export async function runLoadTest(
 
       let rampUpSeconds = options.rampUp ? Number(options.rampUp) : undefined;
       if (!rampUpSeconds) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Ramp-up time in seconds (staggered connect)",
           initialValue: "10",
           validate: (val) => {
@@ -78,7 +79,7 @@ export async function runLoadTest(
 
       let reportFormat = options.report;
       if (!reportFormat) {
-        const wantsReport = await p.confirm({
+        const wantsReport = await ask.confirm({
           message: "Do you want to save a report file?",
           initialValue: false,
         });
@@ -88,7 +89,7 @@ export async function runLoadTest(
         }
 
         if (wantsReport) {
-          const formatResult = await p.select({
+          const formatResult = await ask.select({
             message: "Select report format",
             options: [
               { value: "json", label: "JSON" },

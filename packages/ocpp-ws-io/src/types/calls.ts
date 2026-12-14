@@ -64,4 +64,13 @@ export interface CloseOptions {
    * promises resolve once the socket is gone.
    */
   force?: boolean;
+  /**
+   * A deadline for the close, in ms. Past it, what is still open is dropped
+   * as `force` drops it: the wait for pending calls ends, and a socket still
+   * waiting for the peer's close frame is terminated. On the server it drops
+   * every connection; plugin hooks keep their own bound,
+   * `pluginShutdownTimeoutMs`. A browser closes its socket when it completes
+   * the close handshake, which a page cannot cut short.
+   */
+  timeoutMs?: number;
 }
