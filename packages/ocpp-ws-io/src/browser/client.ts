@@ -72,6 +72,7 @@ import {
   type AllMethodNames,
   type AnyOCPPProtocol,
   type BrowserClientEvents,
+  type BrowserClientListener,
   type BrowserClientOptions,
   type CallHandler,
   type CallOptions,
@@ -1852,10 +1853,6 @@ type ProtocolTypedMember =
   | "send"
   | "forProtocol";
 
-/** A listener of one of the browser client's events. */
-type ClientEventListener<K extends keyof BrowserClientEvents> = (
-  ...args: BrowserClientEvents[K]
-) => void;
 /** Emitter methods that return `this`, the client of one protocol set. */
 type ChainingMember =
   | "on"
@@ -1875,23 +1872,23 @@ export interface AnyBrowserOCPPClient
   extends Omit<BrowserOCPPClient, ProtocolTypedMember | ChainingMember> {
   on<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   once<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   off<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   addListener<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   removeListener<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   removeAllListeners(event?: keyof BrowserClientEvents): AnyBrowserOCPPClient;
 }

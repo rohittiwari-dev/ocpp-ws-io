@@ -1,6 +1,7 @@
 import { expectTypeOf } from "vitest";
 import { BrowserOCPPClient } from "../../src/browser/client.js";
 import type {
+  BrowserClientListener,
   HandlerOf as BrowserHandlerOf,
   OCPP16 as BrowserOCPP16,
 } from "../../src/browser/index.js";
@@ -116,9 +117,14 @@ createRPCError("NotSupported", "Not on this charger");
 declare const wireCode: string;
 createRPCError(wireCode);
 
-// ── routes/charging.ts: a route typed for its protocols (TY5) ───────────────
+// ── routes/charging.ts: a route typed for its protocols (TY5, TY8) ──────────
+// A connection speaks the one version picked at the handshake from those the
+// route accepts (RFC 6455 §4.2.2). config({ protocols }) sets that list and
+// the types together, so a route is typed for exactly what it can negotiate.
 
-const chargingRoutes = createRouter<"ocpp1.6">("/ocpp/:identity");
+const chargingRoutes = createRouter("/ocpp/:identity").config({
+  protocols: ["ocpp1.6"],
+});
 chargingRoutes.handle("Reset", ({ params, client }) => {
   expectTypeOf(params).toEqualTypeOf<OCPP16.ResetRequest>();
   expectTypeOf(client).toEqualTypeOf<OCPPServerClient<"ocpp1.6">>();
@@ -129,13 +135,20 @@ chargingRoutes.handle("ocpp1.6", "Heartbeat", onHeartbeat);
 chargingRoutes.handle("TransactionEvent", () => ({}));
 // An untyped router keeps every version, as before.
 expectTypeOf(createRouter("/x")).toEqualTypeOf<OCPPRouter>();
+// @ts-expect-error A type argument alone would type the handlers for 1.6 while the route still negotiates every version the server serves (TY8).
+createRouter<"ocpp1.6">("/ocpp/:identity");
 
 // A route for two versions, as the docs show it: each version's handler, chained.
-const bothVersions = createRouter<"ocpp1.6" | "ocpp2.0.1">("/ocpp/:identity")
+const bothVersions = createRouter("/ocpp/:identity")
+  .config({ protocols: ["ocpp1.6", "ocpp2.0.1"] })
   .handle("ocpp1.6", "Authorize", onAuthorize16)
   .handle("ocpp2.0.1", "Authorize", onAuthorize201);
 const dualServer = new OCPPServer({ protocols: ["ocpp1.6", "ocpp2.0.1"] });
 dualServer.attachRouters(bothVersions);
+// A route for one version on a server for two: it negotiates only 1.6.
+dualServer.attachRouters(
+  createRouter("/v16/:identity").config({ protocols: ["ocpp1.6"] }),
+);
 dualServer.on("client", (c) => {
   expectTypeOf(c).toEqualTypeOf<OCPPServerClient<"ocpp1.6" | "ocpp2.0.1">>();
 });
@@ -196,7 +209,9 @@ const client16 = new OCPPClient({
 });
 client16.handle("Reset", onReset);
 client16.handle("Authorize", onAuthorize16);
-createRouter<"ocpp1.6">("/cp16/:identity").handle("Reset", onReset);
+createRouter("/cp16/:identity")
+  .config({ protocols: ["ocpp1.6"] })
+  .handle("Reset", onReset);
 
 const client21 = new OCPPClient({
   identity: "CP2",
@@ -229,6 +244,26 @@ const browser = new BrowserOCPPClient({
   protocols: ["ocpp1.6"],
 });
 browser.handle("ocpp1.6", "Reset", onBrowserReset);
+
+// Browser listeners (TY9). `open` and `error` carry the browser's plain
+// Event, which holds no failure details (WHATWG WebSockets), so the Node
+// client's listener types would promise what a browser never gives.
+const onBrowserClose: BrowserClientListener<"close"> = ({ code, reason }) => {
+  expectTypeOf(code).toEqualTypeOf<number>();
+  expectTypeOf(reason).toEqualTypeOf<string>();
+};
+const onBrowserError: BrowserClientListener<"error"> = (err) => {
+  expectTypeOf(err).toEqualTypeOf<Event | Error>();
+  // @ts-expect-error A browser's error Event has no message.
+  void err.message;
+};
+const onBrowserOpen: BrowserClientListener<"open"> = (event) => {
+  expectTypeOf(event).toEqualTypeOf<Event>();
+};
+browser.on("close", onBrowserClose).on("error", onBrowserError);
+browser.once("open", onBrowserOpen);
+// @ts-expect-error The Node client's open listener expects an HTTP response.
+browser.on("open", ((_: { response: unknown }) => {}) satisfies ClientListener<"open">);
 
 // ── middleware.ts and plugins.ts: helpers that already existed ──────────────
 // Sessions, the framework bindings and smart charge have their own type tests

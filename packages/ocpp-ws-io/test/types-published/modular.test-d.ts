@@ -31,7 +31,9 @@ expectTypeOf<OCPP201.ChargingProfileType["stackLevel"]>().toEqualTypeOf<number>(
 expectTypeOf<"FormationViolation">().toExtend<RPCErrorCode>();
 createRPCError("NotSupported");
 
-const routes = createRouter<"ocpp1.6">("/ocpp/:identity");
+const routes = createRouter("/ocpp/:identity").config({
+  protocols: ["ocpp1.6"],
+});
 routes.handle("ocpp1.6", "Reset", onReset);
 const onClient: ServerListener<"client", "ocpp1.6"> = (client) => {
   expectTypeOf(client).toEqualTypeOf<OCPPServerClient<"ocpp1.6">>();

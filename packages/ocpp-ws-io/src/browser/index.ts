@@ -40,6 +40,7 @@ export {
   type AllMethodNames,
   type AnyOCPPProtocol,
   type BrowserClientEvents,
+  type BrowserClientListener,
   type BrowserClientOptions,
   type CallHandler,
   type CallOptions,

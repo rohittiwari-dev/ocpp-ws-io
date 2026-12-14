@@ -225,3 +225,13 @@ export interface BrowserClientEvents {
   badMessage: [{ message: string; error: Error }];
   [key: string]: unknown[];
 }
+
+/**
+ * A listener for browser client event E, written apart from its `on()` call:
+ * `const onClose: BrowserClientListener<"close"> = ({ code }) => ...`. `open`
+ * and `error` carry the browser's plain `Event`, which holds no failure
+ * details (WHATWG WebSockets).
+ */
+export type BrowserClientListener<E extends keyof BrowserClientEvents> = (
+  ...args: BrowserClientEvents[E]
+) => void;

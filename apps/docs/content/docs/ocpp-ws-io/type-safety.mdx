@@ -150,8 +150,9 @@ The types are the same in one file and across modules. Each helper takes the ver
 | `HandlerContextOf<V, M>` | A handler's context, for a function the handler calls. With several versions, checking `protocol` narrows `params` |
 | `OCPP16`, `OCPP201`, `OCPP21` | Each version's named request, response and enum types, such as `OCPP201.ChargingProfileType` |
 | `RPCErrorCode` | The CALLERROR codes, in both spellings. `createRPCError()` suggests them |
-| `createRouter<P>(...)` | A route in its own module, typed for protocols `P`. Attach it only to a server whose protocols are all in `P` |
+| `createRouter(...).config({ protocols })` | A route in its own module, typed for the versions it accepts. The route negotiates only those, so its handlers never get another version |
 | `ServerListener<E, P>`, `ClientListener<E>` | An event listener in its own module |
+| `BrowserClientListener<E>` (from `ocpp-ws-io/browser`) | A `BrowserOCPPClient` event listener in its own module. `open` and `error` get the browser's `Event`, which has no error message |
 
 ```typescript title="handlers/authorize.ts"
 import type { HandlerContextOf, HandlerOf } from 'ocpp-ws-io';
@@ -176,7 +177,8 @@ export const onAuthorize201: HandlerOf<'ocpp2.0.1', 'Authorize'> = async (ctx) =
 import { createRouter } from 'ocpp-ws-io';
 import { onAuthorize16, onAuthorize201 } from '../handlers/authorize.js';
 
-export const charging = createRouter<'ocpp1.6' | 'ocpp2.0.1'>('/ocpp/:identity')
+export const charging = createRouter('/ocpp/:identity')
+	.config({ protocols: ['ocpp1.6', 'ocpp2.0.1'] })
 	.handle('ocpp1.6', 'Authorize', onAuthorize16)
 	.handle('ocpp2.0.1', 'Authorize', onAuthorize201);
 ```

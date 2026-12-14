@@ -422,14 +422,11 @@ export type AnyOCPPRouter = Omit<OCPPRouter, ProtocolTypedMember>;
 
 /**
  * Creates a standalone, modular `OCPPRouter` instance that can be attached
- * to an `OCPPServer` later via `server.attachRouters()`. Give the protocols it
- * serves, `createRouter<"ocpp1.6">("/ocpp/:identity")`, to type its handlers
- * for those only, as `server.route()` does; without them it is typed for every
- * version. `attachRouters()` does not compare P with the server's protocols:
- * attach the router only to a server whose protocols are all in P.
+ * to an `OCPPServer` later via `server.attachRouters()`. It is typed for every
+ * version. A connection speaks the one version picked at the handshake from
+ * those its route accepts, so to type a route for some versions, limit what it
+ * accepts: `createRouter("/ocpp/:identity").config({ protocols: ["ocpp1.6"] })`.
  */
-export function createRouter<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
-  ...patterns: Array<string | RegExp>
-): OCPPRouter<P> {
-  return new OCPPRouter<P>(patterns);
+export function createRouter(...patterns: Array<string | RegExp>): OCPPRouter {
+  return new OCPPRouter(patterns);
 }

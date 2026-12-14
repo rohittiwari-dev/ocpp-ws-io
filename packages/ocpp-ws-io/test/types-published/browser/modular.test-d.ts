@@ -1,5 +1,6 @@
 import {
   BrowserOCPPClient,
+  type BrowserClientListener,
   createRPCError,
   type HandlerOf,
   type OCPP16,
@@ -21,3 +22,13 @@ const client = new BrowserOCPPClient({
   protocols: ["ocpp1.6"],
 });
 client.handle("ocpp1.6", "Reset", onReset);
+
+const onClose: BrowserClientListener<"close"> = ({ code }) => {
+  const n: number = code;
+  void n;
+};
+const onError: BrowserClientListener<"error"> = (err) => {
+  const e: Event | Error = err;
+  void e;
+};
+client.on("close", onClose).on("error", onError);

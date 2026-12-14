@@ -316,10 +316,8 @@ client.on('reconnect', ({ attempt, delay }) => {
 	/* Scheduled reconnection */
 });
 
-client.on('message', ({ message, direction, ctx }) => {
-	/* OCPP message */
-	/* message direction */
-	/* ctx context form client */
+client.on('message', message => {
+	/* The parsed OCPP frame, such as [2, id, action, payload] */
 });
 
 client.on('call', call => {
@@ -337,6 +335,19 @@ client.on('callError', error => {
 client.on('badMessage', ({ message, error }) => {
 	/* Malformed message received */
 });
+```
+
+In a browser, `open` and `error` get the browser's `Event`. It has no error message: a browser tells a page nothing about why a connection failed (WHATWG WebSockets). Its type is `Event | Error`, so a listener checks before it reads a message. To write a listener in its own module, type it with `BrowserClientListener`:
+
+```typescript title="listeners.ts"
+import type { BrowserClientListener } from 'ocpp-ws-io/browser';
+
+export const onClose: BrowserClientListener<'close'> = ({ code, reason }) => {
+	console.log(`closed with ${code} ${reason}`);
+};
+export const onError: BrowserClientListener<'error'> = error => {
+	console.warn(error instanceof Error ? error.message : 'connection error');
+};
 ```
 
 ---
