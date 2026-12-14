@@ -3282,3 +3282,88 @@ describe("X7: a 2.1 command for an EVSE reaches the 1.6 connector with that numb
     });
   });
 });
+
+describe("X16: a StartTransaction the charger resends stays one transaction", () => {
+  // A charger resends a start whose answer it lost. SteVe matches a repeat on
+  // connector, idTag, timestamp and meterStart and answers with the same id;
+  // CitrineOS matches a 2.x repeat on its transactionId.
+  const START = {
+    connectorId: 1,
+    idTag: "TAG1",
+    meterStart: 100,
+    timestamp: "2026-12-14T10:00:00.000Z",
+  };
+  const ids = (events: TransactionEvent21[]) =>
+    events.map((e) => [e.eventType, e.transactionInfo.transactionId, e.seqNo]);
+
+  test("a start resent after the CSMS dropped before answering keeps its 2.x id", async () => {
+    let dropped = false;
+    const p = await proxiedCsms("X16-DROP", {
+      onEvent: async (event, client) => {
+        if (event.eventType === "Started" && !dropped) {
+          dropped = true;
+          void client.close({ force: true });
+          await new Promise(() => {});
+        }
+      },
+    });
+    const charger = await p.charger();
+    let closed = false;
+    charger.once("close", () => {
+      closed = true;
+    });
+    void charger.call("StartTransaction", START).catch(() => {});
+    await until(() => closed, 3000);
+
+    const again = await p.charger();
+    const { transactionId } = await again.call("StartTransaction", START);
+    await stopTx(again, transactionId);
+
+    const uuid = p.events[0]?.transactionInfo.transactionId;
+    expect(ids(p.events)).toEqual([
+      ["Started", uuid, 0],
+      ["Started", uuid, 0],
+      ["Ended", uuid, 1],
+    ]);
+  });
+
+  test("a start resent after its answer was lost gets the same ids, and its stop leaves nothing open", async () => {
+    const p = await proxiedCsms("X16-LOST");
+    const charger = await p.charger();
+    charger.handle("Reset", () => ({ status: "Accepted" }));
+    const first = await charger.call("StartTransaction", START);
+    const resent = await charger.call("StartTransaction", START);
+    expect(resent.transactionId).toBe(first.transactionId);
+    await stopTx(charger, first.transactionId);
+
+    const uuid = p.events[0]?.transactionInfo.transactionId;
+    expect(ids(p.events)).toEqual([
+      ["Started", uuid, 0],
+      ["Started", uuid, 0],
+      ["Ended", uuid, 1],
+    ]);
+    // Reset OnIdle is refused while a transaction is open (M10).
+    await until(() => p.upstreams.length === 1);
+    await expect(
+      p.upstreams[0]?.call("Reset", { type: "OnIdle" }),
+    ).resolves.toEqual({ status: "Accepted" });
+  });
+
+  test("a start that differs, or is on another connector, is a new transaction", async () => {
+    const p = await proxiedCsms("X16-NEW");
+    const charger = await p.charger();
+    const a = await charger.call("StartTransaction", START);
+    const b = await charger.call("StartTransaction", { ...START, connectorId: 2 });
+    await stopTx(charger, a.transactionId);
+    const c = await charger.call("StartTransaction", {
+      ...START,
+      timestamp: "2026-12-14T11:00:00.000Z",
+    });
+
+    expect(new Set([a, b, c].map((r) => r.transactionId)).size).toBe(3);
+    const started = p.events.filter((e) => e.eventType === "Started");
+    expect(
+      new Set(started.map((e) => e.transactionInfo.transactionId)).size,
+    ).toBe(3);
+  });
+});

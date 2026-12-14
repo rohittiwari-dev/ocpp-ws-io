@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X7, X14 and X15).
+Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X7 and X14-X16).
 
 ### Changed
 
@@ -49,6 +49,7 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X7
 - **`fastify.close()` returns while a charger is connected** (H6). `ocppFastifyPlugin` closed the OCPP server in an `onClose` hook. Fastify runs that after it closes its HTTP server, and that close waits for every open socket, chargers included, so `fastify.close()` never finished. The plugin now closes the OCPP server in `preClose`.
 - **`replayBufferPlugin` queues commands for an offline charger** (H3, M5). It never queued anything. `sendToClient()` to a disconnected charger threw `Client <identity> not found` before any plugin ran. A call on a stored connection threw before the middleware ran. A call cut off by a dropped socket rejected with `Connection closed (1006: )`, which the plugin's text match missed, and its synthetic answer was then dropped by the middleware chain. The plugin now decides by the connection's state, answers `sendToClient()` through `onClientNotFound`, and resolves the caller with `{ status: "Queued" }` in all three cases. A replay that fails again goes back to the queue with its attempt count and its original queue time, so `maxReplayAttempts` and `maxQueueAgeMs` still hold.
 
+- **A StartTransaction the charger resends through the proxy stays one transaction** (X16). A charger that lost the answer to a StartTransaction sends it again, and the proxy gave the resend a new 2.x transaction ID, so the CSMS saw two transactions for one charge. The resend also took a new 1.6 ID, and the first one, which the charger never got, was never stopped, so Reset `OnIdle` was refused until the session expired. A start with the same connector, `idTag`, `meterStart` and `timestamp` as the last start on that connector now goes to the CSMS under the same 2.x ID, and gets the same 1.6 ID once the CSMS has answered it.
 - **The proxy answers each 1.6 transaction call with its own answer** (H4). Every `TransactionEventResponse` became a StartTransaction.conf, so StopTransaction.conf and MeterValues.conf failed the 1.6 schema and each took a new transaction id. StopTransaction now gets `idTagInfo` (when the CSMS sent `idTokenInfo`), MeterValues an empty answer, and only StartTransaction uses a transaction id.
 - **The `TransactionEvent` the proxy builds passes the 2.1 schema** (H5). A 1.6 stop reason went out as `triggerReason`, `HardReset` and `SoftReset` as `stoppedReason`, and meter values as strings with a `unit` field. The table on the proxy page lists each mapping.
 - **`availabilityMap21to16` and `availabilityMap16to21` hold `Operative` and `Inoperative`** (L7). They mapped to `Available` and `Unavailable`, which are 1.6 connector statuses: a 1.6 ChangeAvailability built from them failed the schema. The proxy did not use them.

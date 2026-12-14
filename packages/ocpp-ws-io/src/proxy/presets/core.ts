@@ -63,7 +63,23 @@ export const corePreset: Partial<TranslationMap> = {
       },
     }),
     "ocpp1.6:StartTransaction": async (params, ctx) => {
-      const proxyGeneratedTxId = randomUUID();
+      // A charger resends a start whose answer it lost. The resend (same
+      // connector, idTag, meterStart and timestamp, as SteVe matches it)
+      // keeps its 2.x id, so the CSMS sees one transaction (X16). One record
+      // per connector, replaced by the connector's next start.
+      const startKey = `txStart_${params.connectorId}`;
+      const last = await ctx.session.get<StartRecord>(ctx.identity, startKey);
+      const resent =
+        last?.idTag === params.idTag &&
+        last.meterStart === params.meterStart &&
+        last.timestamp === params.timestamp;
+      const proxyGeneratedTxId = resent ? last.uuid : randomUUID();
+      await ctx.session.set(ctx.identity, startKey, {
+        idTag: params.idTag,
+        meterStart: params.meterStart,
+        timestamp: params.timestamp,
+        uuid: proxyGeneratedTxId,
+      } satisfies StartRecord);
       await ctx.session.set(ctx.identity, "pendingStartTx", {
         uuid: proxyGeneratedTxId,
         connectorId: params.connectorId,
@@ -314,9 +330,15 @@ export const corePreset: Partial<TranslationMap> = {
       const uuid = ctx.call
         ? transactionIdOf(ctx.call.translated.payload)
         : pending?.uuid;
-      const numericTxId = ctx.session.nextTransactionId
-        ? await ctx.session.nextTransactionId(ctx.identity)
-        : txIdCounter++;
+      // A resent start (X16) already has its 1.6 id.
+      const known = uuid
+        ? await ctx.session.get<number>(ctx.identity, `txId_uuid2int_${uuid}`)
+        : undefined;
+      const numericTxId =
+        known ??
+        (ctx.session.nextTransactionId
+          ? await ctx.session.nextTransactionId(ctx.identity)
+          : txIdCounter++);
 
       if (uuid) {
         await ctx.session.set(
@@ -415,6 +437,14 @@ async function nextSeqNo(
     1
   );
 }
+
+/** The last StartTransaction on a connector, and the 2.x id it was given. */
+type StartRecord = {
+  idTag: string;
+  meterStart: number;
+  timestamp: string;
+  uuid: string;
+};
 
 /** The transaction id a TransactionEvent the proxy built carries. */
 function transactionIdOf(payload: ProxyPayload): string | undefined {
