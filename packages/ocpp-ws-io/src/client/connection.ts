@@ -1,4 +1,5 @@
 import WebSocket from "ws";
+import { fitCloseReason } from "../core/close-frame.js";
 import { UnexpectedHttpResponse } from "../core/errors.js";
 import { waitForAnswers } from "../core/handler-run.js";
 import { isValidStatusCode } from "../core/ws-util.js";
@@ -315,7 +316,10 @@ async function closeConnection(
     if (forced) {
       client.ws.terminate();
     } else {
-      client.ws.close(isValidStatusCode(code) ? code : 1000, reason);
+      client.ws.close(
+        isValidStatusCode(code) ? code : 1000,
+        fitCloseReason(reason),
+      );
     }
   });
 }

@@ -1419,3 +1419,172 @@ describe("M1-M4: an adapter that breaks its contract cannot crash or freeze the 
     }
   });
 });
+
+/** Node 22 and later ship the WHATWG WebSocket a browser has; Node 20 has none. */
+const NativeWebSocket = globalThis.WebSocket;
+
+describe.skipIf(NativeWebSocket === undefined)(
+  "M12, X8: BrowserOCPPClient closes with what a browser WebSocket accepts",
+  () => {
+    /** A browser client on Node's own WebSocket, and the server side's close event. */
+    async function browserPair(
+      identity: string,
+      options: { maxBadMessages?: number } = {},
+    ) {
+      vi.stubGlobal("WebSocket", NativeWebSocket);
+      const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+      servers.push(server);
+      const peer = new Promise<OCPPServerClient>((resolve) =>
+        server.on("client", resolve),
+      );
+      const http = await server.listen(0);
+      const browser = new BrowserOCPPClient({
+        endpoint: `ws://localhost:${(http.address() as AddressInfo).port}`,
+        identity,
+        protocols: ["ocpp1.6"],
+        reconnect: false,
+        logging: false,
+        ...options,
+      });
+      browser.on("error", () => {});
+      browserClosers.push(() => browser.close({ force: true }));
+      await browser.connect();
+      const serverSide = await peer;
+      const peerClosed = new Promise<{ code: number; reason: string }>(
+        (resolve) => serverSide.on("close", resolve),
+      );
+      return { browser, serverSide, peerClosed };
+    }
+
+    test("M12: close({ code: 1001 }) closes with 1000 and keeps the reason", async () => {
+      const { browser, peerClosed } = await browserPair("B-M12");
+
+      await expect(
+        browser.close({ code: 1001, reason: "going away" }),
+      ).resolves.toEqual({ code: 1000, reason: "going away" });
+      expect(browser.state).toBe(BrowserOCPPClient.CLOSED);
+      expect(await peerClosed).toEqual({ code: 1000, reason: "going away" });
+    });
+
+    test("M12: a code browsers accept is sent as given", async () => {
+      const { browser, peerClosed } = await browserPair("B-M12-4100");
+
+      await browser.close({ code: 4100, reason: "app code" });
+      expect(await peerClosed).toEqual({ code: 4100, reason: "app code" });
+    });
+
+    test("M12: too many bad messages closes with 4002", async () => {
+      const { browser, serverSide, peerClosed } = await browserPair(
+        "B-M12-BAD",
+        { maxBadMessages: 2 },
+      );
+
+      serverSide.sendRaw("not json");
+      serverSide.sendRaw("not json");
+
+      expect(await peerClosed).toEqual({
+        code: 4002,
+        reason: "Too many bad messages",
+      });
+      expect(browser.state).toBe(BrowserOCPPClient.CLOSED);
+    });
+
+    test("X8: a reason over 123 bytes is cut at a character boundary", async () => {
+      const { browser, peerClosed } = await browserPair("B-X8");
+
+      await expect(
+        browser.close({ reason: "é".repeat(100) }),
+      ).resolves.toEqual({ code: 1000, reason: "é".repeat(61) });
+      expect((await peerClosed).reason).toBe("é".repeat(61));
+    });
+  },
+);
+
+describe("X8: OCPPClient and OCPPServerClient close with a reason over 123 bytes", () => {
+  test("X8: the client closes, and the peer gets the reason cut to 123 bytes", async () => {
+    const { connected, port } = await silentServer();
+    const client = makeClient(port);
+    await client.connect();
+    const serverSide = await connected;
+    const peerClosed = new Promise<{ code: number; reason: string }>(
+      (resolve) => serverSide.on("close", resolve),
+    );
+
+    expect(
+      await settledWithin(client.close({ reason: "x".repeat(200) }), 2000),
+    ).toBe("settled");
+    expect(client.state).toBe(OCPPClient.CLOSED);
+    expect(await peerClosed).toEqual({ code: 1000, reason: "x".repeat(123) });
+  });
+
+  test("X8: the server side closes a charger with a long reason", async () => {
+    const { connected, port } = await silentServer();
+    const client = makeClient(port);
+    await client.connect();
+    const serverSide = await connected;
+
+    await expect(
+      serverSide.close({ code: 4000, reason: "y".repeat(200) }),
+    ).resolves.toEqual({ code: 4000, reason: "y".repeat(123) });
+    expect(serverSide.state).toBe(OCPPClient.CLOSED);
+  });
+});
+
+describe("M13: BrowserOCPPClient settles calls queued behind callConcurrency", () => {
+  /** A browser client with one call in flight that the server never answers. */
+  async function busyBrowser(identity: string, reconnect: boolean) {
+    vi.stubGlobal("WebSocket", WebSocket);
+    const { port, connected } = await silentServer();
+    const browser = new BrowserOCPPClient({
+      endpoint: `ws://localhost:${port}`,
+      identity,
+      protocols: ["ocpp1.6"],
+      reconnect,
+      callConcurrency: 1,
+      callTimeoutMs: 5000,
+      logging: false,
+    });
+    browser.on("error", () => {});
+    browserClosers.push(() => browser.close({ force: true }));
+    await browser.connect();
+    const inFlight = browser
+      .call("ocpp1.6", "Heartbeat", {})
+      .catch((e: Error) => e);
+    const queued = browser
+      .call("ocpp1.6", "Heartbeat", {})
+      .catch((e: Error) => e);
+    return { browser, serverSide: await connected, inFlight, queued };
+  }
+
+  for (const reconnect of [false, true]) {
+    test(`M13: a dropped connection rejects them at once (reconnect: ${reconnect})`, async () => {
+      const { serverSide, inFlight, queued } = await busyBrowser(
+        `B-M13-${reconnect}`,
+        reconnect,
+      );
+      await sleep(50);
+
+      await serverSide.close({ force: true });
+
+      expect(await settledWithin(inFlight, 1000)).toBe("settled");
+      expect(await settledWithin(queued, 1000)).toBe("settled");
+      expect(((await queued) as Error).message).toMatch(/^Connection closed/);
+    });
+  }
+
+  test("M13: close() rejects them without sending them", async () => {
+    const { browser, inFlight, queued } = await busyBrowser("B-M13-CLOSE", false);
+    const sent: string[] = [];
+    browser.on("call", ([, messageId]) => sent.push(messageId));
+    await sleep(50);
+
+    const closing = browser.close({ force: true });
+
+    expect(((await queued) as Error).message).toBe(
+      "Client closed before the call was sent",
+    );
+    expect(await inFlight).toBeInstanceOf(Error);
+    expect(await settledWithin(closing, 2000)).toBe("settled");
+    expect(sent).toEqual([]);
+  });
+});

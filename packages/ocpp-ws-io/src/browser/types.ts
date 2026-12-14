@@ -140,7 +140,10 @@ export interface BrowserClientOptions<
    * What the handler returns later is dropped. `0` turns it off. (default: 0)
    */
   handlerTimeoutMs?: number;
-  /** Maximum concurrent outbound calls (default: 1) */
+  /**
+   * Outbound calls in flight at once (default: 1). Calls still waiting
+   * their turn are rejected when the connection drops or closes.
+   */
   callConcurrency?: number;
   /**
    * Creates the message ID of each outgoing CALL and SEND. A per-call
@@ -153,7 +156,8 @@ export interface BrowserClientOptions<
    */
   idValidator?: MessageIdValidator;
   /**
-   * Bad messages in a row before closing (default: 50). A valid message resets the count.
+   * Bad messages in a row before closing with code 4002 (default: 50). A
+   * valid message resets the count.
    * @see Node `ClientOptions.maxBadMessages` for full documentation.
    */
   maxBadMessages?: number;

@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { browserCloseCode, fitCloseReason } from "../core/close-frame.js";
 import {
   abortHandlers,
   runHandler,
@@ -11,6 +12,7 @@ import {
 } from "../core/middleware.js";
 import { STABLE_CONNECTION_MS, withoutUndefined } from "../core/options.js";
 import { assertUniqueProtocols, supportsSend } from "../core/protocol-list.js";
+import { Queue } from "../core/queue.js";
 // Type-only. Through the re-exports in ./types.js the compiler rejects the
 // typed send() overload against its implementation once a custom protocol is
 // declared (TS2394); the generated types themselves are accepted.
@@ -55,7 +57,6 @@ import {
  * - NOREPLY support
  */
 import { initLogger } from "./init-logger.js";
-import { Queue } from "./queue.js";
 import {
   type AllMethodNames,
   type AnyOCPPProtocol,
@@ -448,6 +449,10 @@ export class BrowserOCPPClient<
     this._state = CLOSING;
     this.emit("closing");
 
+    // Calls queued behind callConcurrency were never sent; once closing
+    // starts they never will be (as on the Node client).
+    this._callQueue.clear(new Error("Client closed before the call was sent"));
+
     let forced = force;
     if (!force && awaitPending) {
       // The answers to the peer's calls already being handled go out first,
@@ -508,10 +513,7 @@ export class BrowserOCPPClient<
         // Browser WebSocket has no terminate(), close immediately
         this._ws.close();
       } else {
-        // Validate close code (RFC 6455 §7.4)
-        const validCode =
-          code >= 1000 && code <= 4999 && ![1004, 1005, 1006].includes(code);
-        this._ws.close(validCode ? code : 1000, reason);
+        this._ws.close(browserCloseCode(code), fitCloseReason(reason));
       }
     });
   }
@@ -1601,7 +1603,7 @@ export class BrowserOCPPClient<
     }
 
     if (this._badMessageCount >= this._options.maxBadMessages) {
-      this.close({ code: 1002, reason: "Too many bad messages" }).catch(
+      this.close({ code: 4002, reason: "Too many bad messages" }).catch(
         () => {},
       );
     }
@@ -1686,6 +1688,9 @@ export class BrowserOCPPClient<
   }
 
   private _onClose(code: number, reason: string): void {
+    // No offline queue here: a call waiting behind callConcurrency would go
+    // to the dead socket and wait out its timeout (report M13).
+    this._callQueue.clear(new Error(`Connection closed (${code}: ${reason})`));
     this._rejectPendingCalls(`Connection closed (${code}: ${reason})`);
     // Nothing a running handler returns can reach the peer now.
     abortHandlers(

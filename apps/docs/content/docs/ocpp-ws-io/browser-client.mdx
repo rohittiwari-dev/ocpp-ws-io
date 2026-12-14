@@ -84,8 +84,8 @@ const client = new BrowserOCPPClient(options: BrowserClientOptions);
 | `backoffMax`                | `number`                           | `30000`    | Where the doubling stops (ms); the random 25% still applies on top                                                                                                                       |
 | `callTimeoutMs`             | `number`                           | `30000`    | Default RPC call timeout (ms)                                                                                                                                                            |
 | `handlerTimeoutMs`          | `number`                           | `0` (off)  | How long a handler may take to answer an incoming call. Past it, the call is answered `InternalError`, the handler's `signal` aborts with a `TimeoutError`, and the error is logged       |
-| `callConcurrency`           | `number`                           | `1`        | Outbound CALLs in flight at once. `1` follows OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out. Above 1 only for a CSMS known to cope |
-| `maxBadMessages`            | `number`                           | `50`       | Close on the Nth bad message in a row; a valid message resets the count and empty frames are ignored. `0` = zero tolerance, `Infinity` = no limit.                                       |
+| `callConcurrency`           | `number`                           | `1`        | Outbound CALLs in flight at once. `1` follows OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out. Above 1 only for a CSMS known to cope. Calls still waiting their turn are rejected when the connection drops or closes. |
+| `maxBadMessages`            | `number`                           | `50`       | Close with code 4002 on the Nth bad message in a row; a valid message resets the count and empty frames are ignored. `0` = zero tolerance, `Infinity` = no limit.                                       |
 | `badMessageWindowMs`        | `number`                           | —          | Also reset a run of bad messages once it is older than this many ms.                                                                                                                     |
 | `respondWithDetailedErrors` | `boolean`                          | `false`    | Send a handler error's properties (not its stack) in CALLERROR `details`. Logs a warning when on; keep it off in production                                                              |
 | `idGenerator`               | `() => string`                     | —          | Creates the message ID of each outgoing CALL and SEND. A per-call `idempotencyKey` wins; without either, a random UUID                                                                   |
@@ -403,6 +403,10 @@ await client.close({ force: true });
 // Wait for in-flight calls to complete first
 await client.close({ awaitPending: true });
 ```
+
+A browser WebSocket accepts only 1000 and 3000 to 4999 as a close code. Any other code, such as 1001, closes with 1000 and the reason you gave. A reason longer than 123 UTF-8 bytes is cut at a character boundary.
+
+Calls waiting their turn behind `callConcurrency` are rejected when the connection drops (`Connection closed`) or when `close()` starts (`Client closed before the call was sent`). The browser client has no offline queue, so they are never sent.
 
 ---
 

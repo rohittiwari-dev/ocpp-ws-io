@@ -42,9 +42,12 @@ export interface NoReplyCallOptions
 // ─── Close Options ───────────────────────────────────────────────
 
 export interface CloseOptions {
-  /** WebSocket close code (default: 1000) */
+  /**
+   * WebSocket close code (default: 1000). A code the socket refuses becomes
+   * 1000; in `BrowserOCPPClient` that is anything but 1000 and 3000-4999.
+   */
   code?: number;
-  /** Close reason string */
+  /** Close reason. Past 123 UTF-8 bytes it is cut at a character boundary. */
   reason?: string;
   /**
    * Before closing, wait for this side's calls to be answered, and for the

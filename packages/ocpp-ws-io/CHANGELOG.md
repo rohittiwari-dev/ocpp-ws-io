@@ -14,6 +14,7 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **The proxy refuses resets a 1.6 charger would get wrong** (M10). A 2.1 Reset with an `evseId` is answered `Rejected`; it reset the whole station. Reset `OnIdle` is answered `Rejected` while a transaction started through the connection is open; it went on as a 1.6 Soft reset, which stops running transactions.
 - **Proxy call mappers and `OCPPTranslator` can return a reply.** `CallMapper` may return a `TranslationReply`, and `translateUpstreamCall()` and `translateDownstreamCall()` may return a CALLRESULT. Code that calls a mapper or these methods itself and reads `.payload` or `.action` checks which it got first (`"reply" in result`, `result.type`).
 - **The proxy sends a 1.6 MeterValues outside a transaction as 2.1 `MeterValues`** (H5). It sent a `TransactionEvent` with no `transactionInfo`, which 2.1 requires. Readings for a transaction the proxy knows still go as `TransactionEvent` `Updated`. Samples 2.1 cannot hold are left out: `SignedData` samples, and the `Temperature` and `RPM` measurands.
+- **`BrowserOCPPClient` closes with code 4002 after too many bad messages** (M12). It closed with 1002, which a browser refuses in `close()`, so in a browser the connection never closed.
 
 ### Added
 
@@ -40,6 +41,9 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **An adapter that throws, or returns no promise, no longer crashes or half-registers** (M1, M2). A `publish()` that threw on a cross-node call rejected the call but left its timer to reject later with nobody listening, which exits Node by default; on the answering node the same throw went unhandled. A `setPresence()` or `setSession()` that returned no promise stopped registration before the `client` event, and a presence removal that threw escaped the close handler. Every adapter call now runs through one guard.
 - **`broadcast()`, `broadcastBatch()` and `publish()` give up on an adapter that never answers** (M3). Each adapter step waits at most the call's `timeoutMs`, else `callTimeoutMs`.
 - **`server.close()` finishes when the adapter hangs or fails** (M4). Withdrawing presence, the last writes and `disconnect()` wait at most 2 seconds each; a failure is logged as a warning. A `disconnect()` that rejected made `close()` reject and left the server open.
+- **`BrowserOCPPClient.close()` finishes with any code** (M12). A browser WebSocket throws on a code other than 1000 and 3000 to 4999, so `close({ code: 1001 })` rejected and left the client in `CLOSING`, and every later `close()` rejected too. Such a code now closes with 1000 and keeps the reason.
+- **`BrowserOCPPClient` rejects calls queued behind `callConcurrency` when the connection drops** (M13). They went to the dead socket and waited out `callTimeoutMs`. `close()` also rejects them before they are sent, as `OCPPClient` does.
+- **`close()` finishes with a reason over 123 bytes** (X8). The socket threw on it, on `OCPPClient`, the server's connections and `BrowserOCPPClient`, and the connection stayed in `CLOSING`. The reason is now cut to 123 UTF-8 bytes at a character boundary.
 
 ## v3.1.1 - Security profile checks, reconnect backoff and calls that settle once (2026-12-12)
 
