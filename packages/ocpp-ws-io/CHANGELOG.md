@@ -15,6 +15,7 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **Proxy call mappers and `OCPPTranslator` can return a reply.** `CallMapper` may return a `TranslationReply`, and `translateUpstreamCall()` and `translateDownstreamCall()` may return a CALLRESULT. Code that calls a mapper or these methods itself and reads `.payload` or `.action` checks which it got first (`"reply" in result`, `result.type`).
 - **The proxy sends a 1.6 MeterValues outside a transaction as 2.1 `MeterValues`** (H5). It sent a `TransactionEvent` with no `transactionInfo`, which 2.1 requires. Readings for a transaction the proxy knows still go as `TransactionEvent` `Updated`. Samples 2.1 cannot hold are left out: `SignedData` samples, and the `Temperature` and `RPM` measurands.
 - **`BrowserOCPPClient` closes with code 4002 after too many bad messages** (M12). It closed with 1002, which a browser refuses in `close()`, so in a browser the connection never closed.
+- **A handler that returns nothing answers `{}`** (M14). `undefined` went out as `[3, id, null]`. OCPP-J allows `null` but recommends `{}`, and a peer that checks the payload against the response schema refuses `null`.
 
 ### Added
 
@@ -44,6 +45,9 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10 and X1-X3).
 - **`BrowserOCPPClient.close()` finishes with any code** (M12). A browser WebSocket throws on a code other than 1000 and 3000 to 4999, so `close({ code: 1001 })` rejected and left the client in `CLOSING`, and every later `close()` rejected too. Such a code now closes with 1000 and keeps the reason.
 - **`BrowserOCPPClient` rejects calls queued behind `callConcurrency` when the connection drops** (M13). They went to the dead socket and waited out `callTimeoutMs`. `close()` also rejects them before they are sent, as `OCPPClient` does.
 - **`close()` finishes with a reason over 123 bytes** (X8). The socket threw on it, on `OCPPClient`, the server's connections and `BrowserOCPPClient`, and the connection stayed in `CLOSING`. The reason is now cut to 123 UTF-8 bytes at a character boundary.
+- **A CALL whose action is not a non-empty string is refused** (M9). It reached the wildcard handler and was answered as a success. It now gets `FormationViolation` on 1.6 and `FormatViolation` on 2.0.1 and 2.1, under its own message ID, and no handler runs. A SEND with such an action is a bad message.
+- **A handler result that is not a JSON object is answered `InternalError`** (M14). A string, an array or a number went on the wire as the payload. The peer dropped the frame, and its call timed out with no error on either side. `handlerError` now names the method.
+- **`BrowserOCPPClient` refuses a malformed CALL** (X9). It never checked a frame's length or payload, so a CALL with no payload, or with a string or an array as its payload, reached the handler and was answered as a success. It now runs the same frame checks as `OCPPClient`.
 
 ## v3.1.1 - Security profile checks, reconnect backoff and calls that settle once (2026-12-12)
 

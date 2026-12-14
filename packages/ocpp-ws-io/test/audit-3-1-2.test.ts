@@ -10,7 +10,7 @@ import {
   test,
   vi,
 } from "vitest";
-import WebSocket from "ws";
+import WebSocket, { WebSocketServer } from "ws";
 import { RedisAdapter } from "../src/adapters/redis/index.js";
 import {
   createDriver,
@@ -26,7 +26,7 @@ import {
   replayBufferPlugin,
 } from "../src/plugins/replay-buffer.js";
 import type { OCPPServerClient } from "../src/server/server-client.js";
-import type { JsonObject } from "../src/types/json.js";
+import type { JsonObject, JsonValue } from "../src/types/json.js";
 import { InMemoryAdapter } from "../src/adapters/adapter.js";
 import { OCPPServer } from "../src/server/server.js";
 import { OcppWsIoAdapter } from "../src/proxy/adapters/ocpp-ws-io.adapter.js";
@@ -1586,5 +1586,254 @@ describe("M13: BrowserOCPPClient settles calls queued behind callConcurrency", (
     expect(await inFlight).toBeInstanceOf(Error);
     expect(await settledWithin(closing, 2000)).toBe("settled");
     expect(sent).toEqual([]);
+  });
+});
+
+/** A raw socket that sends `frames` to a server and returns the first `count` frames back. */
+async function exchangeWithServer(
+  port: number,
+  protocol: string,
+  frames: JsonValue[],
+  count: number,
+): Promise<JsonValue[]> {
+  const ws = new WebSocket(`ws://localhost:${port}/RAW-312`, [protocol]);
+  const got: JsonValue[] = [];
+  const done = new Promise<void>((resolve) =>
+    ws.on("message", (data) => {
+      got.push(JSON.parse(data.toString()));
+      if (got.length >= count) resolve();
+    }),
+  );
+  try {
+    await new Promise((resolve, reject) => {
+      ws.once("open", resolve);
+      ws.once("error", reject);
+    });
+    for (const frame of frames) ws.send(JSON.stringify(frame));
+    await Promise.race([done, sleep(1000)]);
+    return got;
+  } finally {
+    ws.terminate();
+  }
+}
+
+/** A raw server that sends `frames` to the first client and returns the first `count` frames back. */
+async function exchangeWithClient(
+  frames: JsonValue[],
+  count: number,
+  connect: (port: number) => Promise<void>,
+): Promise<JsonValue[]> {
+  const peer = new WebSocketServer({
+    port: 0,
+    handleProtocols: () => "ocpp1.6",
+  });
+  const got: JsonValue[] = [];
+  const done = new Promise<void>((resolve) =>
+    peer.on("connection", (ws) => {
+      ws.on("message", (data) => {
+        got.push(JSON.parse(data.toString()));
+        if (got.length >= count) resolve();
+      });
+      for (const frame of frames) ws.send(JSON.stringify(frame));
+    }),
+  );
+  try {
+    await new Promise((resolve) => peer.once("listening", resolve));
+    await connect((peer.address() as AddressInfo).port);
+    await Promise.race([done, sleep(1000)]);
+    return got;
+  } finally {
+    for (const ws of peer.clients) ws.terminate();
+    await new Promise((resolve) => peer.close(resolve));
+  }
+}
+
+const BAD_ACTIONS: JsonValue[] = [
+  [2, "m1", 42, {}],
+  [2, "m2", { x: 1 }, {}],
+  [2, "m3", "", {}],
+];
+
+describe("M9: a CALL whose action is not a non-empty string is refused", () => {
+  for (const [protocol, code] of [
+    ["ocpp1.6", "FormationViolation"],
+    ["ocpp2.0.1", "FormatViolation"],
+  ] as const) {
+    test(`M9: OCPPServer answers ${code} on ${protocol} and runs no handler`, async () => {
+      const handled: string[] = [];
+      const server = new OCPPServer({ protocols: [protocol], logging: false });
+      servers.push(server);
+      server.on("client", (c) =>
+        c.handle(({ method }) => {
+          handled.push(method);
+          return {};
+        }),
+      );
+      const http = await server.listen(0);
+
+      const replies = await exchangeWithServer(
+        (http.address() as AddressInfo).port,
+        protocol,
+        BAD_ACTIONS,
+        3,
+      );
+
+      expect(replies).toEqual(
+        ["m1", "m2", "m3"].map((id) => [
+          4,
+          id,
+          code,
+          "Action must be a non-empty string",
+          {},
+        ]),
+      );
+      expect(handled).toEqual([]);
+    });
+  }
+
+  test("M9: an OCPP 2.1 SEND with a numeric action is a bad message, not answered", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
+    servers.push(server);
+    const bad: string[] = [];
+    server.on("client", (c) =>
+      c.on("badMessage", ({ error }) => bad.push(error.message)),
+    );
+    const http = await server.listen(0);
+
+    const replies = await exchangeWithServer(
+      (http.address() as AddressInfo).port,
+      "ocpp2.1",
+      [[6, "s1", 42, {}]],
+      1,
+    );
+
+    expect(replies).toEqual([]);
+    expect(bad).toEqual(["Action must be a non-empty string"]);
+  });
+});
+
+describe("M9, X9: BrowserOCPPClient refuses a malformed CALL", () => {
+  test("M9, X9: each gets FormationViolation under its own ID, and no handler runs", async () => {
+    vi.stubGlobal("WebSocket", WebSocket);
+    const handled: string[] = [];
+    const frames: JsonValue[] = [
+      ...BAD_ACTIONS,
+      [2, "p1", "Heartbeat", "str"],
+      [2, "p2", "Heartbeat", [1]],
+      [2, "s1", "Heartbeat"],
+    ];
+
+    const replies = await exchangeWithClient(frames, 6, async (port) => {
+      const browser = new BrowserOCPPClient({
+        endpoint: `ws://localhost:${port}`,
+        identity: "B-M9",
+        protocols: ["ocpp1.6"],
+        reconnect: false,
+        logging: false,
+      });
+      browser.on("error", () => {});
+      browser.handle(({ method }) => {
+        handled.push(method);
+        return {};
+      });
+      browserClosers.push(() => browser.close({ force: true }));
+      await browser.connect();
+    });
+
+    const formation = (id: string, description: string) => [
+      4,
+      id,
+      "FormationViolation",
+      description,
+      {},
+    ];
+    expect(replies).toEqual([
+      formation("m1", "Action must be a non-empty string"),
+      formation("m2", "Action must be a non-empty string"),
+      formation("m3", "Action must be a non-empty string"),
+      formation("p1", "Payload must be a JSON object, got string"),
+      formation("p2", "Payload must be a JSON object, got array"),
+      formation("s1", "Missing payload elements for message type 2"),
+    ]);
+    expect(handled).toEqual([]);
+  });
+});
+
+/** DataTransfer calls whose handler returns a wrong value, by vendorId. */
+const WRONG_RESULTS: Readonly<Record<string, JsonValue | undefined>> = {
+  str: "just a string",
+  arr: [1, 2],
+  num: 7,
+  undef: undefined,
+  nul: null,
+};
+const RESULT_CALLS: JsonValue[] = Object.keys(WRONG_RESULTS).map((vendorId) => [
+  2,
+  `d-${vendorId}`,
+  "DataTransfer",
+  { vendorId },
+]);
+
+/** What the peer should get: InternalError for a value that is not an object, {} for none. */
+function expectResultReplies(replies: JsonValue[]): void {
+  const byId = new Map(
+    replies.map((frame) => [(frame as JsonValue[])[1], frame as JsonValue[]]),
+  );
+  for (const id of ["d-str", "d-arr", "d-num"]) {
+    expect(byId.get(id)?.slice(0, 3)).toEqual([4, id, "InternalError"]);
+  }
+  expect(byId.get("d-undef")).toEqual([3, "d-undef", {}]);
+  expect(byId.get("d-nul")).toEqual([3, "d-nul", {}]);
+}
+
+describe("M14: a handler result that is not a JSON object is not sent", () => {
+  test("M14: OCPPServer answers InternalError and reports the method; no result is sent as {}", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    const errors: Array<{ method: string; message: string }> = [];
+    server.on("client", (c) => {
+      c.handle(({ params }) => WRONG_RESULTS[String((params as JsonObject).vendorId)]);
+      c.on("handlerError", ({ method, error }) =>
+        errors.push({ method, message: error.message }),
+      );
+    });
+    const http = await server.listen(0);
+
+    const replies = await exchangeWithServer(
+      (http.address() as AddressInfo).port,
+      "ocpp1.6",
+      RESULT_CALLS,
+      5,
+    );
+
+    expectResultReplies(replies);
+    expect(errors).toEqual(
+      ["string", "array", "number"].map((kind) => ({
+        method: "DataTransfer",
+        message: `The answer to DataTransfer must be a JSON object, got ${kind}`,
+      })),
+    );
+  });
+
+  test("M14: BrowserOCPPClient answers InternalError; no result is sent as {}", async () => {
+    vi.stubGlobal("WebSocket", WebSocket);
+
+    const replies = await exchangeWithClient(RESULT_CALLS, 5, async (port) => {
+      const browser = new BrowserOCPPClient({
+        endpoint: `ws://localhost:${port}`,
+        identity: "B-M14",
+        protocols: ["ocpp1.6"],
+        reconnect: false,
+        logging: false,
+      });
+      browser.on("error", () => {});
+      browser.handle(
+        ({ params }) => WRONG_RESULTS[String((params as JsonObject).vendorId)],
+      );
+      browserClosers.push(() => browser.close({ force: true }));
+      await browser.connect();
+    });
+
+    expectResultReplies(replies);
   });
 });

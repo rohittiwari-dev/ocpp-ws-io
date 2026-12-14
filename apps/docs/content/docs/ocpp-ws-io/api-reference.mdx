@@ -208,6 +208,8 @@ client.handle("NotifyPeriodicEventStream", ({ params, unconfirmed }) => { ... })
 
 A handler for a SEND message, of OCPP 2.1 (such as `NotifyPeriodicEventStream`) or of a custom protocol, is registered the same way. Nothing is sent back for a SEND: the return value is ignored, and a thrown error is logged and emitted as `handlerError`, never sent to the peer.
 
+A CALL handler's return value is the CALLRESULT payload, and OCPP-J requires a JSON object. `undefined` or `null` is sent as `{}`. A value that is not an object, such as a string, an array or a number, is not sent. The call is answered `InternalError` with the code's standard text, and `handlerError` reports the method and the error. `BrowserOCPPClient` does the same.
+
 ##### Handler signal and time limit
 
 `ctx.signal` aborts when the handler's answer can no longer be delivered:
@@ -716,6 +718,8 @@ Typed methods otherwise take only the actions their protocols define, and reject
 | Malformed CALLERROR                                                                        | Not answered                                   | Not answered                                   |
 
 An unknown message type counts as a bad message (emitting `badMessage`), and it is answered with a CALLERROR `MessageTypeNotSupported` under message ID `"-1"`, since the frame's own ID is not read for a type the protocol does not define. A frame whose message ID cannot be read is answered the same way with `RpcFrameworkError`, as 2.0.1 and 2.1 §4.2.3 require ("When also the MessageId cannot be read, the CALLERROR SHALL contain "-1""), and with `GenericError` on OCPP 1.6, whose error-code table has no `RpcFrameworkError`. A CALLERROR otherwise only answers a CALL, so two peers cannot loop by answering each other's errors.
+
+A CALL is malformed when it has fewer than four elements, its action is not a non-empty string, or its payload is not a JSON object (`null` counts as `{}`). It is answered under its own message ID with `FormationViolation` on OCPP 1.6 and `FormatViolation` on 2.0.1 and 2.1, and no handler runs. A SEND malformed the same way is a bad message and is not answered. `BrowserOCPPClient` applies the same checks.
 
 A CALL that reuses the message ID of a CALL still being handled is answered with `RpcFrameworkError` on OCPP 2.0.1 and 2.1, and with `GenericError` on OCPP 1.6, whose error-code table has no `RpcFrameworkError`.
 

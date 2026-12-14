@@ -2,6 +2,15 @@
 
 import { browserCloseCode, fitCloseReason } from "../core/close-frame.js";
 import {
+  type BadMessageReply,
+  frameFormatError,
+  frameworkErrorCode,
+  isKnownMessageType,
+  replyTo,
+  resultPayload,
+  UNREADABLE_ID_REPLY,
+} from "../core/frame-rules.js";
+import {
   abortHandlers,
   runHandler,
   waitForAnswers,
@@ -40,6 +49,7 @@ import type {
 import { EventEmitter } from "./emitter.js";
 import {
   type RPCError,
+  RPCFormatViolationError,
   RPCGenericError,
   RPCMessageTypeNotSupportedError,
   TimeoutError,
@@ -77,7 +87,6 @@ import {
   type OCPPCallError,
   type OCPPCallResult,
   type OCPPCallResultError,
-  type OCPPMessage,
   type OCPPRequestType,
   type OCPPResponseType,
   type OCPPSend,
@@ -86,29 +95,6 @@ import {
 import { createRPCError, getErrorPlainObject, NOOP_LOGGER } from "./util.js";
 
 const { CONNECTING, OPEN, CLOSING, CLOSED } = ConnectionState;
-
-/** Which error frame answers a bad message, and under which message ID. */
-interface BadMessageReply {
-  frame: typeof MessageType.CALLERROR | typeof MessageType.CALLRESULTERROR;
-  messageId: string;
-}
-
-/** A frame whose message ID could not be read is answered under ID "-1". */
-const UNREADABLE_ID_REPLY: BadMessageReply = {
-  frame: MessageType.CALLERROR,
-  messageId: "-1",
-};
-
-/**
- * The code for a frame the RPC layer cannot read. 1.6J Table 7 has no
- * RpcFrameworkError; GenericError covers "any other error not covered by the
- * previous ones" there.
- */
-function frameworkErrorCode(
-  protocol: string | undefined,
-): "GenericError" | "RpcFrameworkError" {
-  return protocol === "ocpp1.6" ? "GenericError" : "RpcFrameworkError";
-}
 
 /**
  * A thrown error's code as the protocol names it: FormationViolation on 1.6,
@@ -1041,9 +1027,9 @@ export class BrowserOCPPClient<
 
     // Until the message ID has been read, a bad frame is answered under ID
     // "-1" (2.0.1 / 2.1 §4.2.3: "When also the MessageId cannot be read").
-    let message: OCPPMessage;
+    let message: JsonValue;
     try {
-      message = JSON.parse(raw) as OCPPMessage;
+      message = JSON.parse(raw) as JsonValue;
     } catch {
       this._onBadMessage(
         raw,
@@ -1068,8 +1054,8 @@ export class BrowserOCPPClient<
     }
 
     // Typed as parsed JSON: the frame is untrusted until checked below.
-    const messageType: JsonValue = message[0];
-    const messageId: JsonValue = message[1];
+    const messageType: JsonValue | undefined = message[0];
+    const messageId: JsonValue | undefined = message[1];
 
     if (typeof messageType !== "number") {
       this._onBadMessage(
@@ -1086,7 +1072,7 @@ export class BrowserOCPPClient<
     // A type number this protocol does not define is a bad message, answered
     // with MessageTypeNotSupported (2.0.1 §4.4) under ID "-1": the frame's own
     // ID is not read for a type the protocol does not define.
-    if (!this._isKnownMessageType(messageType)) {
+    if (!isKnownMessageType(this._protocol, messageType)) {
       this._onBadMessage(
         raw,
         new RPCMessageTypeNotSupportedError(
@@ -1134,6 +1120,16 @@ export class BrowserOCPPClient<
       (message as OCPPCallResult)[2] = {};
     }
 
+    const formatError = frameFormatError(message, messageType);
+    if (formatError) {
+      this._onBadMessage(
+        JSON.stringify(message),
+        new RPCFormatViolationError(formatError),
+        replyTo(this._protocol, messageType, messageId),
+      );
+      return;
+    }
+
     this._resetBadMessageCount();
 
     switch (messageType) {
@@ -1159,22 +1155,6 @@ export class BrowserOCPPClient<
         this._handleCallError(message as OCPPCallError);
         break;
     }
-  }
-
-  /**
-   * CALLRESULTERROR exists only in OCPP 2.1; SEND in OCPP 2.1 and custom
-   * protocols ({@link supportsSend}).
-   */
-  private _isKnownMessageType(type: number): boolean {
-    if (
-      type === MessageType.CALL ||
-      type === MessageType.CALLRESULT ||
-      type === MessageType.CALLERROR
-    ) {
-      return true;
-    }
-    if (type === MessageType.SEND) return supportsSend(this._protocol);
-    return this._protocol === "ocpp2.1" && type === MessageType.CALLRESULTERROR;
   }
 
   private _findHandler(method: string): CallHandler | undefined {
@@ -1319,7 +1299,7 @@ export class BrowserOCPPClient<
           );
         }
 
-        const result: unknown = await this._runHandler(
+        const returned: unknown = await this._runHandler(
           ctxvals.method,
           ctxvals.messageId,
           (signal) => {
@@ -1338,12 +1318,20 @@ export class BrowserOCPPClient<
         this._pendingResponses.delete(ctxvals.messageId);
         registered = false;
 
-        if (result === NOREPLY) return;
+        if (returned === NOREPLY) return;
+        const answer = resultPayload(returned);
+        if ("wrongKind" in answer) {
+          // A string or an array is a frame the peer drops, and its call
+          // then times out (report M14).
+          throw new Error(
+            `The answer to ${ctxvals.method} must be a JSON object, got ${answer.wrongKind}`,
+          );
+        }
 
         const response: OCPPCallResult = [
           MessageType.CALLRESULT,
           ctxvals.messageId,
-          result,
+          answer.payload,
         ];
         if (this._connectionGone(ws, ctxvals.method, ctxvals.messageId)) return;
         ws?.send(JSON.stringify(response));
