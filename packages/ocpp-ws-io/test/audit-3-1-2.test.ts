@@ -3229,3 +3229,56 @@ describe("S3: a CALLERROR whose ErrorDetails is not an object still ends its cal
     });
   }
 });
+
+describe("X7: a 2.1 command for an EVSE reaches the 1.6 connector with that number", () => {
+  // A 1.6 connector is a 2.x EVSE (the OCA's 1.x advice: each connector as
+  // its own EVSE). In 2.x, connectorId counts from 1 within an EVSE.
+  test("UnlockConnector, ChangeAvailability and TriggerMessage go by the EVSE id", async () => {
+    const p = await proxiedCsms("X7-CP");
+    const charger = await p.charger();
+    const got: Record<string, (number | undefined)[]> = {
+      UnlockConnector: [],
+      ChangeAvailability: [],
+      TriggerMessage: [],
+    };
+    charger.handle("UnlockConnector", ({ params }) => {
+      got.UnlockConnector?.push(params.connectorId);
+      return { status: "Unlocked" };
+    });
+    charger.handle("ChangeAvailability", ({ params }) => {
+      got.ChangeAvailability?.push(params.connectorId);
+      return { status: "Accepted" };
+    });
+    charger.handle("TriggerMessage", ({ params }) => {
+      got.TriggerMessage?.push(params.connectorId);
+      return { status: "Accepted" };
+    });
+    await until(() => p.upstreams.length === 1);
+    const station = p.upstreams[0];
+
+    // The spec's numbering (connector 1 of EVSE 2), then the proxy's own
+    // (connector 2 of EVSE 2): both name 1.6 connector 2.
+    for (const connectorId of [1, 2]) {
+      await station?.call("UnlockConnector", { evseId: 2, connectorId });
+      await station?.call("ChangeAvailability", {
+        operationalStatus: "Inoperative",
+        evse: { id: 2, connectorId },
+      });
+      await station?.call("TriggerMessage", {
+        requestedMessage: "StatusNotification",
+        evse: { id: 2, connectorId },
+      });
+    }
+    // Without an EVSE: the whole charger, and no connector.
+    await station?.call("ChangeAvailability", {
+      operationalStatus: "Operative",
+    });
+    await station?.call("TriggerMessage", { requestedMessage: "Heartbeat" });
+
+    expect(got).toEqual({
+      UnlockConnector: [2, 2],
+      ChangeAvailability: [2, 2, 0],
+      TriggerMessage: [2, 2, undefined],
+    });
+  });
+});

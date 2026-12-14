@@ -232,17 +232,17 @@ describe("Core Preset — Downstream", () => {
     expect(result.payload.type).toBe("Hard");
   });
 
-  it("UnlockConnector: extracts connectorId", async () => {
+  it("UnlockConnector: the EVSE id is the 1.6 connectorId (X7)", async () => {
     const result = await down["ocpp2.1:UnlockConnector"](
-      { evseId: 1, connectorId: 2 },
+      { evseId: 2, connectorId: 1 },
       makeCtx(),
     );
     expect(result.payload.connectorId).toBe(2);
   });
 
-  it("TriggerMessage: maps evse to connectorId", async () => {
+  it("TriggerMessage: the EVSE id is the 1.6 connectorId (X7)", async () => {
     const result = await down["ocpp2.1:TriggerMessage"](
-      { requestedMessage: "BootNotification", evse: { id: 1, connectorId: 3 } },
+      { requestedMessage: "BootNotification", evse: { id: 3, connectorId: 1 } },
       makeCtx(),
     );
     expect(result.payload.requestedMessage).toBe("BootNotification");

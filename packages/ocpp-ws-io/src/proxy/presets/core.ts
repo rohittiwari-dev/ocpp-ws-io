@@ -198,7 +198,9 @@ export const corePreset: Partial<TranslationMap> = {
     "ocpp2.1:ChangeAvailability": (params) => ({
       action: "ChangeAvailability",
       payload: {
-        connectorId: params.evse?.connectorId || params.evse?.id || 0,
+        // A 1.6 connector is a 2.x EVSE; a 2.x connectorId counts from 1
+        // within its EVSE, so the EVSE id names the 1.6 connector (X7).
+        connectorId: params.evse?.id ?? 0,
         type:
           params.operationalStatus === "Operative"
             ? "Operative"
@@ -230,7 +232,7 @@ export const corePreset: Partial<TranslationMap> = {
     "ocpp2.1:UnlockConnector": (params) => ({
       action: "UnlockConnector",
       payload: {
-        connectorId: params.connectorId || params.evseId || 1,
+        connectorId: params.evseId || params.connectorId || 1,
       },
     }),
     "ocpp2.1:TriggerMessage": (params) => {
@@ -242,7 +244,7 @@ export const corePreset: Partial<TranslationMap> = {
         action: "TriggerMessage",
         payload: {
           requestedMessage,
-          connectorId: params.evse?.connectorId || params.evse?.id,
+          connectorId: params.evse?.id,
         },
       };
     },

@@ -713,6 +713,7 @@ Understanding what the proxy translates:
 | A `SignedData` sample, a `Temperature` or `RPM` sample | Left out | 2.1 has no number for a signed sample and no such measurands |
 | `idTagInfo.status` | 2.1 `NoCredit`, `NotAllowedTypeEVSE`, `NotAtThisLocation`, `NotAtThisTime`, `Unknown` become `Invalid` | They all mean "not allowed to charge" |
 | Reset `Hard` | 2.1 `Immediate` and `ImmediateAndResume` become `Hard`, `OnIdle` becomes `Soft` | 1.6 has Hard and Soft only |
+| `connectorId` | The EVSE id (`evseId`, or `evse.id`) of UnlockConnector, ChangeAvailability and TriggerMessage. The 2.1 `connectorId` is used only by UnlockConnector, when `evseId` is 0 | A 1.6 connector is a 2.x EVSE. A 2.x `connectorId` counts from 1 within its EVSE |
 | Not sent | Reset with an `evseId` is answered `Rejected` | 1.6 resets only the whole station |
 | Not sent | Reset `OnIdle` is answered `Rejected` while a transaction started through this connection is open | A 1.6 Soft reset stops running transactions; OnIdle must not |
 | TriggerMessage `MeterValues`, `DiagnosticsStatusNotification` | 2.1 `TransactionEvent` and `LogStatusNotification` | The charger's answer comes back as a TransactionEvent (inside a transaction) and, with the firmware preset, as a LogStatusNotification |

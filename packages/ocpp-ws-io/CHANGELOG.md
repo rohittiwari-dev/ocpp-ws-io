@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X14 and X15).
+Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X7, X14 and X15).
 
 ### Changed
 
@@ -14,6 +14,7 @@ Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X1
 - **The proxy keeps a charger's session for a week after it disconnects** (X6). It cleared the session at once, so a 1.6 charger that reconnected during a transaction lost it: its StopTransaction ended a transaction with a new ID that the CSMS never saw start, and the real one never ended. The session now stays for `sessionTtlMs` (a week by default) unless the charger comes back, and a transaction's keys are deleted once its stop is answered. `sessionTtlMs: 0` clears it at once, as before.
 - **The proxy numbers each transaction's events with `seqNo`** (X14). `Started` was always 0, every `Updated` 0 and `Ended` 1. `Started` is still 0, and each event after it takes the next number once the CSMS answered the one before, so a resent event keeps its number.
 - **The proxy closes a charger whose CSMS connection is lost** (X15), with code 1013 and reason `CSMS connection lost`, as OCPP 2.0.1 Part 4 §6.3 asks of a local controller. It reconnected to the CSMS on its own while the charger stayed connected, so the charger's calls failed in the meantime. A CSMS that was down when a charger connected was never retried: every call from that charger failed with `InternalError` until the charger reconnected, and the failed connection was an unhandled rejection. The charger now queues its messages and reconnects, and the proxy opens a new CSMS connection for it.
+- **The proxy sends a 2.1 command for EVSE N to 1.6 connector N** (X7). UnlockConnector, ChangeAvailability and TriggerMessage used the 2.1 `connectorId` first. A 2.x `connectorId` counts from 1 within its EVSE, so a CSMS that numbers connectors that way reached connector 1 of the charger for every EVSE. The EVSE id is now the 1.6 `connectorId`. A CSMS that sends `connectorId` equal to the EVSE id, as the proxy reports them, is not affected.
 - **The proxy refuses resets a 1.6 charger would get wrong** (M10). A 2.1 Reset with an `evseId` is answered `Rejected`; it reset the whole station. Reset `OnIdle` is answered `Rejected` while a transaction started through the connection is open; it went on as a 1.6 Soft reset, which stops running transactions.
 - **Proxy call mappers and `OCPPTranslator` can return a reply.** `CallMapper` may return a `TranslationReply`, and `translateUpstreamCall()` and `translateDownstreamCall()` may return a CALLRESULT. Code that calls a mapper or these methods itself and reads `.payload` or `.action` checks which it got first (`"reply" in result`, `result.type`).
 - **The proxy sends a 1.6 MeterValues outside a transaction as 2.1 `MeterValues`** (H5). It sent a `TransactionEvent` with no `transactionInfo`, which 2.1 requires. Readings for a transaction the proxy knows still go as `TransactionEvent` `Updated`. Samples 2.1 cannot hold are left out: `SignedData` samples, and the `Temperature` and `RPM` measurands.
