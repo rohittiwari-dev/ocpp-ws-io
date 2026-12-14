@@ -526,6 +526,223 @@ describe("H3: a middleware that catches next()'s error keeps its own result", ()
   });
 });
 
+describe("H3 decision (kept): what an outgoing_call middleware returns resolves call()", () => {
+  const T = "2026-01-01T00:00:00.000Z";
+  type Use = OCPPClient["use"];
+  interface Caller {
+    use: Use;
+    call(): Promise<object>;
+    /** How many times the peer's handler ran. */
+    answered(): number;
+    /** What the peer's handler answers. */
+    answer: object;
+  }
+
+  /** The charger calls Heartbeat; the server answers it. */
+  async function fromCharger(): Promise<Caller> {
+    let count = 0;
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    server.on("client", (c) => {
+      c.handle("ocpp1.6", "Heartbeat", () => {
+        count++;
+        return { currentTime: T };
+      });
+    });
+    const http = await server.listen(0);
+    const charger = makeClient((http.address() as AddressInfo).port);
+    await charger.connect();
+    return {
+      use: (mw) => charger.use(mw),
+      call: () => charger.call("ocpp1.6", "Heartbeat", {}, { timeoutMs: 2000 }),
+      answered: () => count,
+      answer: { currentTime: T },
+    };
+  }
+
+  /** The server's connection calls ClearCache; the charger answers it. */
+  async function fromServer(): Promise<Caller> {
+    let count = 0;
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    const connected = new Promise<OCPPServerClient>((r) =>
+      server.once("client", r),
+    );
+    const http = await server.listen(0);
+    const charger = makeClient((http.address() as AddressInfo).port);
+    charger.handle("ocpp1.6", "ClearCache", () => {
+      count++;
+      return { status: "Accepted" };
+    });
+    await charger.connect();
+    const serverClient = await connected;
+    return {
+      use: (mw) => serverClient.use(mw),
+      call: () =>
+        serverClient.call("ocpp1.6", "ClearCache", {}, { timeoutMs: 2000 }),
+      answered: () => count,
+      answer: { status: "Accepted" },
+    };
+  }
+
+  /** A BrowserOCPPClient calls Heartbeat; the server answers it. */
+  async function fromBrowser(): Promise<Caller> {
+    vi.stubGlobal("WebSocket", WebSocket);
+    let count = 0;
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    servers.push(server);
+    server.on("client", (c) => {
+      c.handle("ocpp1.6", "Heartbeat", () => {
+        count++;
+        return { currentTime: T };
+      });
+    });
+    const http = await server.listen(0);
+    const browser = new BrowserOCPPClient({
+      endpoint: `ws://localhost:${(http.address() as AddressInfo).port}`,
+      identity: "B-H3-RET",
+      protocols: ["ocpp1.6"],
+      reconnect: false,
+      logging: false,
+    });
+    browser.on("error", () => {});
+    browserClosers.push(() => browser.close({ force: true }));
+    await browser.connect();
+    return {
+      use: (mw) => browser.use(mw),
+      call: () => browser.call("ocpp1.6", "Heartbeat", {}, { timeoutMs: 2000 }),
+      answered: () => count,
+      answer: { currentTime: T },
+    };
+  }
+
+  const kinds = [
+    ["OCPPClient", fromCharger],
+    ["a server connection", fromServer],
+    ["BrowserOCPPClient", fromBrowser],
+  ] as const;
+
+  for (const [name, make] of kinds) {
+    test(`H3: on ${name}, \`await next();\` with no return keeps the peer's answer`, async () => {
+      const caller = await make();
+      const seen: string[] = [];
+      caller.use(async (ctx, next) => {
+        if (ctx.type === "outgoing_call") seen.push(ctx.method);
+        await next();
+      });
+
+      expect(await caller.call()).toEqual(caller.answer);
+      expect(seen).toHaveLength(1);
+      expect(caller.answered()).toBe(1);
+    });
+
+    test(`H3: on ${name}, a middleware that returns a value replaces the answer`, async () => {
+      const caller = await make();
+      caller.use(async (ctx, next) => {
+        if (ctx.type !== "outgoing_call") return next();
+        const answer = await next();
+        return { replaced: true, answer };
+      });
+
+      expect(await caller.call()).toEqual({
+        replaced: true,
+        answer: caller.answer,
+      });
+      expect(caller.answered()).toBe(1);
+    });
+
+    test(`H3: on ${name}, a middleware that answers without next() sends nothing`, async () => {
+      const caller = await make();
+      caller.use(async (ctx, next) => {
+        if (ctx.type !== "outgoing_call") return next();
+        return { cached: true };
+      });
+
+      expect(await caller.call()).toEqual({ cached: true });
+      await sleep(50);
+      expect(caller.answered()).toBe(0);
+    });
+  }
+});
+
+describe("H3 decision (kept): a call on a closed connection runs the middleware", () => {
+  /** Records each outgoing call the chain sees. */
+  function recorder(seen: string[]): Parameters<OCPPClient["use"]>[0] {
+    return async (ctx, next) => {
+      if (ctx.type === "outgoing_call") seen.push(ctx.method);
+      return next();
+    };
+  }
+
+  test("H3: OCPPClient closed: the middleware sees the call, which fails with the same text", async () => {
+    const { port } = await silentServer();
+    const charger = makeClient(port);
+    await charger.connect();
+    await charger.close({ force: true });
+    const seen: string[] = [];
+    charger.use(recorder(seen));
+
+    await expect(
+      charger.call("ocpp1.6", "Heartbeat", {}),
+    ).rejects.toThrow("Cannot call: client is in state 3");
+    expect(seen).toEqual(["Heartbeat"]);
+  });
+
+  test("H3: a server connection closed: the middleware sees the call, which fails with the same text", async () => {
+    const { port, connected } = await silentServer();
+    const charger = makeClient(port);
+    await charger.connect();
+    const serverClient = await connected;
+    const gone = new Promise((r) => serverClient.once("close", r));
+    await charger.close({ force: true });
+    await gone;
+    const seen: string[] = [];
+    serverClient.use(recorder(seen));
+
+    await expect(
+      serverClient.call("ocpp1.6", "ClearCache", {}),
+    ).rejects.toThrow("Cannot call: client is in state 3");
+    expect(seen).toEqual(["ClearCache"]);
+  });
+
+  test("H3: a call made while connecting fails at once, without the middleware", async () => {
+    const { port } = await silentServer();
+    const charger = makeClient(port);
+    const seen: string[] = [];
+    charger.use(recorder(seen));
+    const connecting = charger.connect();
+
+    await expect(
+      charger.call("ocpp1.6", "Heartbeat", {}),
+    ).rejects.toThrow("Cannot call: client is in state 0");
+    expect(seen).toEqual([]);
+    await connecting;
+  });
+
+  test("H3: BrowserOCPPClient closed fails at once, without the middleware", async () => {
+    vi.stubGlobal("WebSocket", WebSocket);
+    const { port } = await silentServer();
+    const browser = new BrowserOCPPClient({
+      endpoint: `ws://localhost:${port}`,
+      identity: "B-H3-CLOSED",
+      protocols: ["ocpp1.6"],
+      reconnect: false,
+      logging: false,
+    });
+    browser.on("error", () => {});
+    browserClosers.push(() => browser.close({ force: true }));
+    await browser.connect();
+    await browser.close({ force: true });
+    const seen: string[] = [];
+    browser.use(recorder(seen));
+
+    await expect(
+      browser.call("ocpp1.6", "Heartbeat", {}),
+    ).rejects.toThrow("Cannot call: client is in state 3");
+    expect(seen).toEqual([]);
+  });
+});
+
 /** Wait until check() holds, polling every 10 ms. */
 async function until(check: () => boolean, ms = 2000): Promise<void> {
   const end = Date.now() + ms;
