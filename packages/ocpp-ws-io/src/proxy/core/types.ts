@@ -219,6 +219,13 @@ export interface IConnection {
     handler: (message: OCPPMessage) => Promise<OCPPMessage | undefined>,
   ): void;
   onClose(handler: () => void): void;
+  /**
+   * Optional. Close the connection with this WebSocket code and reason. The
+   * proxy closes the charger's connection when its CSMS connection is lost
+   * (OCPP 2.0.1 Part 4 §6.3), so that the charger queues its messages. Without
+   * it, the charger stays connected and its calls fail until it reconnects.
+   */
+  close?(code: number, reason: string): Promise<void>;
 }
 
 export interface ITransportAdapter {

@@ -58,6 +58,9 @@ import {
 } from "../src/smart-charge/builders.js";
 import { SmartChargingEngine } from "../src/smart-charge/engine.js";
 import { SmartChargingConfigError } from "../src/smart-charge/errors.js";
+import { RPCGenericError } from "../src/core/errors.js";
+import { createRPCError } from "../src/core/util.js";
+import type { OCPPRequestType } from "../src/generated/index.js";
 import type {
   SessionProfile,
   SmartChargingEngineConfig,
@@ -81,11 +84,13 @@ function settledWithin(p: Promise<unknown>, ms: number): Promise<string> {
 
 const servers: OCPPServer[] = [];
 const clients: OCPPClient[] = [];
+const proxies: OCPPProtocolProxy[] = [];
 /** Browser clients are generic over their protocols, so keep their force-close. */
 const browserClosers: Array<() => Promise<{ code: number; reason: string }>> =
   [];
 
 afterEach(async () => {
+  await Promise.all(proxies.splice(0).map((p) => p.close().catch(() => {})));
   await Promise.all(
     clients.splice(0).map((c) => c.close({ force: true }).catch(() => {})),
   );
@@ -1455,6 +1460,313 @@ describe("X3: 1.6 transaction ids are not reused after a restart", () => {
     }
     expect(await transactionIdOf(new CountingStore())).toBe(7000);
     expect(asked).toEqual(["X3-CP"]);
+  });
+});
+
+type TransactionEvent21 = OCPPRequestType<"ocpp2.1", "TransactionEvent">;
+
+/**
+ * A 2.1 CSMS that records every TransactionEvent it receives, behind a proxy
+ * that 1.6 chargers named `identity` connect to. `onEvent` runs after the
+ * event is recorded: it may throw a CALLERROR or never return.
+ */
+async function proxiedCsms(
+  identity: string,
+  options: {
+    sessionStore?: InMemorySessionStore;
+    sessionTtlMs?: number;
+    onEvent?: (
+      event: TransactionEvent21,
+      client: OCPPServerClient,
+    ) => Promise<void> | void;
+  } = {},
+) {
+  const csms = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
+  servers.push(csms);
+  const events: TransactionEvent21[] = [];
+  const upstreams: OCPPServerClient[] = [];
+  csms.on("client", (client) => {
+    client.reconfigure({ strictMode: false });
+    upstreams.push(client);
+    client.handle("Heartbeat", () => ({
+      currentTime: new Date().toISOString(),
+    }));
+    client.handle("TransactionEvent", async (ctx) => {
+      events.push(ctx.params);
+      await options.onEvent?.(ctx.params, client);
+      return { idTokenInfo: { status: "Accepted" } };
+    });
+  });
+  const csmsPort = ((await csms.listen(0)).address() as AddressInfo).port;
+
+  const proxy = new OCPPProtocolProxy({
+    upstreamEndpoint: `ws://localhost:${csmsPort}`,
+    upstreamProtocol: "ocpp2.1",
+    ...(options.sessionStore && { sessionStore: options.sessionStore }),
+    ...(options.sessionTtlMs !== undefined && {
+      sessionTtlMs: options.sessionTtlMs,
+    }),
+  });
+  proxies.push(proxy);
+  proxy.translate({ ...presets.ocpp16_to_ocpp21 });
+  const disconnects: string[] = [];
+  proxy.on("disconnect", (id: string) => disconnects.push(id));
+  const adapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+  await proxy.listenOnAdapter(adapter);
+  const proxyPort = (adapter.httpServer?.address() as AddressInfo).port;
+
+  const charger = async () => {
+    const client = new OCPPClient({
+      identity,
+      endpoint: `ws://localhost:${proxyPort}`,
+      protocols: ["ocpp1.6"],
+      pingIntervalMs: 0,
+      reconnect: false,
+      logging: false,
+    });
+    client.on("error", () => {});
+    clients.push(client);
+    await client.connect();
+    return client;
+  };
+  return { csms, csmsPort, events, upstreams, disconnects, charger };
+}
+
+const startTx = (charger: OCPPClient) =>
+  charger.call("StartTransaction", {
+    connectorId: 1,
+    idTag: "TAG1",
+    meterStart: 0,
+    timestamp: new Date().toISOString(),
+  });
+const meterTx = (charger: OCPPClient, transactionId: number) =>
+  charger.call("MeterValues", {
+    connectorId: 1,
+    transactionId,
+    meterValue: [
+      { timestamp: new Date().toISOString(), sampledValue: [{ value: "5" }] },
+    ],
+  });
+const stopTx = (charger: OCPPClient, transactionId: number) =>
+  charger.call("StopTransaction", {
+    transactionId,
+    meterStop: 10,
+    timestamp: new Date().toISOString(),
+  });
+
+describe("X6: a 1.6 transaction survives the charger reconnecting", () => {
+  test("the stop sent after a reconnect ends the transaction the CSMS saw start", async () => {
+    const p = await proxiedCsms("X6-CP");
+    const first = await p.charger();
+    const { transactionId } = await startTx(first);
+    await first.close();
+    await until(() => p.disconnects.length === 1);
+
+    const second = await p.charger();
+    await meterTx(second, transactionId);
+    await stopTx(second, transactionId);
+
+    const started = p.events[0]?.transactionInfo.transactionId;
+    expect(
+      p.events.map((e) => [e.eventType, e.transactionInfo.transactionId]),
+    ).toEqual([
+      ["Started", started],
+      ["Updated", started],
+      ["Ended", started],
+    ]);
+  });
+
+  test("Reset OnIdle stays refused after a reconnect while the transaction is open", async () => {
+    const p = await proxiedCsms("X6-RESET");
+    const first = await p.charger();
+    await startTx(first);
+    await first.close();
+    await until(() => p.disconnects.length === 1);
+
+    await p.charger();
+    await until(() => p.upstreams.length === 2);
+    await expect(
+      p.upstreams[1]?.call("Reset", { type: "OnIdle" }),
+    ).resolves.toEqual({ status: "Rejected" });
+  });
+
+  test("the session is cleared sessionTtlMs after the charger leaves, unless it comes back", async () => {
+    const store = new InMemorySessionStore();
+    const p = await proxiedCsms("X6-TTL", {
+      sessionStore: store,
+      sessionTtlMs: 400,
+    });
+    let charger = await p.charger();
+    const { transactionId } = await startTx(charger);
+    const key = `txId_int2uuid_${transactionId}`;
+    await charger.close();
+    await until(() => p.disconnects.length === 1);
+    expect(await store.get("X6-TTL", key)).toBeDefined();
+
+    // Back within the TTL: kept.
+    charger = await p.charger();
+    await sleep(600);
+    expect(await store.get("X6-TTL", key)).toBeDefined();
+
+    // Away for longer than the TTL: cleared.
+    await charger.close();
+    await until(() => p.disconnects.length === 2);
+    await sleep(600);
+    expect(await store.get("X6-TTL", key)).toBeUndefined();
+  });
+
+  test("a connection replaced by the charger's own reconnect leaves the session alone", async () => {
+    const store = new InMemorySessionStore();
+    const p = await proxiedCsms("X6-DUP", {
+      sessionStore: store,
+      sessionTtlMs: 200,
+    });
+    const first = await p.charger();
+    const { transactionId } = await startTx(first);
+    // The adapter's server replaces the first connection with this one.
+    await p.charger();
+    await until(() => p.disconnects.length === 1);
+    await sleep(400);
+    expect(
+      await store.get("X6-DUP", `txId_int2uuid_${transactionId}`),
+    ).toBeDefined();
+  });
+
+  test("a transaction's keys are deleted once its stop is answered", async () => {
+    const store = new InMemorySessionStore();
+    const p = await proxiedCsms("X6-STOP", { sessionStore: store });
+    const charger = await p.charger();
+    const { transactionId } = await startTx(charger);
+    await meterTx(charger, transactionId);
+    await stopTx(charger, transactionId);
+
+    const uuid = p.events[0]?.transactionInfo.transactionId;
+    const keys = [
+      `txId_int2uuid_${transactionId}`,
+      `txId_uuid2int_${uuid}`,
+      `txSeqNo_${transactionId}`,
+    ];
+    const left = await Promise.all(keys.map((k) => store.get("X6-STOP", k)));
+    expect(left).toEqual([undefined, undefined, undefined]);
+  });
+
+  test("sessionTtlMs must be a delay a timer can hold, or Infinity", () => {
+    const proxyWith = (sessionTtlMs: number) =>
+      new OCPPProtocolProxy({
+        upstreamEndpoint: "ws://localhost:1",
+        upstreamProtocol: "ocpp2.1",
+        sessionTtlMs,
+      });
+    for (const bad of [-1, Number.NaN, 2 ** 31]) {
+      expect(() => proxyWith(bad)).toThrow(RangeError);
+    }
+    expect(() => proxyWith(Number.POSITIVE_INFINITY)).not.toThrow();
+    expect(() => proxyWith(0)).not.toThrow();
+  });
+});
+
+describe("X14: seqNo counts up within each transaction, and a resent message keeps its number", () => {
+  test("Started 0, then one more per event the CSMS answered", async () => {
+    let refused = false;
+    const p = await proxiedCsms("X14-CP", {
+      onEvent: (event) => {
+        if (event.eventType === "Ended" && !refused) {
+          refused = true;
+          throw createRPCError("InternalError", "try again");
+        }
+      },
+    });
+    const charger = await p.charger();
+    const { transactionId } = await startTx(charger);
+    await meterTx(charger, transactionId);
+    await meterTx(charger, transactionId);
+    await expect(stopTx(charger, transactionId)).rejects.toMatchObject({
+      rpcErrorCode: "InternalError",
+    });
+    await stopTx(charger, transactionId);
+    await startTx(charger);
+
+    expect(p.events.map((e) => [e.eventType, e.seqNo])).toEqual([
+      ["Started", 0],
+      ["Updated", 1],
+      ["Updated", 2],
+      ["Ended", 3],
+      ["Ended", 3],
+      ["Started", 0],
+    ]);
+  });
+});
+
+/** How the proxy closes a charger whose CSMS connection is lost: 1013 Try Again Later. */
+const CSMS_LOST = { code: 1013, reason: "CSMS connection lost" };
+
+describe("X15: the proxy closes the charger when the CSMS connection is lost (2.0.1 Part 4 §6.3)", () => {
+  test("a CSMS that drops mid-stop closes the charger, which resends the stop after reconnecting", async () => {
+    let dropped = false;
+    const p = await proxiedCsms("X15-CP", {
+      onEvent: async (event, client) => {
+        if (event.eventType === "Ended" && !dropped) {
+          dropped = true;
+          void client.close({ force: true });
+          await new Promise(() => {});
+        }
+      },
+    });
+    const charger = await p.charger();
+    let closed: { code: number; reason: string } | undefined;
+    charger.once("close", (info) => {
+      closed = info;
+    });
+    const { transactionId } = await startTx(charger);
+    const stop = stopTx(charger, transactionId).catch((err: Error) => err);
+
+    await until(() => closed !== undefined, 3000);
+    expect(closed).toEqual(CSMS_LOST);
+    // No CALLERROR: the charger keeps the stop queued, as when the CSMS drops.
+    expect(await stop).not.toBeInstanceOf(RPCGenericError);
+
+    const again = await p.charger();
+    await stopTx(again, transactionId);
+    const uuid = p.events[0]?.transactionInfo.transactionId;
+    expect(
+      p.events.map((e) => [
+        e.eventType,
+        e.transactionInfo.transactionId,
+        e.seqNo,
+      ]),
+    ).toEqual([
+      ["Started", uuid, 0],
+      ["Ended", uuid, 1],
+      ["Ended", uuid, 1],
+    ]);
+  });
+
+  test("a CSMS that is down when the charger connects closes the charger, with no unhandled rejection", async () => {
+    const p = await proxiedCsms("X15-DOWN");
+    await p.csms.close({ force: true });
+    const unhandled: string[] = [];
+    const onUnhandled = (reason: Error) => unhandled.push(reason.message);
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      const charger = await p.charger();
+      let closed: { code: number; reason: string } | undefined;
+      charger.once("close", (info) => {
+        closed = info;
+      });
+      await until(() => closed !== undefined, 3000);
+      expect(closed).toEqual(CSMS_LOST);
+      await sleep(50);
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+    }
+
+    // The CSMS is back: the charger's next connection reaches it.
+    await p.csms.listen(p.csmsPort);
+    const again = await p.charger();
+    await expect(again.call("Heartbeat", {})).resolves.toHaveProperty(
+      "currentTime",
+    );
   });
 });
 

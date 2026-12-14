@@ -3,7 +3,11 @@ import type {
   OCPPRequestType,
   OCPPResponseType,
 } from "../../generated/index.js";
-import type { ProxyPayload, TranslationMap } from "../core/types.js";
+import type {
+  ProxyPayload,
+  TranslationContext,
+  TranslationMap,
+} from "../core/types.js";
 import { statusMap16to21 } from "./status-enums.js";
 
 /**
@@ -112,7 +116,7 @@ export const corePreset: Partial<TranslationMap> = {
           eventType: "Ended",
           timestamp: params.timestamp || new Date().toISOString(),
           triggerReason: reason.trigger,
-          seqNo: 1,
+          seqNo: uuid ? await nextSeqNo(ctx, numericId) : 0,
           transactionInfo: {
             transactionId: uuid || randomUUID(),
             stoppedReason: reason.stopped,
@@ -147,7 +151,7 @@ export const corePreset: Partial<TranslationMap> = {
 
       // A TransactionEvent must name its transaction. Readings outside one, or
       // for one the proxy does not know, go as 2.x MeterValues (report H5).
-      if (!uuid) {
+      if (!numericId || !uuid) {
         return {
           action: "MeterValues",
           payload: { evseId: params.connectorId, meterValue },
@@ -159,7 +163,7 @@ export const corePreset: Partial<TranslationMap> = {
           eventType: "Updated",
           timestamp: new Date().toISOString(),
           triggerReason: "MeterValuePeriodic",
-          seqNo: 0,
+          seqNo: await nextSeqNo(ctx, numericId),
           transactionInfo: { transactionId: uuid },
           evse: {
             id: params.connectorId,
@@ -265,9 +269,20 @@ export const corePreset: Partial<TranslationMap> = {
       // StopTransaction.conf has an optional idTagInfo and MeterValues.conf
       // nothing (report H4).
       const answered = ctx.call?.original.action;
-      if (answered === "MeterValues") return {};
+      const numericId = ctx.call?.original.payload.transactionId;
+      if (answered === "MeterValues") {
+        // The CSMS has this event: the next one takes the next number (X14).
+        const seqNo = ctx.call?.translated.payload.seqNo;
+        if (typeof seqNo === "number") {
+          await ctx.session.set(
+            ctx.identity,
+            `txSeqNo_${numericId}`,
+            seqNo + 1,
+          );
+        }
+        return {};
+      }
       if (answered === "StopTransaction") {
-        const stopped = ctx.call?.original.payload.transactionId;
         const open = await ctx.session.get<number[]>(
           ctx.identity,
           OPEN_TRANSACTIONS,
@@ -276,9 +291,15 @@ export const corePreset: Partial<TranslationMap> = {
           await ctx.session.set(
             ctx.identity,
             OPEN_TRANSACTIONS,
-            open.filter((id) => id !== stopped),
+            open.filter((id) => id !== numericId),
           );
         }
+        // The transaction is over, so its keys go: the session holds only
+        // what a reconnecting charger still needs (X6).
+        const uuid = ctx.call && transactionIdOf(ctx.call.translated.payload);
+        await ctx.session.delete(ctx.identity, `txId_int2uuid_${numericId}`);
+        await ctx.session.delete(ctx.identity, `txId_uuid2int_${uuid}`);
+        await ctx.session.delete(ctx.identity, `txSeqNo_${numericId}`);
         return params.idTokenInfo ? { idTagInfo: { status } } : {};
       }
 
@@ -289,7 +310,7 @@ export const corePreset: Partial<TranslationMap> = {
         "pendingStartTx",
       );
       const uuid = ctx.call
-        ? startedTransactionId(ctx.call.translated.payload)
+        ? transactionIdOf(ctx.call.translated.payload)
         : pending?.uuid;
       const numericTxId = ctx.session.nextTransactionId
         ? await ctx.session.nextTransactionId(ctx.identity)
@@ -378,8 +399,23 @@ export const corePreset: Partial<TranslationMap> = {
   },
 };
 
+/**
+ * The seqNo of a 1.6 transaction's next TransactionEvent: 1 after Started.
+ * It moves on only when the CSMS answers, so an event the charger resends
+ * keeps its number (X14).
+ */
+async function nextSeqNo(
+  ctx: TranslationContext,
+  transactionId: number,
+): Promise<number> {
+  return (
+    (await ctx.session.get<number>(ctx.identity, `txSeqNo_${transactionId}`)) ??
+    1
+  );
+}
+
 /** The transaction id a TransactionEvent the proxy built carries. */
-function startedTransactionId(payload: ProxyPayload): string | undefined {
+function transactionIdOf(payload: ProxyPayload): string | undefined {
   const info = payload.transactionInfo;
   if (!info || typeof info !== "object" || Array.isArray(info))
     return undefined;

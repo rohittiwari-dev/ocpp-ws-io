@@ -123,6 +123,7 @@ The `OCPPProtocolProxy` is an `EventEmitter`. It manages the lifecycle of connec
 | `upstreamEndpoint` | `string` | ✅ | WebSocket URL of the target CSMS |
 | `upstreamProtocol` | `string` | ✅ | OCPP version the CSMS expects (e.g., `"ocpp2.1"`) |
 | `sessionStore` | `ISessionStore` | ❌ | Custom session store (defaults to `InMemorySessionStore`) |
+| `sessionTtlMs` | `number` | ❌ | How long a charger's session is kept after it disconnects (default `604800000`, a week). `0` clears it at once; `Infinity` never clears it. See [Across reconnects](#across-reconnects) |
 | `middlewares` | `ProxyMiddleware[]` | ❌ | Array of middleware functions |
 
 </Step>
@@ -502,6 +503,17 @@ The core preset gives each 1.6 StartTransaction an integer transaction ID. Only 
 - **Default.** IDs count up from the seconds since 2020-01-01 when the proxy started. A restart gives higher IDs than before, unless the proxy gave out more than one ID a second on average. The IDs fit a 32-bit integer until 2088.
 - **`nextTransactionId(identity)`.** A session store that has this method supplies the IDs instead, such as from Redis `INCR` or a database sequence. It survives restarts and is shared by several proxy instances.
 
+### Across reconnects
+
+A charger keeps charging when its connection drops. It queues its transaction messages and sends them once it is back (OCPP 1.6 queues StartTransaction, MeterValues and StopTransaction). The proxy keeps what those messages need:
+
+- **The session outlives the connection.** When a charger disconnects, the proxy keeps its session for `sessionTtlMs` (a week by default). A charger that reconnects within that time carries on: its MeterValues and StopTransaction reach the CSMS under the transaction ID the CSMS saw start, and Reset `OnIdle` is still refused while the transaction is open. After `sessionTtlMs` without a reconnect, the proxy clears the session.
+- **A transaction's keys go when it ends.** Once the CSMS answers a StopTransaction, the proxy deletes that transaction's ID mapping and counter.
+- **`seqNo` counts up per transaction.** `Started` is 0, and each event after it takes the next number. The number moves on only when the CSMS answers, so an event the charger resends keeps its number, and the CSMS can tell it is the same event.
+- **The CSMS connection follows OCPP 2.0.1 Part 4 §6.3.** When the proxy's connection to the CSMS drops, or cannot be opened, the proxy closes the charger's connection with code `1013` and reason `CSMS connection lost`. Calls in progress get no answer, so the charger keeps them queued, as it would if it lost the CSMS itself. The charger reconnects, and the proxy opens a new CSMS connection for it.
+- **Sessions the proxy cannot keep.** The default `InMemorySessionStore` loses every session when the proxy restarts. A StopTransaction for a transaction the proxy no longer knows ends a transaction with a new ID, which the CSMS does not recognise. Use a store that outlives the proxy, such as Redis, to keep transactions across restarts.
+- **Several proxies, one store.** A proxy clears only the sessions of chargers that left it. Where chargers move between proxy instances that share a store, set `sessionTtlMs: Infinity` and expire the keys in the store.
+
 ### Default: InMemorySessionStore
 
 Works out of the box for single-instance deployments. Data is lost on restart.
@@ -550,7 +562,7 @@ class RedisSessionStore implements ISessionStore {
     if (keys.length) await this.redis.del(...keys);
   }
 
-  // Outside the session's keys, so clear() on disconnect keeps the count.
+  // Outside the session's keys, so clear() keeps the count.
   async nextTransactionId(identity: string): Promise<number> {
     return this.redis.incr(`ocpp-proxy-txid:${identity}`);
   }
@@ -582,6 +594,11 @@ class MyCustomAdapter implements ITransportAdapter {
       },
       onClose(handler) {
         // Register the handler for disconnections
+      },
+      // Optional: the proxy calls it when its CSMS connection is lost, so the
+      // charger queues its messages and reconnects.
+      async close(code, reason) {
+        // Close the client's connection with this code and reason
       },
     });
   }
@@ -631,7 +648,7 @@ process.on("SIGTERM", async () => {
 The `close()` method:
 1. Disconnects all connected EVSE clients
 2. Closes all registered transport adapters
-3. Releases session store resources
+3. Stops the timers that clear departed chargers' sessions. The sessions stay in the store, so a store that outlives the proxy keeps them for its next start
 
 ---
 
@@ -700,6 +717,7 @@ Understanding what the proxy translates:
 | Not sent | Reset `OnIdle` is answered `Rejected` while a transaction started through this connection is open | A 1.6 Soft reset stops running transactions; OnIdle must not |
 | TriggerMessage `MeterValues`, `DiagnosticsStatusNotification` | 2.1 `TransactionEvent` and `LogStatusNotification` | The charger's answer comes back as a TransactionEvent (inside a transaction) and, with the firmware preset, as a LogStatusNotification |
 | Not sent | Other 2.1-only TriggerMessage values are answered `NotImplemented` | 1.6 has no such message |
+| Not sent | `seqNo`: `Started` is 0, and each event after it takes the next number once the CSMS answered the one before | 2.x numbers a transaction's events so the CSMS can find gaps; 1.6 has no such number |
 
 StartTransaction.conf carries the transaction id. StopTransaction.conf carries `idTagInfo` when the CSMS sent `idTokenInfo`, and MeterValues.conf is empty.
 

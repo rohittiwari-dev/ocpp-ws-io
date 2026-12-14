@@ -89,6 +89,12 @@ export class OcppWsIoConnection implements IConnection {
   public onClose(handler: () => void): void {
     this.client.on("close", handler);
   }
+
+  public async close(code: number, reason: string): Promise<void> {
+    // Without waiting for answers: a call left unanswered stays queued on the
+    // charger, as when its CSMS drops.
+    await this.client.close({ code, reason, awaitPending: false });
+  }
 }
 
 export interface WsAdapterOptions {
