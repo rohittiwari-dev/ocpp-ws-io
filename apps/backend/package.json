@@ -22,7 +22,7 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@types/node": "^20.19.43"
+    "@types/node": "^22.20.8"
   },
   "peerDependencies": {
     "typescript": "^6.0.3"

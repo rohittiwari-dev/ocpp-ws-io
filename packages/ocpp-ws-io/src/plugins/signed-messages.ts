@@ -62,9 +62,7 @@ export type SignedMessageVerifyKey = string | KeyObject | X509Certificate;
 
 /** Which actions an option applies to. */
 export type SignedMessageActions =
-  | boolean
-  | readonly string[]
-  | ((action: string) => boolean);
+  boolean | readonly string[] | ((action: string) => boolean);
 
 export interface SignedMessagesOptions {
   /**

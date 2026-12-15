@@ -1,9 +1,29 @@
-import { blogCollection } from "fumadocs-mdx:collections/server";
+import { defineCollections } from "fumadocs-mdx/macro";
+import * as z from "zod";
 import { source } from "@/lib/source";
+
+const blogCollection = defineCollections({
+  type: "doc",
+  dir: "content/blogs",
+  async: false,
+  lastModified: true,
+  schema: z.object({
+    title: z.string(),
+    description: z.string(),
+    date: z.coerce.date(),
+    author: z.object({
+      name: z.string(),
+      avatar: z.string(),
+      twitter: z.string().optional(),
+    }),
+    image: z.string(),
+    tags: z.array(z.string()),
+  }),
+});
 
 export const blogSource = {
   getPages: () => {
-    return blogCollection.map((entry) => {
+    return blogCollection.entries.map((entry) => {
       const slug = entry.info.path.replace(/\.mdx?$/, "");
       return {
         ...entry,
@@ -18,7 +38,7 @@ export const blogSource = {
     return pages.find((p) => p.slug === slug);
   },
   generateParams: () => {
-    return blogCollection.map((entry) => ({
+    return blogCollection.entries.map((entry) => ({
       slug: entry.info.path.replace(/\.mdx?$/, ""),
     }));
   },

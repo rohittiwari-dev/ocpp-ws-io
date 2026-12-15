@@ -1,13 +1,6 @@
 import { createMDX } from "fumadocs-mdx/next";
-import rehypeKatex from "rehype-katex";
-import remarkMath from "remark-math";
 
-const withMDX = createMDX({
-  mdxOptions: {
-    remarkPlugins: [remarkMath],
-    rehypePlugins: (defaultPlugins) => [rehypeKatex, ...defaultPlugins],
-  },
-});
+const withMDX = createMDX();
 
 /** @type {import('next').NextConfig} */
 const config = {

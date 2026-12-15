@@ -41,7 +41,7 @@ export default defineConfig([
     sourcemap: false,
     clean: false,
     outDir: "dist",
-    target: "node20",
+    target: "node22",
     shims: true,
     minify: true,
     treeshake: true,
@@ -62,7 +62,7 @@ export default defineConfig([
     sourcemap: false,
     clean: false,
     outDir: "dist",
-    target: "node20",
+    target: "node22",
     platform: "node",
     minify: true,
     // Lists the bundled packages, for scripts/third-party-notices.js.

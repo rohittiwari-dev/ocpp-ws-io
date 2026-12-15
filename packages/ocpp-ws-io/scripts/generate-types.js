@@ -22,7 +22,7 @@ build({
   entry: { library: path.join(packageDir, "src", "codegen", "library.ts") },
   format: ["cjs"],
   platform: "node",
-  target: "node20",
+  target: "node22",
   outDir,
   tsconfig: path.join(packageDir, "tsconfig.json"),
   config: false,

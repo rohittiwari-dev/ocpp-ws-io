@@ -1356,11 +1356,7 @@ export class OCPPClient<
 
 /** The members of OCPPClient whose types follow its protocols. */
 type ProtocolTypedMember =
-  | "call"
-  | "safeCall"
-  | "handle"
-  | "send"
-  | "forProtocol";
+  "call" | "safeCall" | "handle" | "send" | "forProtocol";
 
 /**
  * Any OCPPClient, whatever protocols it is configured for: every member except

@@ -5,7 +5,7 @@
 ### Minor Changes
 
 - **Runnable examples**: a new page for the sample backend: a CSMS for 1.6, 2.0.1 and 2.1 with simulated chargers, a REST API and the board, and standalone examples for routing, clustering and the proxy. The routing, middleware, security, plugins, clustering, type safety, smart charge and proxy pages link to the file that runs each feature.
-- **Upgrading to 3.2**: a new page for the changes from 3.1.x that can affect your code or peers, with what to do for each, and the new opt-in options.
+- **Upgrading to 3.2**: a new page for the changes from 3.1.x that can affect your code or peers, with what to do for each, and the new opt-in options. Node.js 22.12 or later is required (was 20), on the home page too.
 - **ocpp-ws-io reference**: an unknown message type is not answered on OCPP 1.6; `close({ timeoutMs })`; `stableConnectionMs` and `outboundBufferMax`; `broadcastBatch()` and its `BroadcastBatchResult`; `trustProxy` as a number or a list of addresses and CIDR ranges; `verifyClientCertIdentity` and `tls.crl`; `onClientNotFound`.
 - **Browser client**: `offlineQueue` and `offlineQueueMaxSize`; close code 4002 after too many bad messages; an unknown message type unanswered on 1.6; codes a browser refuses close with 1000.
 - **Middleware**: what an `outgoing_call` chain returns resolves `call()`, and a call on a closed connection still runs the chain; `params` and `payload` as `JsonObject`; `RpcMiddleware` and `MiddlewareContext` for a middleware in its own module.

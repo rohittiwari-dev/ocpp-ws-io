@@ -9,12 +9,13 @@ description: What changes from ocpp-ws-io 3.1.x to 3.2.0 — middleware results,
 npm install ocpp-ws-io@3.2.0
 ```
 
-Requirements are those of 3.1: Node.js 20 or later, and TypeScript 5.4 or later to type-check against the package's types.
+Node.js 22.12 or later is required (3.1 needed 20, which reached end of life on 2026-04-30). TypeScript 5.4 or later type-checks against the package's types, as in 3.1.
 
 ## Server, clients and plugins
 
 | Change | Affects you if | What to do |
 | --- | --- | --- |
+| **Node.js 22.12 or later is required** (`engines` was `>=20.0.0`). npm warns on an older version, and with `engine-strict` refuses to install | You run Node.js 20, or 22 before 22.12 | Move to Node.js 22.12 or later. Node.js 24 is the active LTS |
 | **What an `outgoing_call` middleware returns resolves `call()`** (the value was dropped). A middleware that returns nothing passes the charger's answer or error on, as before | An `outgoing_call` middleware returns a value that is not the result of `next()`, such as a log record | Return nothing, or `return await next()` |
 | **A middleware that catches the error from `next()` and returns a value resolves the call with that value** (the error replaced it) | A middleware catches that error and returns a value, and you expect the call to reject anyway | Rethrow the error |
 | **A call on a closing or closed connection runs the outgoing middleware**, then fails with `Cannot call: client is in state <state>` unless a middleware answers it. On `OCPPClient` and the server's connections | An outgoing middleware counts every call it sees as sent | Count a call once `next()` resolves |

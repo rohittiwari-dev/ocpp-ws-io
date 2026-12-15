@@ -85,10 +85,7 @@ export interface TranslationReply<R extends object = object> {
 
 export type MiddlewarePhase = "pre" | "post";
 export type MiddlewareDirection =
-  | "upstream"
-  | "downstream"
-  | "response"
-  | "error";
+  "upstream" | "downstream" | "response" | "error";
 
 /**
  * Middleware function signature.

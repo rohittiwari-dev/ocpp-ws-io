@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Changed
+
+- **Requires Node.js 22.12 or later** (`engines` was `>=20.0.0`), the same floor as `ocpp-ws-io` 3.2.0. Node.js 20 reached end of life on 2026-04-30. The build targets Node 22.
+- **`hono` 4.13.27 or later, or 5.** The board's `hono` dependency accepts either major, so a project on Hono 4 or 5 can use its own copy.
+
 ### Added
 
 - **`BoardEnvironment` and `BoardIncomingMessage` are exported.** `expressAdapter()` and `createBoard()` return types that use them, and neither was exported. A project that emits declarations (`declaration: true`) could not export its board: TypeScript failed with TS2883.

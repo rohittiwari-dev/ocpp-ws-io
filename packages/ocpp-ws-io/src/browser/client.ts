@@ -1938,11 +1938,7 @@ export class BrowserOCPPClient<
 
 /** The members of BrowserOCPPClient whose types follow its protocols. */
 type ProtocolTypedMember =
-  | "call"
-  | "safeCall"
-  | "handle"
-  | "send"
-  | "forProtocol";
+  "call" | "safeCall" | "handle" | "send" | "forProtocol";
 
 /** Emitter methods that return `this`, the client of one protocol set. */
 type ChainingMember =

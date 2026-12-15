@@ -49,10 +49,7 @@ import { useSSELatest } from "@/lib/sse";
 import type { TelemetrySnapshot } from "@/types";
 
 type MetricKey =
-  | "messagesPerSecond"
-  | "avgLatencyMs"
-  | "errorRate"
-  | "connectionCount";
+  "messagesPerSecond" | "avgLatencyMs" | "errorRate" | "connectionCount";
 
 interface MetricConfig {
   key: MetricKey;

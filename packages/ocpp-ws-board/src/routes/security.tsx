@@ -37,11 +37,7 @@ import { time } from "@/lib/export";
 import type { JsonValue, SecurityEventRecord } from "@/types";
 
 type SecurityPreset =
-  | "all"
-  | "critical_high"
-  | "auth"
-  | "rate_limit"
-  | "protocol";
+  "all" | "critical_high" | "auth" | "rate_limit" | "protocol";
 
 const SEVERITY_OPTIONS: Record<string, string> = {
   all: "All severities",

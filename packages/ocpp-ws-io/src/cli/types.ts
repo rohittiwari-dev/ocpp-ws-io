@@ -116,8 +116,7 @@ export type CsmsCall = {
 
 /** A response the simulator reads, for an action named the same in 1.6 and 2.0.1. */
 export type EitherResponse<M extends string> =
-  | OCPPResponseType<"ocpp1.6", M>
-  | OCPPResponseType<"ocpp2.0.1", M>;
+  OCPPResponseType<"ocpp1.6", M> | OCPPResponseType<"ocpp2.0.1", M>;
 
 /**
  * An Authorize response: 1.6 answers with `idTagInfo`, 2.0.1 with

@@ -563,8 +563,7 @@ interface RelaxedServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
  * `protocols` is optional.
  */
 export type ServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
-  | StrictServerOptions<P>
-  | RelaxedServerOptions<P>;
+  StrictServerOptions<P> | RelaxedServerOptions<P>;
 // ─── Telemetry Config ────────────────────────────────────────────
 
 export interface TelemetryConfig {
@@ -615,8 +614,7 @@ export interface HealthEndpointBasicAuth {
 }
 /** Auth configuration — one of bearer token or basic credentials. */
 export type HealthEndpointAuth =
-  | HealthEndpointBearerAuth
-  | HealthEndpointBasicAuth;
+  HealthEndpointBearerAuth | HealthEndpointBasicAuth;
 /** Configuration for the built-in `/health` and `/metrics` endpoints. */
 export interface HealthEndpointOptions {
   /**

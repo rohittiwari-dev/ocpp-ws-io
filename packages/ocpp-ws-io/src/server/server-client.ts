@@ -502,11 +502,7 @@ export class OCPPServerClient<
 
 /** The members of OCPPServerClient whose types follow its protocols. */
 type ProtocolTypedMember =
-  | "call"
-  | "safeCall"
-  | "handle"
-  | "send"
-  | "forProtocol";
+  "call" | "safeCall" | "handle" | "send" | "forProtocol";
 
 /**
  * Any server connection, whatever protocols its server or route offers: every
