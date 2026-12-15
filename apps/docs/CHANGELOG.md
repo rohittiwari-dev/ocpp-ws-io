@@ -1,5 +1,22 @@
 # docs
 
+## 2.5.0
+
+### Minor Changes
+
+- **Upgrading to 3.2**: a new page for the changes from 3.1.x that can affect your code or peers, with what to do for each, and the new opt-in options.
+- **ocpp-ws-io reference**: `close({ timeoutMs })`; `stableConnectionMs` and `outboundBufferMax`; `broadcastBatch()` and its `BroadcastBatchResult`; `trustProxy` as a number or a list of addresses and CIDR ranges; `verifyClientCertIdentity` and `tls.crl`; `onClientNotFound`.
+- **Browser client**: `offlineQueue` and `offlineQueueMaxSize`; close code 4002 after too many bad messages; codes a browser refuses close with 1000.
+- **Middleware**: what an `outgoing_call` chain returns resolves `call()`, and a call on a closed connection still runs the chain.
+- **Routing and type safety**: a route's `protocols` must be among the server's; a router is typed by `config({ protocols })`; `HandlerOf`, `HandlerContextOf`, the `OCPP16`, `OCPP201` and `OCPP21` namespaces, 1.6's named nested types, and the listener types.
+- **Security**: `trustProxy` read from the right, and as a list; the profile 3 identity check, revocation lists, and OCSP not being built in; duplicate connections across nodes.
+- **Clustering**: delivery is at most once, and `broadcastBatch()` reaches other nodes over Redis Streams; how a call to a node that died fails; a charger that moves to another node is evicted from the old one; `streamOverruns`.
+- **Plugins**: `replayBufferPlugin` queues for offline chargers; identities percent-encoded in MQTT topics and AMQP routing keys.
+- **Protocol proxy**: `sessionTtlMs`; `seqNo`; 1013 on CSMS loss; EVSE N to connector N; refused resets; answers from call mappers; `validateTranslations` and `invalidTranslation`; the 1.6 to 2.1 value mappings.
+- **Smart charge engine**: limits in amps rounded down to one decimal; `NaN` and `Infinity` refused.
+- **CLI**: `--yes` for CI; `ocpp test` exit code and subprotocol checks; `ocpp load-test` stops on Ctrl+C.
+- **Fastify**: the OCPP server closes in `preClose`, so `fastify.close()` returns while chargers are connected.
+
 ## 2.4.1
 
 ### Patch Changes

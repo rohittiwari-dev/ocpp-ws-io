@@ -1,0 +1,61 @@
+---
+title: Upgrading to 3.2
+description: What changes from ocpp-ws-io 3.1.x to 3.2.0 — middleware results, route protocols, typed handler contexts, chargers that move between nodes, and the protocol proxy's transactions and resets.
+---
+
+3.2.0 adds options that are off by default, and fixes. The changes below can still affect your code or what your peers see.
+
+```bash
+npm install ocpp-ws-io@3.2.0
+```
+
+Requirements are those of 3.1: Node.js 20 or later, and TypeScript 5.4 or later to type-check against the package's types.
+
+## Server, clients and plugins
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **What an `outgoing_call` middleware returns resolves `call()`** (the value was dropped). A middleware that returns nothing passes the charger's answer or error on, as before | An `outgoing_call` middleware returns a value that is not the result of `next()`, such as a log record | Return nothing, or `return await next()` |
+| **A middleware that catches the error from `next()` and returns a value resolves the call with that value** (the error replaced it) | A middleware catches that error and returns a value, and you expect the call to reject anyway | Rethrow the error |
+| **A call on a closing or closed connection runs the outgoing middleware**, then fails with `Cannot call: client is in state <state>` unless a middleware answers it. On `OCPPClient` and the server's connections | An outgoing middleware counts every call it sees as sent | Count a call once `next()` resolves |
+| **A handler that returns nothing answers `{}`** (was `null`) | Peers or tests match `[3, id, null]` | Match `{}` |
+| **`BrowserOCPPClient` closes with 4002 after too many bad messages** (was 1002, which a browser refuses, so the connection never closed) | Code or peers match close code 1002 for this | Match 4002 |
+| **`securityProfile` must be an integer from 0 to 3**, on the client and the server, at creation and on `reconfigure()` | You read it from the environment as a string | Convert it: `Number(process.env.SECURITY_PROFILE)` |
+| **`trustProxy: true` reads `X-Forwarded-For` from the right**: the client IP is the entry your proxy added (was the left-most entry, which the client writes) | Requests pass through more than one proxy | Set `trustProxy` to the number of proxies, or to their addresses or CIDR ranges |
+| **A server's own `listen()` answers plain HTTP with `426 Upgrade Required`** when `healthEndpoint` is off (it held the socket until `requestTimeout`) | A load balancer probes the OCPP port over HTTP | Turn on `healthEndpoint` and probe `/health` |
+| **A route's `protocols` must be among the server's.** `attachRouters()`, `config()` on an attached route and `reconfigure()` throw a `TypeError` naming the version | A route lists a version that the server's `protocols` does not | Add the version to the server's `protocols`, or remove it from the route's |
+| **A typed handler's `ctx.method` is its action, and `ctx.protocol` one of the client's or route's versions** (both were `string`) | A handler compares them with a value it can never see, such as `ctx.protocol === "ocpp2.0.1"` on a 1.6 client (TS2367) | Remove the dead branch |
+| **A charger that reconnects to another node is closed on the old one** with 4000 "Evicted by new connection", at that node's next presence heartbeat (it stayed until its ping timed out). Not under `duplicateConnection: "reject"`. The `onEviction` hook does not run for it | You run several nodes and rely on `onEviction` for every replaced connection | Expect these 4000 closes from the node the charger left |
+| **A `RedisAdapter` starts reading a node stream after its newest entry** (it started at the beginning, so `setAdapter()` handled old entries again) | You wrote your own `RedisPubSubDriver` | Add the optional `xlastId()`. Without it, reading starts at the beginning, as before |
+| **`mqttPlugin` and `amqpPlugin` percent-encode the identity**: `%`, `#`, `+`, `/` and NUL in MQTT topics; `%`, `.`, `*` and `#` in AMQP routing keys | Your subscribers match identities with these characters | Match the encoded form, such as `CP%23` for `CP#` |
+| **`buildOcpp16Profile()` and `buildOcpp201Profile()` round `limit` and `minChargingRate` in amps down to one decimal**, as the 1.6 schema requires | Tests match the unrounded amps | Match the rounded value |
+| **`ocpp test` exits with code 1 when a HIGH-severity check fails** | A CI step runs `ocpp test` | Fix the failing check, or let the step fail |
+
+## Protocol proxy
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **A disconnected charger's session is kept for `sessionTtlMs`, a week by default** (it was cleared at once, and a 1.6 charger that reconnected during a transaction lost it) | Your session store must not keep sessions of chargers that left | Set a lower `sessionTtlMs`, or `0` to clear at once |
+| **1.6 transaction IDs start at the seconds since 2020-01-01** (they started at 1 in every process, so a restarted proxy reused them) | Your CSMS or tests expect small IDs | Nothing to change. They stay within 32 bits until 2088. A session store with `nextTransactionId()` supplies its own |
+| **A charger whose CSMS connection is lost is closed with 1013** "CSMS connection lost" (it stayed connected while its calls failed) | Your chargers handle 1013 differently from other closes | Nothing to change. The charger reconnects, and the proxy opens a new CSMS connection |
+| **A 2.1 command for EVSE N goes to 1.6 connector N.** UnlockConnector, ChangeAvailability and TriggerMessage used the 2.1 `connectorId` first | Your CSMS sends a `connectorId` other than the EVSE id and expects the charger's connector of that number | Address the 1.6 connector by the EVSE id |
+| **A 2.1 Reset with an `evseId`, or `OnIdle` during a transaction, is answered `Rejected`** (the charger reset the whole station, or stopped the transaction) | Your CSMS sends these to 1.6 chargers behind the proxy | Reset the whole station, or reset once the transaction has ended |
+| **A 1.6 MeterValues outside a transaction reaches the CSMS as 2.1 `MeterValues`** (was a `TransactionEvent` without `transactionInfo`). `SignedData` samples and the `Temperature` and `RPM` measurands are left out | Your CSMS read these readings from `TransactionEvent` | Handle `MeterValues` |
+| **`seqNo` counts each transaction's events**: `Started` is 0, then one more per event the CSMS answered (every `Updated` was 0 and `Ended` 1) | Your CSMS or tests match the old numbers | Match the new ones |
+| **A call mapper, `translateUpstreamCall()` and `translateDownstreamCall()` may return a reply** | Your code calls a mapper or these `OCPPTranslator` methods itself and reads `.payload` or `.action` | Check which it got first: `"reply" in result` for a mapper, `result.type` for the translator |
+
+## New in 3.2
+
+These are opt-in, and their defaults keep 3.1's behaviour:
+
+- `close({ timeoutMs })` on clients and the server.
+- `stableConnectionMs` and `outboundBufferMax` on the client.
+- `offlineQueue` on `BrowserOCPPClient`.
+- Addresses and CIDR ranges for `trustProxy`.
+- `verifyClientCertIdentity` and `tls.crl` for profile 3.
+- The proxy's `validateTranslations`.
+- `ocpp --yes`.
+
+Also new: `broadcastBatch()` resolves with a result per identity, and there are types for handlers written apart from `handle()`.
+
+The full list is in the [CHANGELOG](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/packages/ocpp-ws-io/CHANGELOG.md).

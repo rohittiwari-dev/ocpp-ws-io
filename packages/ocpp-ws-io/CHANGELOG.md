@@ -1,8 +1,8 @@
 # ocpp-ws-io
 
-## Unreleased
+## v3.2.0 - Fixes from the 3.1.1 test report, typed handlers and routes, and ten new options (2026-12-15)
 
-Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, X1-X3, X6, X7 and X14-X16).
+Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, S3, X1-X3, X6-X9, X11-X16 and X18), the type gaps it found (T17) and ten features from its backlog (F1-F10). The changes that can affect your code or your peers are under Changed, and in [Upgrading to 3.2](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-2) with what to do for each.
 
 ### Changed
 
