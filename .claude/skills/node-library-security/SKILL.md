@@ -29,7 +29,7 @@ description: Use when a change in ocpp-ws-io touches authentication, credentials
 ## Rules
 
 - **Secrets.**
-  - Compare a secret in constant time, with `crypto.timingSafeEqual` on equal-length buffers. Hash both sides with SHA-256 first, so the lengths match. `Buffer.equals` and `===` leak timing.
+  - Compare a secret in constant time, with `crypto.timingSafeEqual` on equal-length buffers. When the lengths differ, compare the secret with itself and return false (`safeEqual` in `src/server/health-auth.ts`), so timing reveals neither the secret nor its length. Do not hash a password to equalize lengths: CodeQL reports any fast hash of a password as weak password storage (`js/insufficient-password-hash`), HMAC included. `Buffer.equals` and `===` leak timing.
   - Never log, throw or echo a password, an `Authorization` header, a private key or a token. That includes test output and replies.
 - **Defaults.**
   - Never weaken a default to make something work: no `rejectUnauthorized: false`, no `requireBasicAuth: false`, no disabled limits.

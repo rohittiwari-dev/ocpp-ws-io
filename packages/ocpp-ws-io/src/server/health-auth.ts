@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import type {
   HealthEndpointAuth,
@@ -39,12 +39,17 @@ export function assertHealthEndpointAuth(
   }
 }
 
-/** Constant-time string comparison that does not reveal either length. */
-function safeEqual(a: string, b: string): boolean {
-  return timingSafeEqual(
-    createHash("sha256").update(a).digest(),
-    createHash("sha256").update(b).digest(),
-  );
+/**
+ * Constant-time comparison of a sent credential with the configured one. A
+ * sent value of the wrong length is timed as the secret compared with itself,
+ * so timing reveals neither the secret nor whether the length matched. No
+ * hash: CodeQL reads any fast hash of a password as weak password storage.
+ */
+function safeEqual(sent: string, secret: string): boolean {
+  const a = Buffer.from(sent);
+  const b = Buffer.from(secret);
+  const sameLength = a.length === b.length;
+  return timingSafeEqual(sameLength ? a : b, b) && sameLength;
 }
 
 export function checkHealthAuth(

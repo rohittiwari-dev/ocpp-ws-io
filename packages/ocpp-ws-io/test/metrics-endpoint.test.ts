@@ -155,6 +155,36 @@ describe("/health and /metrics access control", () => {
     expect((await get(port, "/health", "Bearer ")).status).toBe(401);
   });
 
+  it("refuses a token that only shares a prefix or the length (T18 #70)", async () => {
+    server = new OCPPServer({ healthEndpoint: { auth: { bearer: "s3cret" } } });
+    const port = getPort(await server.listen(0));
+
+    for (const token of ["s3cre", "s3cret1", "s3creT", "S3cret"]) {
+      const res = await get(port, "/health", `Bearer ${token}`);
+      expect(res.status, token).toBe(401);
+    }
+    expect((await get(port, "/health", "Bearer s3cret")).status).toBe(200);
+  });
+
+  it("refuses a password that only shares a prefix or the length (T18 #70)", async () => {
+    server = new OCPPServer({
+      healthEndpoint: { auth: { username: "admin", password: "pw" } },
+    });
+    const port = getPort(await server.listen(0));
+
+    const wrong: Array<[string, string]> = [
+      ["admin", "p"],
+      ["admin", "pw2"],
+      ["admin", "pW"],
+      ["admi", "pw"],
+      ["admin2", "pw"],
+    ];
+    for (const [user, pass] of wrong) {
+      const res = await get(port, "/health", basic(user, pass));
+      expect(res.status, `${user}:${pass}`).toBe(401);
+    }
+  });
+
   it("accepts the right basic credentials only", async () => {
     server = new OCPPServer({
       healthEndpoint: { auth: { username: "admin", password: "pw" } },

@@ -241,13 +241,19 @@ The two cross-node paths are not equivalent, and the difference matters:
 
 | Path | Transport | Guarantee |
 | --- | --- | --- |
-| `sendToClient`, `sendBatch` (unicast) | Redis Streams | Survives a moment when the target node is not subscribed |
-| `broadcast`, `broadcastBatch` | Redis Pub/Sub | Fire-and-forget — a node not subscribed at that instant never sees it |
+| `sendToClient`, `sendBatch`, and `broadcastBatch` to chargers on other nodes | Redis Streams | At most once. Survives a moment when the target node is not subscribed. Lost if the target node dies before handling it, or falls `streamMaxLen` entries behind |
+| `broadcast` | Redis Pub/Sub | Fire-and-forget — a node not subscribed at that instant never sees it |
 
 `broadcast()` returns a `BroadcastResult`. Its `remotePublished` flag means the
 message was handed to the adapter, **not** that any other node received it —
 pub/sub cannot tell you that. Only `localDelivered` and `localFailed` describe
-actual delivery.
+actual delivery. Likewise, `broadcastBatch()` lists chargers on other nodes under
+`published`: their node gets the call, but no answer comes back.
+
+A command is never delivered twice, so the adapter has no consumer groups. A
+`sendToClient()` whose target node died fails: with a `TimeoutError` while the
+node's liveness entry lasts, and with `Client <identity> not found` once it has expired. Retry it
+once the charger has reconnected, if the command is safe to repeat.
 
 ### Session persistence
 

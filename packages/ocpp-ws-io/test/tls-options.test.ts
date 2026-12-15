@@ -60,7 +60,8 @@ describe("TLS options", () => {
       const socket = tls.connect({
         host: "localhost",
         port,
-        rejectUnauthorized: false,
+        // The self-signed fixtures are their own CA, so checks stay on.
+        ca: [RSA.cert, ECDSA.cert],
         ...options,
       });
       socket.once("secureConnect", () => {
