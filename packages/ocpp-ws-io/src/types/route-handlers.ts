@@ -60,18 +60,19 @@ type PerVersionRouterContext<
   : never;
 /**
  * A route handler for action M on version V: HandlerOf with the connection.
- * P is the route's protocols and types `client`; it defaults to V. A handler
- * for one version on a route for several names the route's protocols:
- * `RouteHandlerOf<"ocpp1.6", "StartTransaction", "ocpp1.6" | "ocpp2.0.1">`.
- * With several versions as V, it registers without a version, and checking
- * `protocol` narrows `params`.
+ * `client` is typed for V. OCPP-J negotiates one subprotocol per connection,
+ * and a handler registered with a version runs only on connections of that
+ * version, so it fits a route for any protocols that include V:
+ * `route.handle("ocpp1.6", "StartTransaction", handler)`. With several
+ * versions as V, it registers without a version on a route for those
+ * versions; checking `protocol` narrows `params`, and `client` is typed
+ * for all of them.
  */
 export type RouteHandlerOf<
   V extends OCPPProtocol,
   M extends AllMethodNames<V>,
-  P extends AnyOCPPProtocol = V,
 > = (
-  context: PerVersionRouterContext<V, P, M>,
+  context: PerVersionRouterContext<V, V, M>,
 ) => HandlerResult<ResponseOf<V, M>>;
 /**
  * A route's wildcard handler: its context has the connection, typed for P.

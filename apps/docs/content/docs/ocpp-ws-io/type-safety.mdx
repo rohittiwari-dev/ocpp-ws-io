@@ -173,7 +173,7 @@ The types are the same in one file and across modules. Each helper takes the ver
 | `HandlerOf<V, M>` | A handler for action `M` on version `V`. With several versions, it registers without a version, and checking `protocol` narrows `params` |
 | `SendHandlerOf<V, M>` | A handler for a SEND message, such as OCPP 2.1's `NotifyPeriodicEventStream` |
 | `HandlerContextOf<V, M>` | A handler's context, for a function the handler calls. With several versions, checking `protocol` narrows `params` |
-| `RouteHandlerOf<V, M, P>` | A route handler that uses `ctx.client`, the connection. `P` is the route's protocols and types `client`; it defaults to `V`. `RouterHandlerContext` names its context |
+| `RouteHandlerOf<V, M>` | A route handler that uses `ctx.client`, the connection, typed for `V`. Registered with a version, it fits a route for several versions. `RouterHandlerContext` names its context |
 | `OCPP16`, `OCPP201`, `OCPP21` | Each version's named request, response and enum types, such as `OCPP201.ChargingProfileType` |
 | `RPCErrorCode` | The CALLERROR codes, in both spellings. `createRPCError()` suggests them |
 | `createRouter(...).config({ protocols })` | A route in its own module, typed for the versions it accepts. The route negotiates only those, so its handlers never get another version |

@@ -1,12 +1,12 @@
 import type { HandlerOf, RouteHandlerOf } from "ocpp-ws-io";
 import type { CsmsDeps, CsmsRoute } from "../deps.js";
 import { idTagStatus } from "../id-tokens.js";
-import type { CsmsProtocol } from "../protocols.js";
 
 /**
  * OCPP 1.6 handlers, each in its own constant. A handler that needs nothing
  * but its request is a HandlerOf; one that needs the connection is a
- * RouteHandlerOf, typed for the route's versions. One that needs the CSMS's
+ * RouteHandlerOf, whose `client` is a 1.6 connection: a handler registered
+ * with a version runs only on connections of it. One that needs the CSMS's
  * stores is made by a function that takes them.
  * @see https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/type-safety#modular-apps
  */
@@ -33,8 +33,7 @@ export const dataTransfer16: HandlerOf<"ocpp1.6", "DataTransfer"> = ({
 
 export const bootNotification16: RouteHandlerOf<
   "ocpp1.6",
-  "BootNotification",
-  CsmsProtocol
+  "BootNotification"
 > = ({ params, client }) => {
   console.log(
     `[1.6] ${client.identity}: ${params.chargePointVendor} ${params.chargePointModel}`,
@@ -50,7 +49,7 @@ export const startTransaction16 =
   ({
     transactions,
     smartCharging,
-  }: CsmsDeps): RouteHandlerOf<"ocpp1.6", "StartTransaction", CsmsProtocol> =>
+  }: CsmsDeps): RouteHandlerOf<"ocpp1.6", "StartTransaction"> =>
   async ({ params, client }) => {
     const status = idTagStatus(params.idTag);
     const transactionId = transactions.nextOcpp16Id();
@@ -76,7 +75,7 @@ export const stopTransaction16 =
   ({
     transactions,
     smartCharging,
-  }: CsmsDeps): RouteHandlerOf<"ocpp1.6", "StopTransaction", CsmsProtocol> =>
+  }: CsmsDeps): RouteHandlerOf<"ocpp1.6", "StopTransaction"> =>
   async ({ params }) => {
     transactions.end(String(params.transactionId));
     await smartCharging.stop(params.transactionId);
@@ -87,8 +86,7 @@ export const stopTransaction16 =
 
 export const firmwareStatus16: RouteHandlerOf<
   "ocpp1.6",
-  "FirmwareStatusNotification",
-  CsmsProtocol
+  "FirmwareStatusNotification"
 > = ({ params, client }) => {
   console.log(`[1.6] ${client.identity} firmware: ${params.status}`);
   return {};
@@ -96,8 +94,7 @@ export const firmwareStatus16: RouteHandlerOf<
 
 export const diagnosticsStatus16: RouteHandlerOf<
   "ocpp1.6",
-  "DiagnosticsStatusNotification",
-  CsmsProtocol
+  "DiagnosticsStatusNotification"
 > = ({ params, client }) => {
   console.log(`[1.6] ${client.identity} diagnostics: ${params.status}`);
   return {};

@@ -16,11 +16,9 @@ export const boot16 = () =>
   v16.call("BootNotification", { chargePointVendor: "A", chargePointModel: "B" });
 
 // BX1: a route handler that needs the connection, typed by name and exported.
-export const start16: RouteHandlerOf<
-  "ocpp1.6",
-  "StartTransaction",
-  "ocpp1.6" | "ocpp2.0.1"
-> = ({ client }) => ({
+export const start16: RouteHandlerOf<"ocpp1.6", "StartTransaction"> = ({
+  client,
+}) => ({
   transactionId: 1,
   idTagInfo: { status: client.identity ? "Accepted" : "Invalid" },
 });

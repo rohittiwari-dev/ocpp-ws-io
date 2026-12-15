@@ -325,6 +325,8 @@ export class OCPPRouter<
 
   /**
    * Binds a version-specific OCPP message handler directly to all clients that match this route.
+   * It runs only on connections that negotiated that version, so `ctx.client`
+   * is typed for it (OCPP-J: one subprotocol per connection).
    *
    * @throws {Error} AT RUNTIME when a client connects, if a handler for this version and method is already registered for that client.
    */
@@ -338,7 +340,7 @@ export class OCPPRouter<
     handler: (
       context: RouterHandlerContext<
         OCPPRequestType<V, M>,
-        P,
+        NoInfer<V>,
         NoInfer<M>,
         NoInfer<V>
       >,
@@ -348,6 +350,7 @@ export class OCPPRouter<
   /**
    * Binds a version-specific handler for an OCPP 2.1 SEND message. Nothing is
    * sent back: `ctx.unconfirmed` is true and the return value is ignored.
+   * `ctx.client` is typed for the version, as for a CALL.
    */
   handle<V extends KnownProtocol<P>, M extends SendMethodNames<V>>(
     version: V,
@@ -355,7 +358,7 @@ export class OCPPRouter<
     handler: (
       context: RouterHandlerContext<
         OCPPSendRequestType<V, M>,
-        P,
+        NoInfer<V>,
         NoInfer<M>,
         NoInfer<V>
       >,
