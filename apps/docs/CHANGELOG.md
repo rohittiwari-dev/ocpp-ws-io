@@ -4,6 +4,7 @@
 
 ### Patch Changes
 
+- **Upgrade guides**: a new [Upgrading to 3.2.1](/docs/ocpp-ws-io/upgrading-to-v3-2-1) page. The 3.0 and 3.1 guides are removed. Their URLs redirect to Upgrading to 3.2, which points 3.0 and 2.x users to the CHANGELOG.
 - **Docs match ocpp-ws-io after the 3.2.0 test report**: the payload limit page says OCPP sets no maximum size and that large device-model reports pass 64 KB; `close()`, `broadcastBatch()`, `send()`, `reconfigure()`, routing, `replayable` and the proxy (resent stops, `translateCallResult()`) describe what the code does.
 - **Board REST API reference**: the security event routes are `/api/security-events` and `/api/security-events/stream`. Added `/api/errors`, `/api/system-events`, `/api/server`, `/api/commands`, `/api/telemetry/history`, and the reconnect and purge routes. The auth, disconnect, smart charging and proxy responses show what the board returns.
 

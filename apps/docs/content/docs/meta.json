@@ -38,9 +38,8 @@
     "---Concepts---",
     "...ocpp-ws-io/concepts",
     "---Upgrade and migrate---",
+    "ocpp-ws-io/upgrading-to-v3-2-1",
     "ocpp-ws-io/upgrading-to-v3-2",
-    "ocpp-ws-io/upgrading-to-v3-1",
-    "ocpp-ws-io/upgrading-to-v3",
     "...ocpp-ws-io/migrating"
   ]
 }

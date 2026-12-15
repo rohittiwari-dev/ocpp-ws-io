@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1).
+Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1). One fix changes a documented behaviour: `broadcastBatch()` no longer rejects when the adapter fails. [Upgrading to 3.2.1](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-2-1) lists each change that can affect your code, and what to do.
 
 ### Changed
 

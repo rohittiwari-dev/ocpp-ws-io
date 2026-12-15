@@ -14,7 +14,7 @@ A documented behaviour is a promise. When the code changes, every place that des
 | `packages/ocpp-ws-io/src/types/*.ts` TSDoc | Option and event comments. Editors show these on hover |
 | `apps/docs/content/docs/ocpp-ws-io/api-reference.mdx` | Option tables (name, type, default, description) for the client, server and browser client. A shared option appears in more than one table |
 | `apps/docs/content/docs/ocpp-ws-io/*.mdx` | Topic pages: `security`, `routing`, `middleware`, `clustering`, `browser-client`, `system-design`, `type-safety`, `plugins`, `logging` |
-| `apps/docs/content/docs/ocpp-ws-io/upgrading-to-v3-1.mdx` (and later) | Changes that can break users, with what to do |
+| `apps/docs/content/docs/ocpp-ws-io/upgrading-to-v3-2.mdx` (and later) | Changes that can break users, with what to do |
 | `apps/docs/content/docs/ocpp-ws-io/migrating/*` | Differences from ocpp-rpc, ts-ocpp and ocpp-ts |
 | `apps/docs/content/docs/{smart-charge-engine,protocol-proxy,cli}/` | The subsystems |
 | `README.md` | Install lines and headline features |
