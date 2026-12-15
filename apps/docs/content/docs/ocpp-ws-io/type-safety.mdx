@@ -5,6 +5,8 @@ description: How the types follow your configuration — typed calls and handler
 
 `ocpp-ws-io` types every OCPP 1.6, 2.0.1 and 2.1 action from the official JSON schemas: its params, its response and the handler that answers it. The types follow what you configure: the `protocols` of a client, server or route decide which actions compile and with which shapes. Every example on this page compiles as written; a line marked `// @ts-expect-error` shows a mistake the types catch.
 
+The sample backend types every handler this way: [`handlers`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend/src/csms/handlers). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 **Requirements:** TypeScript 5.4 or later, with `"strict": true` recommended. JavaScript projects work the same, without the checks.
 
 ## Types follow your `protocols`

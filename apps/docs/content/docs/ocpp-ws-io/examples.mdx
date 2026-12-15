@@ -1,0 +1,74 @@
+---
+title: "Runnable examples"
+description: "A sample CSMS, simulated chargers and standalone examples that use every feature, ready to run."
+---
+
+import { Callout } from "fumadocs-ui/components/callout";
+
+# Runnable examples
+
+The repository's [`apps/backend`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend) is a small CSMS built with `ocpp-ws-io`, plus simulated chargers for OCPP 1.6, 2.0.1 and 2.1. Each file shows one feature and links back to its page here. It needs no database or broker.
+
+## Run the demo
+
+```bash
+git clone https://github.com/rohittiwari-dev/ocpp-ws-io.git
+cd ocpp-ws-io
+bun install
+bun run build --filter=ocpp-ws-io --filter=ocpp-ws-board
+cd apps/backend
+bun run demo
+```
+
+`bun run demo` starts the CSMS on port 3000 with four simulated chargers. One port serves everything:
+
+| URL | What it is |
+| --- | --- |
+| `ws://localhost:3000/ocpp/<identity>?tenant=<name>` | OCPP for chargers, with Basic Auth (security profile 1) |
+| `http://localhost:3000/api/...` | A REST API that sends typed commands to chargers |
+| `http://localhost:3000/board` | The [ocpp-ws-board](/docs/ocpp-ws-board) monitoring UI |
+| `http://localhost:3000/health`, `/metrics` | Health and Prometheus metrics, with a bearer token |
+
+Then send a charger a command. The same command sends each version's own payload:
+
+```bash
+curl localhost:3000/api/stations
+curl -X POST localhost:3000/api/stations/CP-16/reset -d '{"hard":false}'
+curl -X POST localhost:3000/api/stations/CP-201/remoteStart -d '{"idTag":"TAG-1"}'
+curl localhost:3000/api/transactions
+```
+
+The backend's [README](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/README.md) lists every command, setting and secret.
+
+<Callout type="warn">
+  The demo's passwords and tokens have defaults so it runs on a laptop. Set `CHARGER_PASSWORD`, `METRICS_TOKEN` and `BOARD_TOKEN` before the backend is reachable from a network.
+</Callout>
+
+## Where each feature is
+
+| Feature | File | Page |
+| --- | --- | --- |
+| Server options, health endpoint, one port for HTTP and OCPP | [`csms/server.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/server.ts), [`index.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/index.ts) | [API reference](/docs/ocpp-ws-io/api-reference#ocppserver) |
+| Basic Auth with `defineAuth`, compared in constant time | [`csms/auth.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/auth.ts) | [Security](/docs/ocpp-ws-io/security) |
+| Typed sessions | [`csms/session.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/session.ts) | [Type safety](/docs/ocpp-ws-io/type-safety#sessions) |
+| Connection and RPC middleware | [`csms/middleware.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/middleware.ts) | [Middleware](/docs/ocpp-ws-io/middleware) |
+| Built-in plugins and `createPlugin` | [`csms/plugins.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/plugins.ts) | [Plugins](/docs/ocpp-ws-io/plugins) |
+| Handlers per version with `HandlerOf`, `SendHandlerOf` and named enums | [`csms/handlers/`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend/src/csms/handlers) | [Type safety](/docs/ocpp-ws-io/type-safety#handlers) |
+| Typed calls to chargers, one payload per negotiated version | [`api/commands.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/api/commands.ts) | [API reference](/docs/ocpp-ws-io/api-reference#callprotocol-method-params-options) |
+| Smart charging with profile builders per version | [`csms/smart-charging.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/smart-charging.ts) | [Smart charge engine](/docs/smart-charge-engine) |
+| The board inside an existing HTTP server | [`csms/board.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/board.ts) | [Board integration](/docs/ocpp-ws-board/integration) |
+| Chargers: Basic Auth, offline queue, `forProtocol` | [`stations/`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend/src/stations) | [Client options](/docs/ocpp-ws-io/api-reference#clientoptions) |
+
+## Standalone examples
+
+Each one runs on its own, from `apps/backend`:
+
+| Command | File | What it shows |
+| --- | --- | --- |
+| `bun run example:single` | [`single-usage.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/single-usage.ts) | Every typed pattern in one file |
+| `bun run example:modular` | [`modular-usage.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/modular-usage.ts) | The same patterns split into one module per version |
+| `bun run example:routing <name>` | [`routing.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/routing.ts) | Six [routing](/docs/ocpp-ws-io/routing) patterns |
+| `bun run example:clustering` | [`clustering.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/clustering.ts) | Two nodes sharing an adapter, as in [clustering](/docs/ocpp-ws-io/clustering) |
+| `bun run example:proxy` | [`proxy.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/proxy.ts) | A 1.6 charger and a 2.1 CSMS through the [protocol proxy](/docs/protocol-proxy) |
+
+The Redis adapter and the broker plugins (Kafka, MQTT, AMQP, webhooks, OpenTelemetry) need outside services, so the examples leave them out.

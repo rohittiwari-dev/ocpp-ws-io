@@ -7,6 +7,8 @@ description: Intercept and modify OCPP messages.
 
 The middleware system allows you to intercept, inspect, and modify OCPP messages (calls and results) as they flow through the client and server. It follows an onion-like execution model similar to Koa or Axios interceptors.
 
+The sample backend uses connection and RPC middleware: [`middleware.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/middleware.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 ## Basic Usage
 
 You can add middleware to both `OCPPServer` and `OCPPClient`.

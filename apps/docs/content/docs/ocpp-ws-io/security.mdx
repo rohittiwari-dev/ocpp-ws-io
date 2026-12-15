@@ -5,6 +5,8 @@ description: Configuring OCPP Security Profiles (0-3).
 
 `ocpp-ws-io` supports all OCPP security profiles out of the box.
 
+The sample backend checks profile 1 Basic Auth: [`auth.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/auth.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 The client checks its `securityProfile` when it is created and on `reconfigure()`, and throws rather than connect insecurely: profiles 2 and 3 need a `wss://` endpoint, profiles 1 and 2 a `password`, and profile 3 `tls.cert` and `tls.key`.
 
 ## Profile 0 — No Security (Development)

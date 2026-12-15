@@ -3,6 +3,7 @@
     "index",
     "comparison",
     "ocpp-ws-io/quick-start",
+    "ocpp-ws-io/examples",
     "ocpp-ws-io/routing",
     "ocpp-ws-io/system-design",
     "ocpp-ws-io/frameworks",

@@ -1,6 +1,12 @@
 import { createRouter, OCPPServer } from "ocpp-ws-io";
 
-/// handler route
+/**
+ * Routing patterns, one function each: routes per path, route middleware,
+ * auth per path, CORS per route, routers in their own module, a catch-all.
+ * Run one with `bun run example:routing <name>`; each listens on PORT (4000).
+ * @see https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/routing
+ */
+const PORT = Number(process.env.PORT ?? 4000);
 
 export const handlerRouteServer = async () => {
   const server = new OCPPServer({ protocols: ["ocpp1.6", "ocpp2.0.1"] });
@@ -20,7 +26,7 @@ export const handlerRouteServer = async () => {
     currentTime: new Date().toISOString(),
   }));
 
-  await server.listen(3000);
+  await server.listen(PORT);
 };
 
 export const RouterLevelMiddleware = async () => {
@@ -39,7 +45,7 @@ export const RouterLevelMiddleware = async () => {
     // Only SYS-* prefixed stations reach here
     client.handle("TriggerMessage", () => ({ status: "Accepted" }));
   });
-  await server.listen(3000);
+  await server.listen(PORT);
 };
 
 export const PathSpecificAuthentication = async () => {
@@ -82,7 +88,7 @@ export const PathSpecificAuthentication = async () => {
       status: "Accepted",
     };
   });
-  await server.listen(3000);
+  await server.listen(PORT);
 };
 
 export const RouterLevelCors = async () => {
@@ -111,10 +117,10 @@ export const RouterLevelCors = async () => {
     client.handle("TriggerMessage", () => ({ status: "Accepted" }));
   });
 
-  await server.listen(3000);
+  await server.listen(PORT);
 };
 
-export const modularRouting = () => {
+export const modularRouting = async () => {
   // Create a standalone router independent of the server
   const adminRouter = createRouter("/api/admin/*");
 
@@ -135,7 +141,7 @@ export const modularRouting = () => {
   const server = new OCPPServer({ protocols: ["ocpp1.6"] });
   // Attach the externally defined router back to the main server!
   server.attachRouters(adminRouter);
-  server.listen(3000);
+  await server.listen(PORT);
 };
 
 export const catchAllFallbacks = async () => {
@@ -177,5 +183,27 @@ export const catchAllFallbacks = async () => {
       client.handle("TriggerMessage", () => ({ status: "Accepted" }));
     });
 
-  server.listen(3000);
+  await server.listen(PORT);
 };
+
+const examples = {
+  handlerRouteServer,
+  RouterLevelMiddleware,
+  PathSpecificAuthentication,
+  RouterLevelCors,
+  modularRouting,
+  catchAllFallbacks,
+};
+
+if (import.meta.main) {
+  const name = process.argv[2] ?? "";
+  const example = Object.entries(examples).find(([key]) => key === name)?.[1];
+  if (!example) {
+    console.log(
+      `Usage: bun run example:routing <${Object.keys(examples).join(" | ")}>`,
+    );
+    process.exit(1);
+  }
+  await example();
+  console.log(`${name} listening on ws://localhost:${PORT}`);
+}

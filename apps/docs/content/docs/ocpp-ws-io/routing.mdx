@@ -9,6 +9,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 When building a Central System (CSMS) that manages hundreds or thousands of charging stations, maintaining all your message handlers in a single `server.on('client')` block can quickly become unmanageable.
 
+Six of these patterns run as they are: [`routing.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/routing.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 `ocpp-ws-io` provides an **Express-like router (`OCPPRouter`)** to help you modularize your connection handling, organize middleware, and split authentication logic into distinct segments.
 
 <Callout type="info">

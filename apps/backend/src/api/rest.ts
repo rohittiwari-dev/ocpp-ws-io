@@ -1,62 +1,101 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { OCPPServer } from "ocpp-ws-io";
+import { metrics } from "../csms/plugins.js";
+import type { Csms } from "../csms/server.js";
+import { readJsonBody, sendJson } from "./body.js";
+import { type CommandName, commands } from "./commands.js";
 
 /**
- * Handles traditional HTTP REST calls natively, without relying on Honso or Express.
+ * A REST API to drive the CSMS by hand:
+ *   GET  /api/stations                      connected chargers
+ *   GET  /api/stats                         server.stats()
+ *   GET  /api/metrics                       metricsPlugin snapshot
+ *   GET  /api/transactions                  open transactions
+ *   GET  /api/smart-charging                the engine's sessions
+ *   POST /api/stations/:identity/:command   one of the commands in commands.ts
+ *   POST /api/broadcast/heartbeat           TriggerMessage Heartbeat to every charger
+ * Error text stays in the server log; replies carry only what the charger answered.
  */
-export async function handleRestApi(
+export async function handleRest(
   req: IncomingMessage,
   res: ServerResponse,
-  ocppServer: OCPPServer,
+  csms: Csms,
 ): Promise<boolean> {
-  const url = new URL(req.url || "/", `http://${req.headers.host}`);
+  const { server, transactions, smartCharging } = csms;
+  const url = new URL(req.url ?? "/", "http://localhost");
+  const path = url.pathname;
 
-  // Endpoint: GET /api/stations
-  if (req.method === "GET" && url.pathname === "/api/stations") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    const clients = Array.from(ocppServer.clients).map((c) => ({
-      identity: c.identity,
-      ip: c.session?.ipAddress || "Unknown",
-      connectedAt: c.session?.connectedAt || Date.now(),
-    }));
-    res.end(JSON.stringify(clients));
-    return true; // Handled
+  if (req.method === "GET" && path === "/api/stations") {
+    sendJson(
+      res,
+      200,
+      [...server.clients].map((client) => ({
+        identity: client.identity,
+        protocol: client.protocol,
+        tenantId: client.session.tenantId ?? null,
+        connectedAt: client.session.connectedAt ?? null,
+      })),
+    );
+    return true;
+  }
+  if (req.method === "GET" && path === "/api/stats") {
+    sendJson(res, 200, server.stats());
+    return true;
+  }
+  if (req.method === "GET" && path === "/api/metrics") {
+    sendJson(res, 200, metrics.getMetrics());
+    return true;
+  }
+  if (req.method === "GET" && path === "/api/transactions") {
+    sendJson(res, 200, transactions.list());
+    return true;
+  }
+  if (req.method === "GET" && path === "/api/smart-charging") {
+    sendJson(res, 200, smartCharging.engine.getSnapshot());
+    return true;
   }
 
-  // Endpoint: POST /api/stations/:id/trigger
-  if (
-    req.method === "POST" &&
-    url.pathname.startsWith("/api/stations/") &&
-    url.pathname.endsWith("/trigger")
-  ) {
-    const parts = url.pathname.split("/");
-    const targetIdentity = parts[3]; // /api/stations/[targetIdentity]/trigger
+  if (req.method === "POST" && path === "/api/broadcast/heartbeat") {
+    const identities = [...server.clients].map((client) => client.identity);
+    const result = await server.broadcastBatch(identities, "TriggerMessage", {
+      requestedMessage: "Heartbeat",
+    });
+    sendJson(res, 200, result);
+    return true;
+  }
 
-    const client = Array.from(ocppServer.clients).find(
-      (c) => c.identity === targetIdentity,
-    );
-    if (!client) {
-      res.writeHead(404, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Station not connected" }));
+  const match = /^\/api\/stations\/([^/]+)\/([a-zA-Z]+)$/.exec(path);
+  if (req.method === "POST" && match) {
+    const identity = decodeURIComponent(match[1] ?? "");
+    const name = match[2] ?? "";
+    if (!isCommand(name)) {
+      sendJson(res, 404, {
+        error: `Unknown command. Use one of: ${Object.keys(commands).join(", ")}`,
+      });
       return true;
     }
-
-    try {
-      // Trigger a remote action: requesting the station to send a BootNotification
-      const response = await client.call("TriggerMessage", {
-        requestedMessage: "BootNotification",
-      });
-
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ success: true, response }));
-    } catch (err) {
-      // Keep error text and stack traces in the server log, not the response.
-      console.error(`TriggerMessage to ${targetIdentity} failed:`, err);
-      res.writeHead(500, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ error: "Trigger failed" }));
+    const client = server.getLocalClient(identity);
+    if (!client) {
+      sendJson(res, 404, { error: "Station not connected" });
+      return true;
     }
-    return true; // Handled
+    try {
+      const answer = await commands[name](client, await readJsonBody(req));
+      sendJson(res, 200, {
+        identity,
+        protocol: client.protocol,
+        command: name,
+        answer,
+      });
+    } catch (err) {
+      console.error(`[rest] ${name} to ${identity} failed:`, err);
+      sendJson(res, 502, { error: `${name} failed; see the server log` });
+    }
+    return true;
   }
 
-  return false; // Not handled
+  return false;
+}
+
+function isCommand(name: string): name is CommandName {
+  return Object.hasOwn(commands, name);
 }

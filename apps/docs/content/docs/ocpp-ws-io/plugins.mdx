@@ -7,6 +7,8 @@ description: Extend your OCPP server with built-in plugins for observability, se
 
 `ocpp-ws-io` ships **19 built-in plugins** organized into a 4-level power hierarchy. All plugins are imported from `ocpp-ws-io/plugins`.
 
+The sample backend registers eight built-in plugins and one of its own: [`plugins.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/plugins.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 ```typescript
 import { metricsPlugin, heartbeatPlugin, circuitBreakerPlugin } from "ocpp-ws-io/plugins";
 

@@ -7,6 +7,8 @@ description: Scale your OCPP server with Redis Streams and Pub/Sub.
 
 `ocpp-ws-io` includes a Redis adapter that allows you to scale your WebSocket server across multiple nodes (e.g., in Kubernetes or behind a load balancer).
 
+Two nodes sharing an adapter run in one process: [`clustering.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/clustering.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 ## Architecture
 
 The adapter uses a hybrid approach for maximum performance and reliability:
