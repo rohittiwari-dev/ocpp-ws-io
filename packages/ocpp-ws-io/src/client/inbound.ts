@@ -15,6 +15,7 @@ import {
   replyTo,
   resultPayload,
   UNREADABLE_ID_REPLY,
+  unknownTypeReply,
 } from "../core/frame-rules.js";
 import { runHandler } from "../core/handler-run.js";
 import { createRPCError } from "../core/util.js";
@@ -114,9 +115,8 @@ export function handleMessage(
     return;
   }
 
-  // A type number this protocol does not define is a bad message, answered
-  // with MessageTypeNotSupported (2.0.1 §4.4) under ID "-1": the frame's own
-  // ID is not read for a type the protocol does not define.
+  // A type number this protocol does not define is a bad message. Whether it
+  // is answered depends on the version (unknownTypeReply).
   if (!isKnownMessageType(client.protocol, messageType)) {
     onBadMessage(
       client,
@@ -124,7 +124,7 @@ export function handleMessage(
       new RPCMessageTypeNotSupportedError(
         `Unknown message type: ${messageType}`,
       ),
-      UNREADABLE_ID_REPLY,
+      unknownTypeReply(client.protocol),
     );
     return;
   }

@@ -100,6 +100,18 @@ export function isKnownMessageType(
 }
 
 /**
+ * The answer to a frame of a type the protocol does not define. OCPP-J 1.6
+ * §4.1.3: the receiver "SHALL ignore the message payload", and 1.6 has no
+ * error code for it, so nothing is sent. 2.0.1 and 2.1 answer
+ * MessageTypeNotSupported (§4.4) under ID "-1": the frame's own ID is not read.
+ */
+export function unknownTypeReply(
+  protocol: string | undefined,
+): BadMessageReply | undefined {
+  return protocol === "ocpp1.6" ? undefined : UNREADABLE_ID_REPLY;
+}
+
+/**
  * A malformed CALL gets a CALLERROR (Part 4 §4.2.3, "the call is received"),
  * and on OCPP 2.1 a malformed CALLRESULT gets a CALLRESULTERROR (2.1 Part 2
  * FR.06). Nothing else is answered — a CALLERROR in particular, since two

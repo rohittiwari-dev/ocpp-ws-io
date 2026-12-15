@@ -177,13 +177,11 @@ describe("OCPP message types", () => {
   });
 
   // A CALLERROR MessageTypeNotSupported under message ID "-1", counted as a
-  // bad message.
+  // bad message. On 1.6 it is counted but not answered (S5).
   describe("unknown message types", () => {
     const cases: Array<[Protocol, number]> = [
-      ["ocpp1.6", 9],
       ["ocpp2.0.1", 9],
       ["ocpp2.1", 9],
-      ["ocpp1.6", 6],
       ["ocpp2.0.1", 5],
       // SEND came with OCPP 2.1: before it, the RPC framework has 2 to 4 only.
       ["ocpp2.0.1", 6],
@@ -205,6 +203,23 @@ describe("OCPP message types", () => {
         expect(bad).toHaveLength(1);
       });
     }
+
+    // OCPP-J 1.6 §4.1.3: the receiver "SHALL ignore the message payload". The
+    // CALL after it is answered first, so nothing was sent for the unknown type.
+    it.each([9, 6])("ignores type %i on ocpp1.6 but counts it as a bad message (S5)", async (type) => {
+      const { ws, client, replies } = await rawCharger("ocpp1.6");
+      const bad: string[] = [];
+      client.on("badMessage", ({ error }) => bad.push(error.message));
+
+      ws.send(JSON.stringify([type, "u1", "Anything", {}]));
+      ws.send(JSON.stringify([2, "c1", "Anything", {}]));
+      await settle();
+
+      expect(replies.map((m) => m.slice(0, 3))).toEqual([
+        [4, "c1", "NotImplemented"],
+      ]);
+      expect(bad).toEqual([`Unknown message type: ${type}`]);
+    });
 
     it("counts unknown types toward maxBadMessages", async () => {
       const { ws, closeCode } = await rawCharger("ocpp1.6");

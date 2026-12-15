@@ -1251,11 +1251,20 @@ describe('BrowserOCPPClient', () => {
 			expect(badMessages.length).toBe(1);
 		});
 
-		// A bad message, answered MessageTypeNotSupported.
-		it('should emit badMessage for unknown message type', async () => {
+		// A bad message. OCPP-J 1.6 §4.1.3 says to ignore it, so it is not
+		// answered (S5): the answer to the CALL after it is the first frame back.
+		it('should emit badMessage for unknown message type, unanswered on 1.6', async () => {
 			let serverClient;
 			server.on('client', sc => {
 				serverClient = sc;
+			});
+			const received: string[] = [];
+			server.plugin({
+				name: 'recorder',
+				onBeforeReceive(_client, raw) {
+					received.push(String(raw));
+					return undefined;
+				},
 			});
 
 			client = new BrowserOCPPClient({
@@ -1272,9 +1281,12 @@ describe('BrowserOCPPClient', () => {
 			client.on('badMessage', (msg: unknown) => badMessages.push(msg));
 
 			serverClient!.sendRaw(JSON.stringify([99, 'id', 'payload']));
+			serverClient!.sendRaw(JSON.stringify([2, 'c1', 'Anything', {}]));
 			await new Promise(r => setTimeout(r, 100));
 
 			expect(badMessages).toHaveLength(1);
+			expect(received).toHaveLength(1);
+			expect(received[0]).toContain('[4,"c1","NotImplemented",');
 		});
 
 		// 1.6J §4.2.1 and 2.x §4.1.5 allow an absent payload to be sent as null.
