@@ -175,6 +175,7 @@ The types are the same in one file and across modules. Each helper takes the ver
 | `HandlerContextOf<V, M>` | A handler's context, for a function the handler calls. With several versions, checking `protocol` narrows `params` |
 | `RouteHandlerOf<V, M>` | A route handler that uses `ctx.client`, the connection, typed for `V`. Registered with a version, it fits a route for several versions. `RouterHandlerContext` names its context |
 | `OCPP16`, `OCPP201`, `OCPP21` | Each version's named request, response and enum types, such as `OCPP201.ChargingProfileType` |
+| `OCPP16Enums`, `OCPP201Enums`, `OCPP21Enums` (from `ocpp-ws-io/enums`) | Each named enum's values at runtime, such as `OCPP201Enums.MessageTriggerEnumType`. See [Enum values](#enum-values) |
 | `RPCErrorCode` | The CALLERROR codes, in both spellings. `createRPCError()` suggests them |
 | `createRouter(...).config({ protocols })` | A route in its own module, typed for the versions it accepts. The route negotiates only those, so its handlers never get another version |
 | `ServerListener<E, P>`, `ClientListener<E>` | An event listener in its own module |
@@ -226,6 +227,22 @@ await server.listen(3000);
 ```
 
 `OCPP16` names 1.6's nested objects and enums as OCPP 1.6 §7 does. The objects are `ChargingProfile`, `ChargingSchedule`, `ChargingSchedulePeriod`, `IdTagInfo`, `MeterValue`, `SampledValue`, `KeyValue` and `AuthorizationData`. The enums include `RegistrationStatus`, `AuthorizationStatus`, `ChargePointStatus`, `ChargePointErrorCode`, `Measurand`, `UnitOfMeasure` and `ChargingProfilePurposeType`. OCPP 2.0.1 and 2.1 add a `Type` or `EnumType` suffix, as in `OCPP201.ChargingProfileType` and `OCPP201.RegistrationStatusEnumType`.
+
+### Enum values
+
+The enum types hold no values. `ocpp-ws-io/enums` has them at runtime: `OCPP16Enums`, `OCPP201Enums` and `OCPP21Enums`, one list per named enum, in schema order. They come from the same OCA schemas as the types. Each list is frozen and typed by its enum, so it checks input before the input is used as that enum:
+
+```ts
+import { OCPP201Enums } from "ocpp-ws-io/enums";
+
+const trigger = OCPP201Enums.MessageTriggerEnumType.find(
+  (value) => value === body.message,
+);
+if (!trigger) throw new Error(`Unknown message: ${body.message}`);
+await client.call("TriggerMessage", { requestedMessage: trigger });
+```
+
+The subpath has no Node.js imports, so a front end can load it too. Neither `ocpp-ws-io` nor `ocpp-ws-io/browser` grows.
 
 ## Exact payloads
 
@@ -302,6 +319,8 @@ const answer = await server.sendToClient(
 );
 answer?.status; // "Accepted" | "Rejected" | "Scheduled", or undefined if not connected
 ```
+
+`client.protocol` is typed `P | undefined`, as on `OCPPClient`, which has no version until it connects. A server that declares `protocols` closes a connection with no shared version (1002) before `client` fires, so there it is always set. Check it to narrow the type: `if (!client.protocol) throw new Error("no version")`.
 
 A route may narrow the server's protocols; its connections and handlers are typed by the route's list:
 

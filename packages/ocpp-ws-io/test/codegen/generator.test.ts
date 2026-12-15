@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   extractMethods,
   extractSendMethods,
+  generateEnumsFile,
   generateVersionFile,
   type SchemaEntry,
   type VersionConfig,
@@ -122,6 +123,58 @@ describe("type generator", () => {
       "utf8",
     ).replace(/\r\n/g, "\n");
     expect(code).toBe(committed);
+  });
+
+  it.each(LIBRARY_VERSIONS)("src/generated holds the enum values it writes for $key (BX2)", (version) => {
+    const schema = readSchema(version.file);
+    const code = generateEnumsFile(
+      version,
+      extractMethods(schema),
+      extractSendMethods(schema),
+    );
+    const committed = readFileSync(
+      join(libraryDir, "src", "generated", `${version.key}-enums.ts`),
+      "utf8",
+    ).replace(/\r\n/g, "\n");
+    expect(code).toBe(committed);
+  });
+
+  it("lists each named enum's values, typed through the namespace (BX2)", () => {
+    const schema: SchemaEntry[] = [
+      {
+        $id: "urn:Ping.req",
+        type: "object",
+        properties: {
+          level: { type: "string", enum: ["Low", "High"] },
+          mode: { $ref: "#/definitions/ModeEnumType" },
+          count: { type: "integer" },
+        },
+        definitions: {
+          ModeEnumType: { type: "string", enum: ["On", "Off"] },
+        },
+      },
+      { $id: "urn:Ping.conf", type: "object", properties: {} },
+    ];
+    const code = generateEnumsFile(
+      {
+        ...vendor,
+        namespace: "Vendor",
+        inlineNames: { "PingRequest.level": "PingLevel" },
+      },
+      extractMethods(schema),
+    );
+    expect(code).toContain('import type { Vendor } from "./vendor.js";');
+    expect(code).toContain("export const VendorEnums = Object.freeze({");
+    expect(code).toContain(
+      '  ModeEnumType: Object.freeze<Vendor.ModeEnumType[]>(["On", "Off"]),',
+    );
+    expect(code).toContain(
+      '  PingLevel: Object.freeze<Vendor.PingLevel[]>(["Low", "High"]),',
+    );
+    expect(code).not.toContain("count");
+    expect(() => generateEnumsFile(vendor, extractMethods(schema))).toThrow(
+      "vendor: enum values need a namespace",
+    );
   });
 
   it("declares the types in a namespace; the maps stay top-level interfaces (BX6)", () => {

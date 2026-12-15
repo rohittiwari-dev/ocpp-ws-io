@@ -8,7 +8,8 @@
  * runs it.
  *
  * Usage:  node scripts/generate-types.js   (or: npm run generate)
- * Output: src/generated/ocpp16.ts, ocpp201.ts, ocpp21.ts, index.ts
+ * Output: src/generated/ocpp16.ts, ocpp201.ts, ocpp21.ts, index.ts, and
+ *         each version's enum values, ocpp16-enums.ts and so on
  */
 
 const path = require("node:path");

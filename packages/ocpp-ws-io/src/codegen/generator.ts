@@ -383,6 +383,92 @@ function generateInterface(
   return lines;
 }
 
+// ── Named Definitions ──────────────────────────────────────────
+
+/**
+ * Every named type of one protocol: the definitions its schemas share, then
+ * the inline objects and enums `inlineNames` names. Also gives the methods,
+ * with those inline types as references to their names.
+ */
+function namedDefinitions(
+  version: VersionConfig,
+  schemaMethods: Map<string, MethodSchemas>,
+  sendMethods: Map<string, SchemaEntry>,
+): {
+  definitions: Map<string, SchemaEntry>;
+  methods: Map<string, MethodSchemas>;
+} {
+  const definitions = new Map<string, SchemaEntry>();
+  const entryGroups = [
+    ...[...schemaMethods.values()].map((s) => [s.request, s.response]),
+    ...[...sendMethods.values()].map((entry) => [entry]),
+  ];
+  for (const entries of entryGroups) {
+    for (const entry of entries) {
+      if (!entry?.definitions) continue;
+      for (const [defName, defSchema] of Object.entries(entry.definitions)) {
+        // Use first occurrence (schemas often duplicate definitions)
+        if (!definitions.has(defName)) {
+          definitions.set(defName, defSchema);
+        }
+      }
+    }
+  }
+
+  const { inlineNames } = version;
+  const methods = inlineNames
+    ? new Map(
+        [...schemaMethods].map(([name, schemas]) => [
+          name,
+          nameMethodObjects(name, schemas, inlineNames, definitions),
+        ]),
+      )
+    : schemaMethods;
+  return { definitions, methods };
+}
+
+// ── Generate Enum Values ───────────────────────────────────────
+
+/**
+ * The values of each named string enum of one protocol, as the frozen object
+ * `<namespace>Enums` of frozen lists, in schema order. Each list is typed by
+ * its enum through the version's namespace, so code can check input against
+ * it before using the input as that enum.
+ */
+export function generateEnumsFile(
+  version: VersionConfig,
+  schemaMethods: Map<string, MethodSchemas>,
+  sendMethods: Map<string, SchemaEntry> = new Map(),
+): string {
+  const ns = version.namespace;
+  if (!ns) throw new Error(`${version.key}: enum values need a namespace`);
+  const { definitions } = namedDefinitions(version, schemaMethods, sendMethods);
+  const entries = [...definitions].flatMap(([name, schema]) =>
+    schema.type === "string" && schema.enum
+      ? [
+          `  ${name}: Object.freeze<${ns}.${name}[]>([${schema.enum
+            .map((value) => JSON.stringify(value))
+            .join(", ")}]),`,
+        ]
+      : [],
+  );
+  return [
+    `// Auto-generated from ${version.file} — DO NOT EDIT`,
+    "/* eslint-disable */",
+    "",
+    `import type { ${ns} } from "./${version.key}.js";`,
+    "",
+    "/**",
+    ` * The values of each named enum of ${version.protocol}, in schema order.`,
+    " * Each list is frozen and typed by its enum.",
+    " */",
+    `export const ${ns}Enums = Object.freeze({`,
+    ...entries,
+    "});",
+    "",
+  ].join("\n");
+}
+
 // ── Generate Version File ──────────────────────────────────────
 
 /**
@@ -402,34 +488,12 @@ export function generateVersionFile(
     "",
   );
 
-  // Collect all definitions across all schema entries
-  const allDefinitions = new Map<string, SchemaEntry>();
-  const entryGroups = [
-    ...[...schemaMethods.values()].map((s) => [s.request, s.response]),
-    ...[...sendMethods.values()].map((entry) => [entry]),
-  ];
-  for (const entries of entryGroups) {
-    for (const entry of entries) {
-      if (!entry?.definitions) continue;
-      for (const [defName, defSchema] of Object.entries(entry.definitions)) {
-        // Use first occurrence (schemas often duplicate definitions)
-        if (!allDefinitions.has(defName)) {
-          allDefinitions.set(defName, defSchema);
-        }
-      }
-    }
-  }
-
-  const { inlineNames } = version;
+  const { definitions: allDefinitions, methods } = namedDefinitions(
+    version,
+    schemaMethods,
+    sendMethods,
+  );
   const asAlias = version.typeAliases === true;
-  const methods = inlineNames
-    ? new Map(
-        [...schemaMethods].map(([name, schemas]) => [
-          name,
-          nameMethodObjects(name, schemas, inlineNames, allDefinitions),
-        ]),
-      )
-    : schemaMethods;
 
   // Shared types
   if (allDefinitions.size > 0) {

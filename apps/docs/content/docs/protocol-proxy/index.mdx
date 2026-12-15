@@ -127,7 +127,58 @@ The `OCPPProtocolProxy` is an `EventEmitter`. It manages the lifecycle of connec
 | `sessionStore` | `ISessionStore` | ❌ | Custom session store (defaults to `InMemorySessionStore`) |
 | `sessionTtlMs` | `number` | ❌ | How long a charger's session is kept after it disconnects (default `604800000`, a week). `0` clears it at once; `Infinity` never clears it. See [Across reconnects](#across-reconnects) |
 | `middlewares` | `ProxyMiddleware[]` | ❌ | Array of middleware functions |
+| `upstream` | `ProxyUpstreamOptions \| (charger) => ProxyUpstreamOptions` | ❌ | Options for the connection to the CSMS, opened per charger: `password`, `securityProfile`, `tls`, `headers`, `logging`. A function gets the charger's `identity`, `protocol` and own Basic Auth `password`. See [A secured CSMS](#a-secured-csms) |
 | `validateTranslations` | `"warn" \| "refuse"` | ❌ | Check each translated call and answer against the schema of the version it is sent in. A mismatch emits `invalidTranslation`. `"warn"` sends it anyway; `"refuse"` answers its sender `InternalError` instead. Off by default |
+
+</Step>
+
+<Step>
+
+### A secured CSMS
+
+The proxy opens one connection to the CSMS per charger, under the charger's
+identity. A CSMS under security profile 1 or 2 checks that identity as the
+Basic Auth username, with the password it set for that charger. Profile 2 also
+needs `wss://`, and profile 3 a client certificate in `tls`. Pass these in
+`upstream`:
+
+```typescript title="proxy.ts"
+import { SecurityProfile } from "ocpp-ws-io";
+import { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
+
+// The password the CSMS set for each charger, loaded before the proxy starts.
+const credentials = new Map(await db.loadStationPasswords());
+
+const proxy = new OCPPProtocolProxy({
+  upstreamEndpoint: "wss://csms.example.com/ocpp",
+  upstreamProtocol: "ocpp2.1",
+  upstream: ({ identity }) => ({
+    securityProfile: SecurityProfile.TLS_BASIC_AUTH,
+    password: credentials.get(identity),
+    logging: false,
+  }),
+});
+
+proxy.on("upstreamError", (err, identity) => {
+  console.error(`[proxy] CSMS refused ${identity}: ${err.message}`);
+});
+```
+
+- **The function runs once per charger connection**, before the proxy connects
+  upstream. It is synchronous: load credentials from a database before the
+  proxy starts, or keep them in memory.
+- **To pass on the password the charger sent the proxy**, return the
+  function's `password`:
+  `upstream: ({ password }) => ({ securityProfile: SecurityProfile.TLS_BASIC_AUTH, password })`.
+  This works when the charger and the CSMS share it. The CSMS then checks it,
+  and the proxy sees it in clear, as it sees every message. A charger that
+  sends none gets `upstreamError` and 1013: profiles 1 and 2 need a password.
+- **When the connection cannot open**, the proxy emits `upstreamError` and
+  closes the charger with 1013 (Try Again Later), so the charger retries later.
+  The error says why, such as `Unexpected HTTP response: 401`, without the
+  password.
+- **Logging.** Each connection to the CSMS logs as an `OCPPClient` does.
+  `logging: false` turns that off.
 
 </Step>
 
@@ -661,6 +712,7 @@ class MyCustomAdapter implements ITransportAdapter {
 | `disconnect` | `(identity: string) => void` | EVSE disconnects |
 | `translationError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Translation mapper threw |
 | `middlewareError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Middleware threw |
+| `upstreamError` | `(error: Error, identity: string) => void` | The connection to the CSMS for a charger could not open: the CSMS refused it (such as HTTP 401), it failed, or `upstream` threw or gave options the client refuses. The proxy closes the charger with 1013 |
 | `invalidTranslation` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | With `validateTranslations`, a translated message does not match its version's schema. `error.message` names the action, the version and the field |
 
 <Callout type="warn">

@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   extractMethods,
   extractSendMethods,
+  generateEnumsFile,
   generateVersionFile,
   type SchemaEntry,
   type VersionConfig,
@@ -189,6 +190,10 @@ export function generateLibraryTypes(packageDir: string): void {
     const sendMethods = extractSendMethods(schema);
     const code = generateVersionFile(version, methods, sendMethods);
     writeFileSync(join(outDir, `${version.key}.ts`), code);
+    writeFileSync(
+      join(outDir, `${version.key}-enums.ts`),
+      generateEnumsFile(version, methods, sendMethods),
+    );
     const sendNote = sendMethods.size
       ? `, ${sendMethods.size} SEND messages`
       : "";

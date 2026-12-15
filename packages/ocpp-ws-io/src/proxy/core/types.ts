@@ -4,6 +4,7 @@ import type {
   OCPPRequestType,
   OCPPResponseType,
 } from "../../generated/index.js";
+import type { ClientOptions } from "../../types/client.js";
 import type { ISessionStore } from "./session.js";
 
 export enum MessageType {
@@ -226,7 +227,34 @@ export interface IConnection {
    * it, the charger stays connected and its calls fail until it reconnects.
    */
   close?(code: number, reason: string): Promise<void>;
+  /**
+   * Optional. The Basic Auth password the charger connected with. The proxy
+   * hands it to an `upstream` function, which may pass it on to the CSMS.
+   */
+  password?: Buffer | undefined;
 }
+
+/** The charger the proxy opens a connection to the CSMS for. */
+export interface ProxyUpstreamCharger {
+  identity: string;
+  /** The version the charger connected with. */
+  protocol: string;
+  /** The Basic Auth password the charger connected with, if it sent one. */
+  password: Buffer | undefined;
+}
+
+/**
+ * Options for the proxy's connection to the CSMS for one charger, as on
+ * `OCPPClient`. The proxy sets the endpoint, the version, and the identity,
+ * which is the charger's. Under security profiles 1 and 2 the CSMS checks
+ * that identity as the Basic Auth username, with `password`. Profiles 2 and 3
+ * need a `wss://` endpoint, and profile 3 a client certificate in `tls`.
+ */
+export type ProxyUpstreamOptions = {
+  [K in "securityProfile" | "password" | "tls" | "headers" | "logging"]?:
+    | ClientOptions[K]
+    | undefined;
+};
 
 export interface ITransportAdapter {
   listen(onConnection: (connection: IConnection) => void): Promise<void>;

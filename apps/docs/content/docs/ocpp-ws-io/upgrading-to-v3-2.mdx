@@ -57,9 +57,9 @@ These are opt-in, and their defaults keep 3.1's behaviour:
 - `offlineQueue` on `BrowserOCPPClient`.
 - Addresses and CIDR ranges for `trustProxy`.
 - `verifyClientCertIdentity` and `tls.crl` for profile 3.
-- The proxy's `validateTranslations`.
+- The proxy's `validateTranslations`, and `upstream` for a CSMS that needs credentials or TLS.
 - `ocpp --yes`.
 
-Also new: `broadcastBatch()` resolves with a result per identity, and there are types for handlers written apart from `handle()`. A handler registered without a version narrows `params` when it checks `protocol`, an enum member works as an action, and `OCPP16` names 1.6's enums.
+Also new: `broadcastBatch()` resolves with a result per identity, and there are types for handlers written apart from `handle()`. A handler registered without a version narrows `params` when it checks `protocol`, an enum member works as an action, and `OCPP16` names 1.6's enums. `ocpp-ws-io/enums` has each named enum's values at runtime.
 
 The full list is in the [CHANGELOG](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/packages/ocpp-ws-io/CHANGELOG.md).

@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 import { OCPPClient } from "../client/client.js";
 import { RPCGenericError, RPCInternalError } from "../core/errors.js";
+import { withoutUndefined } from "../core/options.js";
 import { unchecked } from "../core/unchecked.js";
 import { getStandardValidator } from "../core/validation/standard-validators.js";
 import type { OCPPProtocol } from "../types/protocol.js";
@@ -16,6 +17,8 @@ import {
   type MiddlewarePhase,
   type OCPPMessage,
   type ProxyMiddleware,
+  type ProxyUpstreamCharger,
+  type ProxyUpstreamOptions,
   type TranslationContext,
   type TranslationMap,
 } from "./core/types.js";
@@ -53,6 +56,17 @@ export interface OCPPProtocolProxyOptions {
    * not send it, and answers its sender `InternalError`. Off by default.
    */
   validateTranslations?: "warn" | "refuse";
+  /**
+   * Options for the connection to the CSMS that the proxy opens for each
+   * charger: `password`, `securityProfile`, `tls`, `headers` and
+   * `logging`. A function gets the charger's identity, version and own Basic
+   * Auth password, so each charger connects with its own credentials. If it
+   * throws, or the CSMS refuses the connection, the proxy emits
+   * `upstreamError` and closes the charger with 1013.
+   */
+  upstream?:
+    | ProxyUpstreamOptions
+    | ((charger: ProxyUpstreamCharger) => ProxyUpstreamOptions);
 }
 
 export class OCPPProtocolProxy extends EventEmitter {
@@ -124,6 +138,48 @@ export class OCPPProtocolProxy extends EventEmitter {
     const sourceProtocol = evseConnection.protocol;
     const targetProtocol = this.options.upstreamProtocol;
 
+    // OCPP 2.0.1 Part 4 §6.3: when the CSMS connection is lost, close the
+    // charger's, so that it queues its messages as it would without a proxy.
+    const closeCharger = () => {
+      if (this.closing) return;
+      void evseConnection
+        .close?.(CSMS_LOST_CODE, "CSMS connection lost")
+        ?.catch(() => {});
+    };
+    const upstreamFailed = (err: unknown) => {
+      if (this.closing) return;
+      const error = err instanceof Error ? err : new Error(String(err));
+      this.emit("upstreamError", error, identity);
+      closeCharger();
+    };
+
+    // The client refuses options that break its security profile, such as
+    // profile 1 without a password, so it is built inside the try too.
+    let upstreamClient: OCPPClient;
+    try {
+      const option = this.options.upstream;
+      const upstream: ProxyUpstreamOptions =
+        typeof option === "function"
+          ? option({
+              identity,
+              protocol: sourceProtocol,
+              password: evseConnection.password,
+            })
+          : (option ?? {});
+      upstreamClient = new OCPPClient({
+        ...withoutUndefined(upstream),
+        endpoint: this.options.upstreamEndpoint,
+        protocols: [targetProtocol],
+        identity,
+        strictMode: false,
+        // The charger reconnects instead, through a new upstream connection.
+        reconnect: false,
+      });
+    } catch (err) {
+      upstreamFailed(err);
+      return;
+    }
+
     const context: TranslationContext = {
       identity,
       sourceProtocol,
@@ -137,27 +193,15 @@ export class OCPPProtocolProxy extends EventEmitter {
 
     this.emit("connection", identity, sourceProtocol);
 
-    const upstreamClient = new OCPPClient({
-      endpoint: this.options.upstreamEndpoint,
-      protocols: [targetProtocol],
-      identity,
-      strictMode: false,
-      // The charger reconnects instead, through a new upstream connection.
-      reconnect: false,
-    });
     this.clients.set(identity, upstreamClient);
 
-    // OCPP 2.0.1 Part 4 §6.3: when the CSMS connection is lost, close the
-    // charger's, so that it queues its messages as it would without a proxy.
-    const closeCharger = () => {
-      if (this.closing) return;
-      void evseConnection
-        .close?.(CSMS_LOST_CODE, "CSMS connection lost")
-        ?.catch(() => {});
-    };
     upstreamClient.on("close", closeCharger);
+    // A charger that leaves while this connects closes it: not a failure.
+    let chargerGone = false;
     const connectionPromise = upstreamClient.connect();
-    connectionPromise.catch(closeCharger);
+    connectionPromise.catch((err: unknown) => {
+      if (!chargerGone) upstreamFailed(err);
+    });
 
     // ─── EVSE -> CSMS (Upstream) ───
     evseConnection.onMessage(async (msg) => {
@@ -441,6 +485,7 @@ export class OCPPProtocolProxy extends EventEmitter {
 
     // ─── Cleanup on disconnect ───
     evseConnection.onClose(() => {
+      chargerGone = true;
       upstreamClient.close();
       // A newer connection from the same charger owns its session.
       if (this.clients.get(identity) === upstreamClient) {

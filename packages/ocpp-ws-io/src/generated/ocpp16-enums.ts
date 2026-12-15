@@ -1,0 +1,60 @@
+// Auto-generated from ocpp1_6.json — DO NOT EDIT
+/* eslint-disable */
+
+import type { OCPP16 } from "./ocpp16.js";
+
+/**
+ * The values of each named enum of ocpp1.6, in schema order.
+ * Each list is frozen and typed by its enum.
+ */
+export const OCPP16Enums = Object.freeze({
+  CertificateSignedStatusEnumType: Object.freeze<OCPP16.CertificateSignedStatusEnumType[]>(["Accepted", "Rejected"]),
+  HashAlgorithmEnumType: Object.freeze<OCPP16.HashAlgorithmEnumType[]>(["SHA256", "SHA384", "SHA512"]),
+  DeleteCertificateStatusEnumType: Object.freeze<OCPP16.DeleteCertificateStatusEnumType[]>(["Accepted", "Failed", "NotFound"]),
+  MessageTriggerEnumType: Object.freeze<OCPP16.MessageTriggerEnumType[]>(["BootNotification", "LogStatusNotification", "FirmwareStatusNotification", "Heartbeat", "MeterValues", "SignChargePointCertificate", "StatusNotification"]),
+  TriggerMessageStatusEnumType: Object.freeze<OCPP16.TriggerMessageStatusEnumType[]>(["Accepted", "Rejected", "NotImplemented"]),
+  CertificateUseEnumType: Object.freeze<OCPP16.CertificateUseEnumType[]>(["CentralSystemRootCertificate", "ManufacturerRootCertificate"]),
+  GetInstalledCertificateStatusEnumType: Object.freeze<OCPP16.GetInstalledCertificateStatusEnumType[]>(["Accepted", "NotFound"]),
+  LogEnumType: Object.freeze<OCPP16.LogEnumType[]>(["DiagnosticsLog", "SecurityLog"]),
+  LogStatusEnumType: Object.freeze<OCPP16.LogStatusEnumType[]>(["Accepted", "Rejected", "AcceptedCanceled"]),
+  InstallCertificateStatusEnumType: Object.freeze<OCPP16.InstallCertificateStatusEnumType[]>(["Accepted", "Failed", "Rejected"]),
+  UploadLogStatusEnumType: Object.freeze<OCPP16.UploadLogStatusEnumType[]>(["BadMessage", "Idle", "NotSupportedOperation", "PermissionDenied", "Uploaded", "UploadFailure", "Uploading"]),
+  GenericStatusEnumType: Object.freeze<OCPP16.GenericStatusEnumType[]>(["Accepted", "Rejected"]),
+  FirmwareStatusEnumType: Object.freeze<OCPP16.FirmwareStatusEnumType[]>(["Downloaded", "DownloadFailed", "Downloading", "DownloadScheduled", "DownloadPaused", "Idle", "InstallationFailed", "Installing", "Installed", "InstallRebooting", "InstallScheduled", "InstallVerificationFailed", "InvalidSignature", "SignatureVerified"]),
+  UpdateFirmwareStatusEnumType: Object.freeze<OCPP16.UpdateFirmwareStatusEnumType[]>(["Accepted", "Rejected", "AcceptedCanceled", "InvalidCertificate", "RevokedCertificate"]),
+  AuthorizationStatus: Object.freeze<OCPP16.AuthorizationStatus[]>(["Accepted", "Blocked", "Expired", "Invalid", "ConcurrentTx"]),
+  RegistrationStatus: Object.freeze<OCPP16.RegistrationStatus[]>(["Accepted", "Pending", "Rejected"]),
+  CancelReservationStatus: Object.freeze<OCPP16.CancelReservationStatus[]>(["Accepted", "Rejected"]),
+  AvailabilityType: Object.freeze<OCPP16.AvailabilityType[]>(["Inoperative", "Operative"]),
+  AvailabilityStatus: Object.freeze<OCPP16.AvailabilityStatus[]>(["Accepted", "Rejected", "Scheduled"]),
+  ConfigurationStatus: Object.freeze<OCPP16.ConfigurationStatus[]>(["Accepted", "Rejected", "RebootRequired", "NotSupported"]),
+  ClearCacheStatus: Object.freeze<OCPP16.ClearCacheStatus[]>(["Accepted", "Rejected"]),
+  ChargingProfilePurposeType: Object.freeze<OCPP16.ChargingProfilePurposeType[]>(["ChargePointMaxProfile", "TxDefaultProfile", "TxProfile"]),
+  ClearChargingProfileStatus: Object.freeze<OCPP16.ClearChargingProfileStatus[]>(["Accepted", "Unknown"]),
+  DataTransferStatus: Object.freeze<OCPP16.DataTransferStatus[]>(["Accepted", "Rejected", "UnknownMessageId", "UnknownVendorId"]),
+  DiagnosticsStatus: Object.freeze<OCPP16.DiagnosticsStatus[]>(["Idle", "Uploaded", "UploadFailed", "Uploading"]),
+  FirmwareStatus: Object.freeze<OCPP16.FirmwareStatus[]>(["Downloaded", "DownloadFailed", "Downloading", "Idle", "InstallationFailed", "Installing", "Installed"]),
+  ChargingRateUnitType: Object.freeze<OCPP16.ChargingRateUnitType[]>(["A", "W"]),
+  GetCompositeScheduleStatus: Object.freeze<OCPP16.GetCompositeScheduleStatus[]>(["Accepted", "Rejected"]),
+  ReadingContext: Object.freeze<OCPP16.ReadingContext[]>(["Interruption.Begin", "Interruption.End", "Sample.Clock", "Sample.Periodic", "Transaction.Begin", "Transaction.End", "Trigger", "Other"]),
+  ValueFormat: Object.freeze<OCPP16.ValueFormat[]>(["Raw", "SignedData"]),
+  Measurand: Object.freeze<OCPP16.Measurand[]>(["Energy.Active.Export.Register", "Energy.Active.Import.Register", "Energy.Reactive.Export.Register", "Energy.Reactive.Import.Register", "Energy.Active.Export.Interval", "Energy.Active.Import.Interval", "Energy.Reactive.Export.Interval", "Energy.Reactive.Import.Interval", "Power.Active.Export", "Power.Active.Import", "Power.Offered", "Power.Reactive.Export", "Power.Reactive.Import", "Power.Factor", "Current.Import", "Current.Export", "Current.Offered", "Voltage", "Frequency", "Temperature", "SoC", "RPM"]),
+  Phase: Object.freeze<OCPP16.Phase[]>(["L1", "L2", "L3", "N", "L1-N", "L2-N", "L3-N", "L1-L2", "L2-L3", "L3-L1"]),
+  Location: Object.freeze<OCPP16.Location[]>(["Cable", "EV", "Inlet", "Outlet", "Body"]),
+  UnitOfMeasure: Object.freeze<OCPP16.UnitOfMeasure[]>(["Wh", "kWh", "varh", "kvarh", "W", "kW", "VA", "kVA", "var", "kvar", "A", "V", "K", "Celcius", "Celsius", "Fahrenheit", "Percent"]),
+  ChargingProfileKindType: Object.freeze<OCPP16.ChargingProfileKindType[]>(["Absolute", "Recurring", "Relative"]),
+  RecurrencyKindType: Object.freeze<OCPP16.RecurrencyKindType[]>(["Daily", "Weekly"]),
+  RemoteStartStopStatus: Object.freeze<OCPP16.RemoteStartStopStatus[]>(["Accepted", "Rejected"]),
+  ReservationStatus: Object.freeze<OCPP16.ReservationStatus[]>(["Accepted", "Faulted", "Occupied", "Rejected", "Unavailable"]),
+  ResetType: Object.freeze<OCPP16.ResetType[]>(["Hard", "Soft"]),
+  ResetStatus: Object.freeze<OCPP16.ResetStatus[]>(["Accepted", "Rejected"]),
+  UpdateType: Object.freeze<OCPP16.UpdateType[]>(["Differential", "Full"]),
+  UpdateStatus: Object.freeze<OCPP16.UpdateStatus[]>(["Accepted", "Failed", "NotSupported", "VersionMismatch"]),
+  ChargingProfileStatus: Object.freeze<OCPP16.ChargingProfileStatus[]>(["Accepted", "Rejected", "NotSupported"]),
+  ChargePointErrorCode: Object.freeze<OCPP16.ChargePointErrorCode[]>(["ConnectorLockFailure", "EVCommunicationError", "GroundFailure", "HighTemperature", "InternalError", "LocalListConflict", "NoError", "OtherError", "OverCurrentFailure", "PowerMeterFailure", "PowerSwitchFailure", "ReaderFailure", "ResetFailure", "UnderVoltage", "OverVoltage", "WeakSignal"]),
+  ChargePointStatus: Object.freeze<OCPP16.ChargePointStatus[]>(["Available", "Preparing", "Charging", "SuspendedEVSE", "SuspendedEV", "Finishing", "Reserved", "Unavailable", "Faulted"]),
+  Reason: Object.freeze<OCPP16.Reason[]>(["EmergencyStop", "EVDisconnected", "HardReset", "Local", "Other", "PowerLoss", "Reboot", "Remote", "SoftReset", "UnlockCommand", "DeAuthorized"]),
+  MessageTrigger: Object.freeze<OCPP16.MessageTrigger[]>(["BootNotification", "DiagnosticsStatusNotification", "FirmwareStatusNotification", "Heartbeat", "MeterValues", "StatusNotification"]),
+  TriggerMessageStatus: Object.freeze<OCPP16.TriggerMessageStatus[]>(["Accepted", "Rejected", "NotImplemented"]),
+  UnlockStatus: Object.freeze<OCPP16.UnlockStatus[]>(["Unlocked", "UnlockFailed", "NotSupported"]),
+});

@@ -11,6 +11,7 @@ const nodeEntries = {
   index: "src/index.ts",
   "adapters/redis": "src/adapters/redis/index.ts",
   logger: "src/logger/index.ts",
+  enums: "src/enums/index.ts",
   plugins: "src/plugins/index.ts",
   express: "src/frameworks/express/index.ts",
   nestjs: "src/frameworks/nestjs/index.ts",

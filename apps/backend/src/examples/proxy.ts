@@ -36,6 +36,8 @@ await csms.listen(CSMS_PORT);
 const proxy = new OCPPProtocolProxy({
   upstreamEndpoint: `ws://localhost:${CSMS_PORT}`,
   upstreamProtocol: "ocpp2.1",
+  // The connection to the CSMS per charger: credentials, TLS and logging.
+  upstream: { logging: false },
 });
 proxy.translate(presets.ocpp16_to_ocpp21);
 proxy.on("connection", (identity, protocol) =>

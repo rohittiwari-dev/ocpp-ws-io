@@ -15,6 +15,7 @@ import {
 export class OcppWsIoConnection implements IConnection {
   public identity: string;
   public protocol: string;
+  public password?: Buffer | undefined;
   private messageHandler?: (
     message: OCPPMessage,
   ) => Promise<OCPPMessage | undefined>;
@@ -145,8 +146,9 @@ export class OcppWsIoAdapter implements ITransportAdapter {
     }
     this.server = server;
 
-    server.on("client", (client: OCPPClient) => {
+    server.on("client", (client) => {
       const conn = new OcppWsIoConnection(client);
+      conn.password = client.handshake.password;
       onConnection(conn);
     });
     this.httpServer = await server.listen(options.port);

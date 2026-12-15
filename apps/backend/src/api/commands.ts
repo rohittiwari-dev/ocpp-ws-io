@@ -1,4 +1,5 @@
-import type { JsonObject, OCPP16, OCPP201, OCPPServerClient } from "ocpp-ws-io";
+import type { JsonObject, OCPPServerClient } from "ocpp-ws-io";
+import { OCPP16Enums, OCPP201Enums } from "ocpp-ws-io/enums";
 import type { CsmsProtocol } from "../csms/protocols.js";
 import { intField, oneOf, stringField } from "./body.js";
 
@@ -16,29 +17,6 @@ function versionOf(client: Charger): CsmsProtocol {
     throw new Error(`${client.identity} has no negotiated version`);
   return client.protocol;
 }
-
-// BX2: the enum types have no runtime values, so input checks list them again.
-const TRIGGERS_16 = [
-  "BootNotification",
-  "DiagnosticsStatusNotification",
-  "FirmwareStatusNotification",
-  "Heartbeat",
-  "MeterValues",
-  "StatusNotification",
-] as const satisfies readonly OCPP16.MessageTrigger[];
-const TRIGGERS_201 = [
-  "BootNotification",
-  "LogStatusNotification",
-  "FirmwareStatusNotification",
-  "Heartbeat",
-  "MeterValues",
-  "SignChargingStationCertificate",
-  "SignV2GCertificate",
-  "StatusNotification",
-  "TransactionEvent",
-  "SignCombinedCertificate",
-  "PublishFirmwareStatusNotification",
-] as const satisfies readonly OCPP201.MessageTriggerEnumType[];
 
 export const commands = {
   /** body: { hard?: boolean } */
@@ -64,12 +42,22 @@ export const commands = {
     switch (version) {
       case "ocpp1.6":
         return client.call("ocpp1.6", "TriggerMessage", {
-          requestedMessage: oneOf(body, "message", TRIGGERS_16, "Heartbeat"),
+          requestedMessage: oneOf(
+            body,
+            "message",
+            OCPP16Enums.MessageTrigger,
+            "Heartbeat",
+          ),
         });
       case "ocpp2.0.1":
       case "ocpp2.1":
         return client.call(version, "TriggerMessage", {
-          requestedMessage: oneOf(body, "message", TRIGGERS_201, "Heartbeat"),
+          requestedMessage: oneOf(
+            body,
+            "message",
+            OCPP201Enums.MessageTriggerEnumType,
+            "Heartbeat",
+          ),
         });
     }
   },
