@@ -177,6 +177,12 @@ proxy.on("upstreamError", (err, identity) => {
   closes the charger with 1013 (Try Again Later), so the charger retries later.
   The error says why, such as `Unexpected HTTP response: 401`, without the
   password.
+- **TLS.** `tls` takes the same options as on `OCPPClient`. Certificate checks
+  stay on: a CSMS certificate from a private CA needs `tls: { ca }`, and one the
+  proxy does not trust is an `upstreamError`. Under profile 3, `tls: { cert, key }`
+  is the certificate the CSMS checks. A CSMS that ties the certificate to the
+  identity (as `verifyClientCertIdentity` does) needs one per charger: return it
+  from the function.
 - **Logging.** Each connection to the CSMS logs as an `OCPPClient` does.
   `logging: false` turns that off.
 

@@ -1,8 +1,10 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
+import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
 import { OCPPClient } from "../../src/client/client.js";
-import { SecurityProfile } from "../../src/index.js";
+import { SecurityProfile, type TLSOptions } from "../../src/index.js";
 import { OcppWsIoAdapter } from "../../src/proxy/adapters/ocpp-ws-io.adapter.js";
 import { presets } from "../../src/proxy/presets/index.js";
 import {
@@ -24,6 +26,21 @@ const SETTLE_MS = 100;
 
 const sha256 = (value: Buffer) => createHash("sha256").update(value).digest();
 
+/** Self-signed certificates for localhost, used only by tests. */
+const fixture = (name: string) =>
+  readFileSync(join(__dirname, "..", "fixtures", "tls", name));
+const CSMS_CERT = { cert: fixture("ecdsa.crt"), key: fixture("ecdsa.key") };
+const PROXY_CERT = { cert: fixture("rsa.crt"), key: fixture("rsa.key") };
+
+interface CsmsOptions {
+  /** The CSMS's handshakes wait for it. */
+  gate?: Promise<void>;
+  /** Profile 1 by default. */
+  securityProfile?: SecurityProfile;
+  /** The CSMS serves `wss://` with these. */
+  tls?: TLSOptions;
+}
+
 /**
  * N5: the proxy connected to the CSMS with no credentials, so a CSMS under
  * security profile 1, 2 or 3 could not be reached through it. Under profiles
@@ -37,19 +54,25 @@ describe("N5: the proxy's connection to the CSMS takes credentials", () => {
     await Promise.allSettled(closers.splice(0).reverse().map((close) => close()));
   });
 
-  /**
-   * A 2.1 CSMS under security profile 1 that knows CP-1's password. Its
-   * handshakes wait for `gate`, when given.
-   */
-  async function startCsms(gate?: Promise<void>): Promise<string> {
+  /** A 2.1 CSMS that knows CP-1's password. */
+  async function startCsms({
+    gate,
+    securityProfile = SecurityProfile.BASIC_AUTH,
+    tls,
+  }: CsmsOptions): Promise<string> {
     const csms = new OCPPServer({
       protocols: ["ocpp2.1"],
-      securityProfile: SecurityProfile.BASIC_AUTH,
+      securityProfile,
       logging: false,
+      ...(tls ? { tls } : {}),
     });
     closers.push(() => csms.close({ force: true }));
     csms.auth(async (ctx) => {
       await gate;
+      // Under profile 3, TLS has already checked the client certificate.
+      if (securityProfile === SecurityProfile.TLS_CLIENT_CERT) {
+        return ctx.accept();
+      }
       const given = ctx.handshake.password;
       if (
         ctx.handshake.identity !== IDENTITY ||
@@ -68,16 +91,18 @@ describe("N5: the proxy's connection to the CSMS takes credentials", () => {
       }));
     });
     const port = ((await csms.listen(0)).address() as AddressInfo).port;
-    return `ws://localhost:${port}`;
+    return `${tls ? "wss" : "ws"}://localhost:${port}`;
   }
 
   async function startProxy(
     upstream: OCPPProtocolProxyOptions["upstream"],
-    chargers = new OCPPServer({ protocols: ["ocpp1.6"], logging: false }),
-    gate?: Promise<void>,
+    {
+      chargers = new OCPPServer({ protocols: ["ocpp1.6"], logging: false }),
+      ...csms
+    }: CsmsOptions & { chargers?: OCPPServer } = {},
   ) {
     const proxy = new OCPPProtocolProxy({
-      upstreamEndpoint: await startCsms(gate),
+      upstreamEndpoint: await startCsms(csms),
       upstreamProtocol: "ocpp2.1",
       upstream,
     });
@@ -133,7 +158,7 @@ describe("N5: the proxy's connection to the CSMS takes credentials", () => {
       securityProfile: SecurityProfile.BASIC_AUTH,
       password,
       logging: false,
-    }), chargers);
+    }), { chargers });
     const cp = charger(port, PASSWORD);
     await cp.connect();
     expect((await boot(cp)).status).toBe("Accepted");
@@ -220,8 +245,7 @@ describe("N5: the proxy's connection to the CSMS takes credentials", () => {
         password: PASSWORD,
         logging: false,
       },
-      undefined,
-      gate,
+      { gate },
     );
     const errors: Error[] = [];
     proxy.on("upstreamError", (err: Error) => errors.push(err));
@@ -235,5 +259,58 @@ describe("N5: the proxy's connection to the CSMS takes credentials", () => {
     await new Promise((resolve) => setTimeout(resolve, SETTLE_MS));
     release();
     expect(errors).toEqual([]);
+  });
+
+  test("profile 2: connects to a wss:// CSMS it trusts, with the password", async () => {
+    const { port } = await startProxy(
+      {
+        securityProfile: SecurityProfile.TLS_BASIC_AUTH,
+        password: PASSWORD,
+        tls: { ca: CSMS_CERT.cert },
+        logging: false,
+      },
+      { securityProfile: SecurityProfile.TLS_BASIC_AUTH, tls: CSMS_CERT },
+    );
+    const cp = charger(port);
+    await cp.connect();
+    expect((await boot(cp)).status).toBe("Accepted");
+  });
+
+  test("profile 2: a CSMS certificate the proxy does not trust is an upstreamError", async () => {
+    // No `ca`: the self-signed certificate fails Node's default checks.
+    const { proxy, port } = await startProxy(
+      {
+        securityProfile: SecurityProfile.TLS_BASIC_AUTH,
+        password: PASSWORD,
+        logging: false,
+      },
+      { securityProfile: SecurityProfile.TLS_BASIC_AUTH, tls: CSMS_CERT },
+    );
+    const errors: Error[] = [];
+    proxy.on("upstreamError", (err: Error) => errors.push(err));
+    const cp = charger(port);
+    const closed = closeOf(cp);
+    await cp.connect();
+    expect(await closed).toEqual(CSMS_LOST);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toMatchObject({ code: "DEPTH_ZERO_SELF_SIGNED_CERT" });
+    expect(errors[0]?.message).not.toContain(PASSWORD);
+  });
+
+  test("profile 3: connects with the client certificate", async () => {
+    const { port } = await startProxy(
+      {
+        securityProfile: SecurityProfile.TLS_CLIENT_CERT,
+        tls: { ...PROXY_CERT, ca: CSMS_CERT.cert },
+        logging: false,
+      },
+      {
+        securityProfile: SecurityProfile.TLS_CLIENT_CERT,
+        tls: { ...CSMS_CERT, ca: PROXY_CERT.cert },
+      },
+    );
+    const cp = charger(port);
+    await cp.connect();
+    expect((await boot(cp)).status).toBe("Accepted");
   });
 });

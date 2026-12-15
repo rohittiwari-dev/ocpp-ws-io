@@ -55,6 +55,7 @@
       "MessageIdGenerator:type",
       "MessageIdValidator:type",
       "MessageType:value",
+      "MiddlewareContext:type",
       "MiddlewareFunction:type",
       "MiddlewareNext:type",
       "MiddlewareStack:value",
@@ -108,7 +109,10 @@
       "RPCTypeConstraintViolationError:value",
       "RateLimitOptions:type",
       "RedisAdapter:value",
+      "RouteHandlerOf:type",
       "RouterConfig:type",
+      "RouterHandlerContext:type",
+      "RpcMiddleware:type",
       "SecurityEvent:type",
       "SecurityProfile:value",
       "SendHandlerOf:type",
@@ -293,6 +297,7 @@
       "MessageIdGenerator:type",
       "MessageIdValidator:type",
       "MessageType:value",
+      "MiddlewareContext:type",
       "MiddlewareFunction:type",
       "MiddlewareNext:type",
       "MiddlewareStack:value",
@@ -327,6 +332,7 @@
       "RPCProtocolError:value",
       "RPCSecurityError:value",
       "RPCTypeConstraintViolationError:value",
+      "RpcMiddleware:type",
       "SendHandlerOf:type",
       "SendMethodNames:type",
       "TimeoutError:value",
@@ -562,6 +568,26 @@
       "slackTransport",
       "userAgentMiddleware",
       "webhookTransport"
+    ]
+  },
+  "./enums": {
+    "types": [
+      "OCPP16:type",
+      "OCPP16Enums:value",
+      "OCPP201:type",
+      "OCPP201Enums:value",
+      "OCPP21:type",
+      "OCPP21Enums:value"
+    ],
+    "require": [
+      "OCPP16Enums",
+      "OCPP201Enums",
+      "OCPP21Enums"
+    ],
+    "import": [
+      "OCPP16Enums",
+      "OCPP201Enums",
+      "OCPP21Enums"
     ]
   },
   "./plugins": {
@@ -970,6 +996,8 @@
       "OcppWsIoConnection:value",
       "ProxyMiddleware:type",
       "ProxyPayload:type",
+      "ProxyUpstreamCharger:type",
+      "ProxyUpstreamOptions:type",
       "ProxyValue:type",
       "RequestAt:type",
       "ResponseAt:type",
