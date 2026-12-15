@@ -3,6 +3,7 @@ import path from "node:path";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
 import type { SchemaEntry } from "../../codegen/generator.js";
+import * as ask from "../lib/prompt.js";
 import { generateProtocolFiles } from "../lib/protocol-files.js";
 import { fetchSchema } from "../lib/schema-fetcher.js";
 
@@ -25,7 +26,7 @@ export async function runGenerate(options: GenerateOptions): Promise<void> {
   if (options.schema) {
     schemaSource = options.schema;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message:
         "Enter a schema URL or local file path to generate types from.\n" +
         pc.dim(
@@ -54,7 +55,7 @@ export async function runGenerate(options: GenerateOptions): Promise<void> {
   if (options.name) {
     subprotocol = options.name;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message:
         "What subprotocol name should these types be registered under?\n" +
         pc.dim(
@@ -83,7 +84,7 @@ export async function runGenerate(options: GenerateOptions): Promise<void> {
   if (options.out) {
     outDir = path.resolve(options.out);
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Where should the types be generated?",
       initialValue: "./@types/ocpp-ws-io",
       validate: (val) => {

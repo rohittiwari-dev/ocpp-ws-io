@@ -7,12 +7,14 @@ description: Scale your OCPP server with Redis Streams and Pub/Sub.
 
 `ocpp-ws-io` includes a Redis adapter that allows you to scale your WebSocket server across multiple nodes (e.g., in Kubernetes or behind a load balancer).
 
+Two nodes sharing an adapter run in one process: [`clustering.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/clustering.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 ## Architecture
 
 The adapter uses a hybrid approach for maximum performance and reliability:
 
 1.  **Broadcast (Pub/Sub)**: For messages that must reach _all_ nodes (e.g., broad system events).
-2.  **Unicast (Streams)**: For point-to-point routing (e.g., sending a command to a specific Charge Point). This uses Redis Streams so that if a node restarts with the same consumer group, it can resume processing pending messages. Note: messages may be lost if the stream is trimmed (via `streamMaxLen`) before consumption.
+2.  **Unicast (Streams)**: For point-to-point routing (e.g., sending a command to a specific Charge Point). Each node reads its own Redis Stream. Delivery is at-most-once: a node handles each entry once, and an entry trimmed by `streamMaxLen` before its node reads it is lost. `metrics().streamOverruns` counts the times that may have happened.
 3.  **Presence**: Automatically tracks which node a Charge Point is connected to.
 
 ## Installation
@@ -73,7 +75,7 @@ await server.safeSendToClient("CP001", "ocpp1.6", "Reset", { type: "Hard" });
 
 ### Reliability & Rehydration
 
-Unlike standard Pub/Sub, **Redis Streams persist messages**. If a node crashes and restarts with the same ID, it will resume processing its stream, ensuring no pending commands are lost.
+A node reads its stream from the newest entry there when it subscribes. An adapter swapped in with `setAdapter()` therefore never handles an entry the previous one already read. Each server process picks a new node ID when it starts, so a restarted node reads a new, empty stream. Entries left in the old stream are not read by any node, and the key expires `streamTtlSeconds` after the last write. There are no consumer groups.
 
 Furthermore, if the Redis connection itself experiences a temporary blackout, the `RedisAdapter` automatically initiates an **eager rehydration pipeline** upon reconnection. It instantly re-registers all currently connected WebSockets into the global presence registry, preventing out-of-sync routing states without waiting for the next station heartbeat.
 
@@ -85,7 +87,7 @@ Furthermore, if the Redis connection itself experiences a temporary blackout, th
 | `subClient`          | `Redis`    | Used for Pub/Sub subscriptions.                                    |
 | `blockingClient`     | `Redis`    | (Optional) Dedicated for `XREAD`.                                  |
 | `prefix`             | `string`   | Key prefix (default: `ocpp-ws-io:`).                               |
-| `streamMaxLen`       | `number`   | Max stream length (default: `1000`).                               |
+| `streamMaxLen`       | `number`   | Entries kept per node stream (default: `1000`). Older entries are trimmed, read or not. |
 | `streamTtlSeconds`   | `number`   | TTL for ephemeral stream keys (default: `300`).                    |
 | `presenceTtlSeconds` | `number`   | Presence heartbeat TTL (default: `300`).                           |
 | `poolSize`           | `number`   | Connection pool size (default: `1`). See below.                    |
@@ -107,6 +109,7 @@ telemetry.activeStreams; //  3    — streams currently polled
 telemetry.streamDetails; //  { "ocpp-ws-io:ocpp:node:abc": 142, ... }
 telemetry.pollErrors; //     0    — consecutive stream-read failures
 telemetry.lastPollError; //  present only while pollErrors > 0
+telemetry.streamOverruns; // 0    — reads that found this node streamMaxLen behind
 ```
 
 <Callout type="warn">
@@ -116,6 +119,11 @@ not an exact unread count.
 
 `pollErrors` is the one to alert on: any non-zero value means cross-node
 delivery *into* this node is currently failing.
+
+`streamOverruns` counts reads that returned `streamMaxLen` entries or more after
+the last entry this node read was trimmed. Entries may have been trimmed before
+this node read them, and the adapter logs a warning each time. Raise
+`streamMaxLen`, or find what keeps the node from reading.
 </Callout>
 
 #### Pipeline Batching (`publishBatch`)
@@ -217,19 +225,37 @@ Adapters that omit them keep working — the server falls back to the
 unconditional calls, with the race described above. The shipped `RedisAdapter`
 and `InMemoryAdapter` both implement them.
 
+**The same identity on two nodes.** When a charger reconnects to another node while its old socket on this node has not dropped yet, this node loses the presence claim and logs "Presence held by another node — local socket is stale" at its next presence heartbeat (a third of `presenceTtlSeconds`, about 100 s by default). With `duplicateConnection: "replace"`, the default, it then closes that socket with code 4000 and the reason "Evicted by new connection", as one node does. The close leaves the new node's presence entry and session alone. With `"reject"`, the socket stays until the charger drops it or the ping times out. The adapter must report owners (`getPresenceBatch` or `claimPresence`) for a node to notice.
+
+### When an adapter breaks the contract
+
+A custom adapter is your code, and a broker connection can hang with no socket timeout. The server stays up either way:
+
+| Adapter behaviour | What the server does |
+| --- | --- |
+| A method throws instead of rejecting, or returns a value instead of a promise | Treats it as a rejected or resolved promise. A cross-node call rejects with the error; a failed presence or session write is logged |
+| `publish()` or a presence lookup never settles in `broadcast()`, `broadcastBatch()` or `publish()` | Waits at most the call's `timeoutMs`, else `callTimeoutMs`. `broadcast()` then reports `remotePublished: false`; the other two reject with a `TimeoutError` |
+| A step of `close()` never settles or fails: withdrawing presence, the last writes, `disconnect()` | Waits at most 2 seconds for each, logs a warning, and finishes closing |
+
 ### Delivery guarantees
 
 The two cross-node paths are not equivalent, and the difference matters:
 
 | Path | Transport | Guarantee |
 | --- | --- | --- |
-| `sendToClient`, `sendBatch` (unicast) | Redis Streams | Survives a moment when the target node is not subscribed |
-| `broadcast`, `broadcastBatch` | Redis Pub/Sub | Fire-and-forget — a node not subscribed at that instant never sees it |
+| `sendToClient`, `sendBatch`, and `broadcastBatch` to chargers on other nodes | Redis Streams | At most once. Survives a moment when the target node is not subscribed. Lost if the target node dies before handling it, or falls `streamMaxLen` entries behind |
+| `broadcast` | Redis Pub/Sub | Fire-and-forget — a node not subscribed at that instant never sees it |
 
 `broadcast()` returns a `BroadcastResult`. Its `remotePublished` flag means the
 message was handed to the adapter, **not** that any other node received it —
 pub/sub cannot tell you that. Only `localDelivered` and `localFailed` describe
-actual delivery.
+actual delivery. Likewise, `broadcastBatch()` lists chargers on other nodes under
+`published`: their node gets the call, but no answer comes back.
+
+A command is never delivered twice, so the adapter has no consumer groups. A
+`sendToClient()` whose target node died fails: with a `TimeoutError` while the
+node's liveness entry lasts, and with `Client <identity> not found` once it has expired. Retry it
+once the charger has reconnected, if the command is safe to repeat.
 
 ### Session persistence
 

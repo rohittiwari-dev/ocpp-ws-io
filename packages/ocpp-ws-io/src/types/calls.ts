@@ -42,18 +42,35 @@ export interface NoReplyCallOptions
 // ─── Close Options ───────────────────────────────────────────────
 
 export interface CloseOptions {
-  /** WebSocket close code (default: 1000) */
+  /**
+   * WebSocket close code (default: 1000). A code the socket refuses becomes
+   * 1000; in `BrowserOCPPClient` that is anything but 1000 and 3000-4999.
+   */
   code?: number;
-  /** Close reason string */
+  /** Close reason. Past 123 UTF-8 bytes it is cut at a character boundary. */
   reason?: string;
   /**
    * Before closing, wait for this side's calls to be answered, and for the
    * answers to the peer's calls that handlers are working on to go out. The
    * second wait lasts at most `callTimeoutMs`; a handler still running then
    * has its `signal` aborted when the connection closes. A call that arrives
-   * once `close()` has begun is not handled. (default: true)
+   * once `close()` has begun is not handled. A call that times out or is
+   * aborted during the wait counts as answered. (default: true)
    */
   awaitPending?: boolean;
-  /** Force-close without waiting */
+  /**
+   * Drop the connection without waiting. Also ends a `close()` already in
+   * progress: it stops that close waiting for pending calls, and both
+   * promises resolve once the socket is gone.
+   */
   force?: boolean;
+  /**
+   * A deadline for the close, in ms. Past it, what is still open is dropped
+   * as `force` drops it: the wait for pending calls ends, and a socket still
+   * waiting for the peer's close frame is terminated. On the server it drops
+   * every connection; plugin hooks keep their own bound,
+   * `pluginShutdownTimeoutMs`. A browser closes its socket when it completes
+   * the close handshake, which a page cannot cut short.
+   */
+  timeoutMs?: number;
 }

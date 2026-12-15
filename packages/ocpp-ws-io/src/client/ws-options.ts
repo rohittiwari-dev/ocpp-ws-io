@@ -1,4 +1,5 @@
 import type WebSocket from "ws";
+import { assertSecurityProfileValue } from "../core/security-profile.js";
 import { getPackageIdent } from "../core/util.js";
 import type { ClientOptions } from "../types/client.js";
 import type { LoggerLike } from "../types/logger.js";
@@ -37,6 +38,7 @@ const WS_OPTION_HINT: Record<ManagedWsClientOption, string> = {
   headers: "use headers",
   autoPong: "always on: pings are answered, RFC 6455 §5.5.2",
   ca: "use tls",
+  crl: "use tls",
   cert: "use tls",
   key: "use tls",
   passphrase: "use tls",
@@ -103,6 +105,7 @@ export function assertSecurityProfile(
     "endpoint" | "securityProfile" | "password" | "tls"
   >,
 ): void {
+  assertSecurityProfileValue(options.securityProfile);
   const profile = options.securityProfile ?? SecurityProfile.NONE;
   if (profile === SecurityProfile.NONE) return;
   if (
@@ -180,6 +183,7 @@ export function buildWsOptions<P extends AnyOCPPProtocol>(
   const tls = options.tls;
   if (tls) {
     if (tls.ca) opts.ca = tls.ca;
+    if (tls.crl) opts.crl = tls.crl;
     if (tls.rejectUnauthorized !== undefined)
       opts.rejectUnauthorized = tls.rejectUnauthorized;
     if (tls.minVersion) opts.minVersion = tls.minVersion;

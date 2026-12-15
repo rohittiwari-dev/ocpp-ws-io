@@ -14,6 +14,9 @@
     "allowImportingTsExtensions": true,
     "verbatimModuleSyntax": true,
     "noEmit": true,
+    // As a library would: every type ocpp-ws-io infers here must be nameable,
+    // or typecheck fails (TS4023, TS2883). Run after building the packages.
+    "declaration": true,
 
     // Best practices
     "strict": true,

@@ -79,13 +79,16 @@ const client = new BrowserOCPPClient(options: BrowserClientOptions);
 | `protocols`                 | `string[]`                         | `[]`       | OCPP subprotocols to negotiate                                                                                                                                                           |
 | `query`                     | `Record<string, string> \| string` | —          | URL query parameters, as an object or a query string (`"a=1&b=2"`, leading `?` optional); added after any query in `endpoint`                                                            |
 | `reconnect`                 | `boolean`                          | `true`     | Auto-reconnect on disconnect                                                                                                                                                             |
-| `maxReconnects`             | `number`                           | `Infinity` | Max reconnection attempts per outage. A connection that stays up 10 s ends the outage; one closed sooner counts as a failed attempt |
+| `maxReconnects`             | `number`                           | `Infinity` | Max reconnection attempts per outage. A connection that stays up `stableConnectionMs` (10 s) ends the outage; one closed sooner counts as a failed attempt |
 | `backoffMin`                | `number`                           | `1000`     | First reconnect delay (ms), doubled after each failed attempt; every wait adds up to 25% at random                                                                                       |
 | `backoffMax`                | `number`                           | `30000`    | Where the doubling stops (ms); the random 25% still applies on top                                                                                                                       |
+| `stableConnectionMs`        | `number`                           | `10000`    | How long (ms) a connection must stay up before a later drop starts a new reconnect count. A whole number, 0 or more |
 | `callTimeoutMs`             | `number`                           | `30000`    | Default RPC call timeout (ms)                                                                                                                                                            |
 | `handlerTimeoutMs`          | `number`                           | `0` (off)  | How long a handler may take to answer an incoming call. Past it, the call is answered `InternalError`, the handler's `signal` aborts with a `TimeoutError`, and the error is logged       |
-| `callConcurrency`           | `number`                           | `1`        | Outbound CALLs in flight at once. `1` follows OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out. Above 1 only for a CSMS known to cope |
-| `maxBadMessages`            | `number`                           | `50`       | Close on the Nth bad message in a row; a valid message resets the count and empty frames are ignored. `0` = zero tolerance, `Infinity` = no limit.                                       |
+| `callConcurrency`           | `number`                           | `1`        | Outbound CALLs in flight at once. `1` follows OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out. Above 1 only for a CSMS known to cope. Calls still waiting their turn are rejected when the connection drops or closes. |
+| `offlineQueue`              | `boolean`                          | `false`    | Hold calls made while the connection is not open (before `connect()`, or while reconnecting) and send them, in order, once it opens. `close()` and giving up on reconnecting reject what is held. |
+| `offlineQueueMaxSize`       | `number`                           | `100`      | The most calls `offlineQueue` holds. Past it, the oldest is dropped and its promise rejected. |
+| `maxBadMessages`            | `number`                           | `50`       | Close with code 4002 on the Nth bad message in a row; a valid message resets the count and empty frames are ignored. `0` = zero tolerance, `Infinity` = no limit.                                       |
 | `badMessageWindowMs`        | `number`                           | —          | Also reset a run of bad messages once it is older than this many ms.                                                                                                                     |
 | `respondWithDetailedErrors` | `boolean`                          | `false`    | Send a handler error's properties (not its stack) in CALLERROR `details`. Logs a warning when on; keep it off in production                                                              |
 | `idGenerator`               | `() => string`                     | —          | Creates the message ID of each outgoing CALL and SEND. A per-call `idempotencyKey` wins; without either, a random UUID                                                                   |
@@ -316,10 +319,8 @@ client.on('reconnect', ({ attempt, delay }) => {
 	/* Scheduled reconnection */
 });
 
-client.on('message', ({ message, direction, ctx }) => {
-	/* OCPP message */
-	/* message direction */
-	/* ctx context form client */
+client.on('message', message => {
+	/* The parsed OCPP frame, such as [2, id, action, payload] */
 });
 
 client.on('call', call => {
@@ -337,6 +338,19 @@ client.on('callError', error => {
 client.on('badMessage', ({ message, error }) => {
 	/* Malformed message received */
 });
+```
+
+In a browser, `open` and `error` get the browser's `Event`. It has no error message: a browser tells a page nothing about why a connection failed (WHATWG WebSockets). Its type is `Event | Error`, so a listener checks before it reads a message. To write a listener in its own module, type it with `BrowserClientListener`:
+
+```typescript title="listeners.ts"
+import type { BrowserClientListener } from 'ocpp-ws-io/browser';
+
+export const onClose: BrowserClientListener<'close'> = ({ code, reason }) => {
+	console.log(`closed with ${code} ${reason}`);
+};
+export const onError: BrowserClientListener<'error'> = error => {
+	console.warn(error instanceof Error ? error.message : 'connection error');
+};
 ```
 
 ---
@@ -379,9 +393,12 @@ Unlike the constructor which creates a new connection, `reconfigure()` allows yo
 | `maxReconnects`             | **Immediate** — Evaluated on next disconnect             |
 | `backoffMin`                | **Immediate** — Used for next reconnect calculation      |
 | `backoffMax`                | **Immediate** — Used for next reconnect calculation      |
+| `stableConnectionMs`        | **Immediate** — Evaluated on next disconnect             |
 | `callTimeoutMs`             | **Immediate** — Applies to all future `.call()`s         |
 | `handlerTimeoutMs`          | **Immediate** — Applies to handlers started after it     |
 | `callConcurrency`           | **Immediate** — Dynamically resizes the processing queue |
+| `offlineQueue`              | **Immediate** — Applies to calls made after it           |
+| `offlineQueueMaxSize`       | **Immediate** — Applies to the next call it holds        |
 | `maxBadMessages`            | **Immediate** — Applies to future malformed messages     |
 | `badMessageWindowMs`        | **Immediate** — Applies to future bad-message windows    |
 | `respondWithDetailedErrors` | **Immediate** — Applies to future thrown RPC errors      |
@@ -402,7 +419,14 @@ await client.close({ force: true });
 
 // Wait for in-flight calls to complete first
 await client.close({ awaitPending: true });
+
+// Wait for them at most 2 s
+await client.close({ timeoutMs: 2000 });
 ```
+
+A browser WebSocket accepts only 1000 and 3000 to 4999 as a close code. Any other code, such as 1001, closes with 1000 and the reason you gave. A reason longer than 123 UTF-8 bytes is cut at a character boundary.
+
+Calls waiting their turn behind `callConcurrency` are rejected when the connection drops (`Connection closed`) or when `close()` starts (`Client closed before the call was sent`). They are never sent. `offlineQueue` holds only calls made while the connection is not open.
 
 ---
 

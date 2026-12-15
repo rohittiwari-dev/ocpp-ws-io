@@ -1,5 +1,6 @@
 import WebSocket from "ws";
 import { TimeoutError } from "../core/errors.js";
+import { OUTBOUND_BUFFER_MAX } from "../core/options.js";
 import { supportsSend } from "../core/protocol-list.js";
 import { createId } from "../core/util.js";
 import type {
@@ -7,7 +8,7 @@ import type {
   SendMethodNames,
 } from "../generated/index.js";
 import type { CallOptions, NoReplyCallOptions } from "../types/calls.js";
-import type { JsonValue } from "../types/json.js";
+import type { JsonObject } from "../types/json.js";
 import type { MiddlewareContext, WireCall } from "../types/middleware.js";
 import {
   type AnyOCPPProtocol,
@@ -17,7 +18,7 @@ import {
   type OCPPCall,
   type OCPPSend,
 } from "../types/protocol.js";
-import type { ClientContext } from "./context.js";
+import type { ClientContext, PendingCall } from "./context.js";
 
 const { CONNECTING, OPEN, CLOSED } = ConnectionState;
 
@@ -26,7 +27,6 @@ const { CONNECTING, OPEN, CLOSED } = ConnectionState;
  * finishes connecting accumulates every send until the process runs out of
  * memory. Oldest frames are dropped first, matching the offline queue.
  */
-const OUTBOUND_BUFFER_MAX = 1000;
 
 /**
  * call(): the arguments sorted out, then the call queued offline, retried,
@@ -37,7 +37,8 @@ export async function queueCall(
   args: unknown[],
 ): Promise<unknown> {
   let method: string;
-  let params: unknown;
+  // call()'s overloads take the payload as an object, which is sent as JSON.
+  let params: JsonObject;
   let options: CallOptions | NoReplyCallOptions;
 
   // A version-named call has its action, a string, where the other form has
@@ -46,12 +47,12 @@ export async function queueCall(
     // call(version, method, params?, options?) — version-specific
     // version is type-level only, not sent on the wire
     method = args[1] as string;
-    params = args[2] ?? {};
+    params = (args[2] ?? {}) as JsonObject;
     options = (args[3] as CallOptions | NoReplyCallOptions) ?? {};
   } else {
     // call(method, params?, options?)
     method = args[0] as string;
-    params = args[1] ?? {};
+    params = (args[1] ?? {}) as JsonObject;
     options = (args[2] as CallOptions | NoReplyCallOptions) ?? {};
   }
 
@@ -100,7 +101,25 @@ export async function queueCall(
         });
       });
     }
-    throw new Error(`Cannot call: client is in state ${client.state}`);
+    const notOpen = new Error(
+      `Cannot call: client is in state ${client.state}`,
+    );
+    if (client.state === CONNECTING) throw notOpen;
+    // A closed connection still runs the outgoing middleware, so a plugin can
+    // answer for a charger that has gone: replayBufferPlugin queues the
+    // command (report H3). With none answering, the call fails as before.
+    return await client.middleware.execute(
+      {
+        type: "outgoing_call",
+        messageId: options.idempotencyKey ?? newMessageId(client),
+        method,
+        params,
+        options,
+      },
+      () => {
+        throw notOpen;
+      },
+    );
   }
 
   // ── Retry wrapper with Full Jitter ──
@@ -139,7 +158,8 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
     type: "outgoing_call",
     messageId,
     method,
-    params,
+    // send() takes the payload as an object, which is sent as JSON.
+    params: params as JsonObject,
     options: {},
     unconfirmed: true,
   };
@@ -179,11 +199,7 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
 function wrapOutgoing(
   ctx: Extract<MiddlewareContext, { type: "outgoing_call" }>,
 ): WireCall | Promise<WireCall> {
-  // Sent as JSON, so it is JSON whatever the middleware typed it as.
-  const call: WireCall = {
-    method: ctx.method,
-    params: ctx.params as JsonValue,
-  };
+  const call: WireCall = { method: ctx.method, params: ctx.params };
   // Without a wrap, nothing is awaited, so the send is not delayed.
   return ctx.wrap ? ctx.wrap(call) : call;
 }
@@ -196,7 +212,7 @@ function wrapOutgoing(
 export async function sendCall(
   client: ClientContext,
   method: string,
-  params: unknown,
+  params: JsonObject,
   options: CallOptions | NoReplyCallOptions,
 ): Promise<unknown> {
   const msgId = options.idempotencyKey ?? newMessageId(client);
@@ -212,7 +228,9 @@ export async function sendCall(
 
   let callResult: unknown;
 
-  await client.middleware.execute(ctx, async (c) => {
+  // What the chain returns, not callResult: a middleware may answer the call
+  // itself, as replayBufferPlugin does for a charger that is offline (H3).
+  return await client.middleware.execute(ctx, async (c) => {
     // Cast ctx back to access specific fields safely if needed,
     // but strictly we should use 'c' which is TContext.
     // Since TContext is a union, we know it is outgoing_call here.
@@ -296,18 +314,33 @@ export async function sendCall(
         return;
       }
 
-      let removeAbortListener: (() => void) | undefined;
+      const pending: PendingCall = {
+        resolve,
+        reject,
+        timeoutHandle: setTimeout(() => {
+          fail(
+            new TimeoutError(
+              `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
+            ),
+          );
+        }, timeoutMs),
+        method: ctxvals.method,
+        sentAt: Date.now(),
+      };
 
-      const timeoutHandle = setTimeout(() => {
-        removeAbortListener?.();
-        client.pendingCalls.delete(msgId);
+      // Every early end goes through the entry's reject, not the executor's:
+      // close() swaps the entry's resolve and reject for ones that also tell
+      // it the call is over, and a timeout or abort that called the
+      // executor's reject left close() waiting forever (report H7).
+      const fail = (err: Error) => {
+        clearTimeout(pending.timeoutHandle);
+        pending.removeAbortListener?.();
+        if (client.pendingCalls.get(msgId) === pending) {
+          client.pendingCalls.delete(msgId);
+        }
         unbuffer(client, msgId);
-        reject(
-          new TimeoutError(
-            `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
-          ),
-        );
-      }, timeoutMs);
+        pending.reject(err);
+      };
 
       // The signal may already have aborted while this call waited its turn
       // in the concurrency queue or the offline queue. addEventListener does
@@ -315,44 +348,26 @@ export async function sendCall(
       // frame went on the wire for a call the caller had abandoned — and
       // nothing rejected it either, leaving the timeout as the only exit.
       if (options.signal?.aborted) {
-        clearTimeout(timeoutHandle);
-        client.pendingCalls.delete(msgId);
-        reject(options.signal.reason ?? new Error("Aborted"));
+        fail(options.signal.reason ?? new Error("Aborted"));
         return;
       }
 
-      const abortHandler = () => {
-        clearTimeout(timeoutHandle);
-        client.pendingCalls.delete(msgId);
-        unbuffer(client, msgId);
-        reject(options.signal?.reason ?? new Error("Aborted"));
-      };
-
       if (options.signal) {
+        const abortHandler = () =>
+          fail(options.signal?.reason ?? new Error("Aborted"));
         options.signal.addEventListener("abort", abortHandler, {
           once: true,
         });
-        removeAbortListener = () =>
+        pending.removeAbortListener = () =>
           options.signal?.removeEventListener("abort", abortHandler);
       }
 
-      client.pendingCalls.set(msgId, {
-        resolve,
-        reject,
-        timeoutHandle,
-        removeAbortListener,
-        method: ctxvals.method,
-        sentAt: Date.now(),
-      });
+      client.pendingCalls.set(msgId, pending);
 
       if (client.ws?.readyState === WebSocket.OPEN) {
         client.safeSend(client.ws, messageStr, (err) => {
           if (err) {
-            // Failed to send
-            clearTimeout(timeoutHandle);
-            removeAbortListener?.();
-            client.pendingCalls.delete(msgId);
-            reject(err);
+            fail(err);
           } else {
             // Emit outbound CALL message event for observability
             client.emitMessageEvent(message, "OUT", {
@@ -372,17 +387,12 @@ export async function sendCall(
         client.bufferOutbound(messageStr, msgId);
         // The promise remains pending until connected & flushed -> then response comes
       } else {
-        clearTimeout(timeoutHandle);
-        removeAbortListener?.();
-        client.pendingCalls.delete(msgId);
-        reject(new Error(`WebSocket is not open (state: ${client.state})`));
+        fail(new Error(`WebSocket is not open (state: ${client.state})`));
       }
     });
 
     return callResult;
   });
-
-  return callResult;
 }
 
 /** Buffer a frame for flush on open, dropping the oldest past the cap. */
@@ -391,11 +401,13 @@ export function bufferOutbound(
   message: string,
   callId?: string,
 ): void {
-  if (client.outboundBuffer.length >= OUTBOUND_BUFFER_MAX) {
+  const max = client.options.outboundBufferMax ?? OUTBOUND_BUFFER_MAX;
+  // A loop, so a cap lowered by reconfigure() takes effect on the next frame.
+  while (client.outboundBuffer.length >= max) {
     const droppedId = client.outboundBuffer.shift()?.callId;
     client.logger?.warn?.("Outbound buffer full — dropped oldest frame", {
       identity: client.identity,
-      max: OUTBOUND_BUFFER_MAX,
+      max,
     });
     // Its caller would otherwise wait out the whole timeout for a frame that
     // will never be sent.
@@ -464,7 +476,7 @@ export function flushOfflineQueue(client: ClientContext): void {
 async function callWithRetry(
   client: ClientContext,
   method: string,
-  params: unknown,
+  params: JsonObject,
   options: CallOptions,
   maxRetries: number,
 ): Promise<unknown> {

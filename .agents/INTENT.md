@@ -41,7 +41,7 @@ The monorepo also holds:
 
 - **CSMS business logic.** Billing, tariffs and user accounts belong to the app. The library carries the messages.
 - **Hiding the protocol.** Users still learn OCPP. The library makes it typed and safe, not invisible.
-- **Old Node.js versions.** Versions below the `engines` floor, currently Node.js 20, are not supported.
+- **Old Node.js versions.** Versions below the `engines` floor, currently Node.js 22.12, are not supported.
 
 ## How decisions get made
 

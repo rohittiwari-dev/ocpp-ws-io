@@ -30,13 +30,16 @@ export type { CallOptions, CloseOptions, NoReplyCallOptions } from "./calls.js";
 export type { ClientOptions } from "./client.js";
 export type { ConnectionOf } from "./connection.js";
 export type {
+  BroadcastBatchResult,
   BroadcastResult,
   ClientEvents,
+  ClientListener,
   MessageDirection,
   MessageEventContext,
   MessageEventPayload,
   SecurityEvent,
   ServerEvents,
+  ServerListener,
   TypedEventEmitter,
 } from "./events.js";
 export type {
@@ -50,11 +53,15 @@ export type {
   HandlerReturn,
 } from "./exact-keys.js";
 export type {
+  AnyVersionContext,
   CallHandler,
   HandleArgs,
   HandlerContext,
+  HandlerContextOf,
+  HandlerOf,
   HandlesByArgs,
   PlainSendArgs,
+  SendHandlerOf,
   SendsToClientByArgs,
   SendToClientArgs,
   VersionNamedSendArgs,
@@ -71,10 +78,19 @@ export type {
   LoggerLikeNotOptional,
   LoggingConfig,
 } from "./logger.js";
-export type { MiddlewareContext, WireCall } from "./middleware.js";
-export type { OCPPPlugin, PluginHookResult } from "./plugins.js";
+export type {
+  MiddlewareContext,
+  RpcMiddleware,
+  WireCall,
+} from "./middleware.js";
+export type {
+  OCPPPlugin,
+  PluginHookResult,
+  UnroutableCall,
+} from "./plugins.js";
 export type {
   AnyOCPPProtocol,
+  ContextProtocol,
   KnownProtocol,
   MessageIdGenerator,
   MessageIdValidator,
@@ -87,6 +103,7 @@ export type {
   OCPPSend,
   RequestOf,
   ResponseOf,
+  RPCErrorCode,
   SendRequestOf,
   StrictModeMethod,
   StrictModeMethodsFor,
@@ -103,6 +120,8 @@ export {
 } from "./protocol.js";
 export type {
   RouteHandleArgs,
+  RouteHandlerOf,
+  RouterAnyVersionContext,
   RouterHandlerContext,
   RouterWildcardHandler,
   RoutesByArgs,
@@ -119,6 +138,7 @@ export type {
   RouterConfig,
   ServerOptions,
   TelemetryConfig,
+  TrustProxy,
 } from "./server.js";
 export type {
   OCPPSession,

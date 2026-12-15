@@ -3,7 +3,7 @@ import type { OCPPPlugin } from "../types/index.js";
 /**
  * Snapshot of tracked server metrics at a point in time.
  */
-export interface MetricsSnapshot {
+export type MetricsSnapshot = {
   /** Lifetime total connections since plugin init */
   totalConnections: number;
   /** Lifetime total disconnections since plugin init */
@@ -52,7 +52,7 @@ export interface MetricsSnapshot {
   totalValidationFailures: number;
   /** Total security events (from anomaly detector etc.) */
   totalSecurityEvents: number;
-}
+};
 
 /**
  * Options for the metrics plugin.

@@ -44,7 +44,8 @@ export function handleClose(
     client.logger?.info?.("Disconnected", { code, reason: reasonStr });
     client.emitter.emit("disconnect", { code, reason: reasonStr });
 
-    if (Date.now() - client.openedAt >= STABLE_CONNECTION_MS) {
+    const stableMs = client.options.stableConnectionMs ?? STABLE_CONNECTION_MS;
+    if (Date.now() - client.openedAt >= stableMs) {
       client.reconnectAttempt = 0;
     }
 

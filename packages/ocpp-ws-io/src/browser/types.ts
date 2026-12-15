@@ -13,8 +13,12 @@ import type {
   NoReplyCallOptions as _NoReplyCallOptions,
 } from "../types/calls.js";
 import type {
+  AnyVersionContext as _AnyVersionContext,
   CallHandler as _CallHandler,
   HandlerContext as _HandlerContext,
+  HandlerContextOf as _HandlerContextOf,
+  HandlerOf as _HandlerOf,
+  SendHandlerOf as _SendHandlerOf,
   WildcardHandler as _WildcardHandler,
 } from "../types/handlers.js";
 import type { JsonObject as _JsonObject } from "../types/json.js";
@@ -32,6 +36,7 @@ import type { WireCall as _WireCall } from "../types/middleware.js";
  */
 import type {
   AnyOCPPProtocol as _AnyOCPPProtocol,
+  ContextProtocol as _ContextProtocol,
   KnownProtocol as _KnownProtocol,
   MessageIdGenerator as _MessageIdGenerator,
   MessageIdValidator as _MessageIdValidator,
@@ -42,6 +47,7 @@ import type {
   OCPPMessage as _OCPPMessage,
   OCPPProtocol as _OCPPProtocol,
   OCPPSend as _OCPPSend,
+  RPCErrorCode as _RPCErrorCode,
   UncheckedAction as _UncheckedAction,
   UncheckedHandler as _UncheckedHandler,
 } from "../types/protocol.js";
@@ -50,19 +56,43 @@ import type {
 export type OCPPProtocol = _OCPPProtocol;
 export type AnyOCPPProtocol = _AnyOCPPProtocol;
 export type KnownProtocol<P extends AnyOCPPProtocol> = _KnownProtocol<P>;
+/** @internal */
+export type ContextProtocol<P extends AnyOCPPProtocol> = _ContextProtocol<P>;
 export type OCPPCall<T = unknown> = _OCPPCall<T>;
 export type OCPPCallResult<T = unknown> = _OCPPCallResult<T>;
 export type OCPPCallError = _OCPPCallError;
 export type OCPPCallResultError = _OCPPCallResultError;
 export type OCPPSend<T = unknown> = _OCPPSend<T>;
 export type OCPPMessage<T = unknown> = _OCPPMessage<T>;
-export type HandlerContext<T = unknown> = _HandlerContext<T>;
+export type HandlerContext<
+  T = unknown,
+  M extends string = string,
+  V extends string | undefined = string | undefined,
+> = _HandlerContext<T, M, V>;
 export type CallHandler<TParams = unknown, TResult = unknown> = _CallHandler<
   TParams,
   TResult
 >;
 export type WildcardHandler = _WildcardHandler;
 export type JsonObject = _JsonObject;
+/** @internal */
+export type AnyVersionContext<
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = _AnyVersionContext<P, M>;
+export type HandlerContextOf<
+  V extends OCPPProtocol,
+  M extends string,
+> = _HandlerContextOf<V, M>;
+export type HandlerOf<
+  V extends OCPPProtocol,
+  M extends AllMethodNames<V>,
+> = _HandlerOf<V, M>;
+export type SendHandlerOf<
+  V extends OCPPProtocol,
+  M extends SendMethodNames<V>,
+> = _SendHandlerOf<V, M>;
+export type RPCErrorCode = _RPCErrorCode;
 export type UncheckedAction = _UncheckedAction;
 export type UncheckedHandler<TContext = HandlerContext<JsonObject>> =
   _UncheckedHandler<TContext>;
@@ -131,6 +161,13 @@ export interface BrowserClientOptions<
    * random addition of up to 25% still applies on top of it.
    */
   backoffMax?: number;
+  /**
+   * How long (ms) a connection must stay up before a later drop starts a new
+   * reconnect count (default: 10000). A connection the CSMS closes sooner,
+   * such as an eviction, counts toward `maxReconnects` and keeps the
+   * back-off growing.
+   */
+  stableConnectionMs?: number;
   /** Call timeout in ms (default: 30000) */
   callTimeoutMs?: number;
   /**
@@ -140,8 +177,22 @@ export interface BrowserClientOptions<
    * What the handler returns later is dropped. `0` turns it off. (default: 0)
    */
   handlerTimeoutMs?: number;
-  /** Maximum concurrent outbound calls (default: 1) */
+  /**
+   * Outbound calls in flight at once (default: 1). Calls still waiting
+   * their turn are rejected when the connection drops or closes.
+   */
   callConcurrency?: number;
+  /**
+   * Hold calls made while the connection is not open (before `connect()`,
+   * or while reconnecting) and send them, in order, once it opens. `close()`
+   * and giving up on reconnecting reject what is still held. (default: false)
+   */
+  offlineQueue?: boolean;
+  /**
+   * The most calls `offlineQueue` holds. Past it, the oldest is dropped and
+   * its promise rejected. (default: 100)
+   */
+  offlineQueueMaxSize?: number;
   /**
    * Creates the message ID of each outgoing CALL and SEND. A per-call
    * `idempotencyKey` still wins; without this, a random UUID is used.
@@ -153,7 +204,8 @@ export interface BrowserClientOptions<
    */
   idValidator?: MessageIdValidator;
   /**
-   * Bad messages in a row before closing (default: 50). A valid message resets the count.
+   * Bad messages in a row before closing with code 4002 (default: 50). A
+   * valid message resets the count.
    * @see Node `ClientOptions.maxBadMessages` for full documentation.
    */
   maxBadMessages?: number;
@@ -197,3 +249,13 @@ export interface BrowserClientEvents {
   badMessage: [{ message: string; error: Error }];
   [key: string]: unknown[];
 }
+
+/**
+ * A listener for browser client event E, written apart from its `on()` call:
+ * `const onClose: BrowserClientListener<"close"> = ({ code }) => ...`. `open`
+ * and `error` carry the browser's plain `Event`, which holds no failure
+ * details (WHATWG WebSockets).
+ */
+export type BrowserClientListener<E extends keyof BrowserClientEvents> = (
+  ...args: BrowserClientEvents[E]
+) => void;

@@ -5,6 +5,7 @@ import {
   SmartChargingConfigError,
   StrategyError,
 } from "./errors.js";
+import { floorAllocation } from "./rounding.js";
 import { equalShareStrategy } from "./strategies/equal-share.js";
 import { priorityStrategy } from "./strategies/priority.js";
 import { createTimeOfUseStrategy } from "./strategies/time-of-use.js";
@@ -22,6 +23,28 @@ import type {
   StrategyFn,
   TimeOfUseWindow,
 } from "./types.js";
+
+/** The safety margin is a percentage of the grid limit, below 100. */
+const SAFETY_MARGIN_CEILING_PCT = 100;
+
+// NaN passes every `<` and `<=` check, so finiteness is checked first: a
+// NaN grid limit made every allocation NaN (report L8).
+
+function requirePositive(name: string, value: number): void {
+  if (!Number.isFinite(value) || value <= 0) {
+    throw new SmartChargingConfigError(
+      `${name} must be a finite number > 0, got ${value}`,
+    );
+  }
+}
+
+function requireSafetyMargin(pct: number): void {
+  if (!Number.isFinite(pct) || pct < 0 || pct >= SAFETY_MARGIN_CEILING_PCT) {
+    throw new SmartChargingConfigError(
+      `safetyMarginPct must be between 0 and 99, got ${pct}`,
+    );
+  }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Typed EventEmitter shim
@@ -118,23 +141,11 @@ class SmartChargingEngine extends EventEmitter {
     super();
 
     // ── Validation ─────────────────────────────────────────────────────────
-    if (config.maxGridPowerKw <= 0) {
-      throw new SmartChargingConfigError(
-        `maxGridPowerKw must be > 0, got ${config.maxGridPowerKw}`,
-      );
-    }
+    requirePositive("maxGridPowerKw", config.maxGridPowerKw);
     const safetyMarginPct = config.safetyMarginPct ?? 5;
-    if (safetyMarginPct < 0 || safetyMarginPct >= 100) {
-      throw new SmartChargingConfigError(
-        `safetyMarginPct must be between 0 and 99, got ${safetyMarginPct}`,
-      );
-    }
+    requireSafetyMargin(safetyMarginPct);
     const voltageV = config.voltageV ?? 230;
-    if (voltageV <= 0) {
-      throw new SmartChargingConfigError(
-        `voltageV must be > 0, got ${voltageV}`,
-      );
-    }
+    requirePositive("voltageV", voltageV);
     const phases = config.phases ?? 3;
     if (phases !== 1 && phases !== 2 && phases !== 3) {
       throw new SmartChargingConfigError(
@@ -618,11 +629,7 @@ class SmartChargingEngine extends EventEmitter {
    * Takes effect on the next `optimize()` / `dispatch()` call.
    */
   setGridLimit(maxGridPowerKw: number): void {
-    if (maxGridPowerKw <= 0) {
-      throw new SmartChargingConfigError(
-        `maxGridPowerKw must be > 0, got ${maxGridPowerKw}`,
-      );
-    }
+    requirePositive("maxGridPowerKw", maxGridPowerKw);
     this.gridLimitKw = maxGridPowerKw;
     this.log(`[${this.siteId}] Grid limit updated to: ${maxGridPowerKw} kW`);
   }
@@ -632,11 +639,7 @@ class SmartChargingEngine extends EventEmitter {
    * Takes effect on the next `optimize()` / `dispatch()` call.
    */
   setSafetyMargin(pct: number): void {
-    if (pct < 0 || pct >= 100) {
-      throw new SmartChargingConfigError(
-        `safetyMarginPct must be between 0 and 99, got ${pct}`,
-      );
-    }
+    requireSafetyMargin(pct);
     this.safetyMarginPct = pct;
   }
 
@@ -755,10 +758,11 @@ class SmartChargingEngine extends EventEmitter {
     profile: SessionProfile,
     newKw: number,
   ): SessionProfile {
-    const floor2 = (n: number) => Math.floor(Math.max(0, n) * 100) / 100;
-    const kw = floor2(newKw);
-    const watts = floor2(kw * 1000);
-    const ampsPerPhase = floor2(watts / (profile.voltageV * profile.phases));
+    const kw = floorAllocation(newKw);
+    const watts = floorAllocation(kw * 1000);
+    const ampsPerPhase = floorAllocation(
+      watts / (profile.voltageV * profile.phases),
+    );
     return {
       ...profile,
       allocatedKw: kw,

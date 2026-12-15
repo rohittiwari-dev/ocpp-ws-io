@@ -1,6 +1,7 @@
 /** Message middleware contexts. */
+import type { MiddlewareFunction } from "../core/middleware.js";
 import type { CallOptions } from "./calls.js";
-import type { JsonValue } from "./json.js";
+import type { JsonObject } from "./json.js";
 import type { OCPPCallError } from "./protocol.js";
 
 // ─── Middleware ──────────────────────────────────────────────────
@@ -52,7 +53,7 @@ export type MiddlewareContext =
       type: "incoming_call";
       messageId: string;
       method: string;
-      params: unknown;
+      params: JsonObject;
       protocol?: string | undefined;
       /** True for an OCPP 2.1 SEND, which is never answered. */
       unconfirmed?: boolean;
@@ -61,7 +62,7 @@ export type MiddlewareContext =
       type: "outgoing_call";
       messageId: string;
       method: string;
-      params: unknown;
+      params: JsonObject;
       options: CallOptions;
       /** True for an OCPP 2.1 SEND, which expects no answer. */
       unconfirmed?: boolean;
@@ -77,7 +78,7 @@ export type MiddlewareContext =
   | {
       type: "incoming_result";
       messageId: string;
-      payload: unknown;
+      payload: JsonObject;
       method: string; // Correlated method name
     }
   | {
@@ -90,7 +91,7 @@ export type MiddlewareContext =
       type: "outgoing_result";
       messageId: string;
       method: string;
-      payload: unknown;
+      payload: JsonObject;
       /**
        * Set by a middleware that puts the reply in an envelope, such as a
        * signature (`signedMessagesPlugin`). It is called once every
@@ -98,7 +99,7 @@ export type MiddlewareContext =
        * goes on the wire instead. To add an envelope around one already set,
        * call the previous `wrap` first.
        */
-      wrap?: (payload: JsonValue) => JsonValue | Promise<JsonValue>;
+      wrap?: (payload: JsonObject) => JsonObject | Promise<JsonObject>;
     }
   | {
       type: "outgoing_error";
@@ -107,8 +108,13 @@ export type MiddlewareContext =
       errorCode: string;
       errorDescription: string;
     };
+/**
+ * A message middleware, as `use()` takes it and `defineRpcMiddleware`
+ * returns it, for one written in a module of its own.
+ */
+export type RpcMiddleware = MiddlewareFunction<MiddlewareContext>;
 /** An outgoing call's action and params, as `wrap` takes and returns them. */
 export interface WireCall {
   method: string;
-  params: JsonValue;
+  params: JsonObject;
 }

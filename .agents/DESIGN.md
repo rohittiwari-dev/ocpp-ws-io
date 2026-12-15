@@ -10,7 +10,7 @@ This file is the architecture an agent needs before changing code. The long-form
 | `packages/ocpp-ws-board` | Monitoring UI and backend integration, published separately | Its own scripts |
 | `apps/docs` | Documentation site (Fumadocs). Pages are MDX in `content/docs` | `bun run build --filter=docs` |
 | `apps/backend` | Sample CSMS built on the library | None |
-| `.github/workflows` | CI runs typecheck, build and test on Node 20, 22, 24 and 26. There are also Biome, CodeQL and publish workflows | GitHub Actions |
+| `.github/workflows` | CI runs typecheck, build and test on Node 22, 24 and 26. There are also Biome, CodeQL and publish workflows | GitHub Actions |
 
 - Turborepo runs the tasks.
 - Bun is the package manager, with the isolated linker.

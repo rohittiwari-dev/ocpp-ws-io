@@ -185,3 +185,37 @@ describe("a charger's answer to a CSMS call", () => {
     expect(map).toBeDefined();
   });
 });
+
+describe("OCPPTranslator — a mapper's reply", () => {
+  it("is a CALLRESULT under the call's message id, with nothing to send on", async () => {
+    const t = new OCPPTranslator({
+      upstream: {},
+      downstream: {
+        "ocpp2.1:Reset": () => ({ reply: { status: "Rejected" } }),
+      },
+    });
+    const result = await t.translateDownstreamCall(
+      {
+        type: MessageType.CALL,
+        messageId: "r1",
+        action: "Reset",
+        payload: { type: "Immediate", evseId: 1 },
+      },
+      makeCtx(),
+    );
+    expect(result).toEqual({
+      type: MessageType.CALLRESULT,
+      messageId: "r1",
+      payload: { status: "Rejected" },
+    });
+  });
+
+  it("is typed as the response of the action the key names", () => {
+    const map: TranslationMap["downstream"] = {
+      "ocpp2.1:Reset": () => ({ reply: { status: "Scheduled" } }),
+      // @ts-expect-error 2.1 TriggerMessageResponse has no status "Scheduled"
+      "ocpp2.1:TriggerMessage": () => ({ reply: { status: "Scheduled" } }),
+    };
+    expect(map).toBeDefined();
+  });
+});

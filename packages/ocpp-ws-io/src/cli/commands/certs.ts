@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import * as p from "@clack/prompts";
 import pc from "picocolors";
+import * as ask from "../lib/prompt.js";
 
 export interface CertsOptions {
   type?: "ca" | "server" | "client" | undefined;
@@ -29,7 +30,7 @@ export async function runCerts(options: CertsOptions = {}): Promise<void> {
 
   let type = options.type;
   if (!type || !["ca", "server", "client"].includes(type)) {
-    const result = await p.select({
+    const result = await ask.select({
       message: "What type of certificate do you want to generate?",
       options: [
         { value: "ca", label: "Root CA (ca.key, ca.pem) - Run this first!" },
@@ -50,7 +51,7 @@ export async function runCerts(options: CertsOptions = {}): Promise<void> {
   let identity = options.identity;
   if (type !== "ca" && !identity) {
     const defaultId = type === "server" ? "localhost" : "CP-001";
-    const result = await p.text({
+    const result = await ask.text({
       message: `Identity (Common Name / CN) for the ${type}`,
       initialValue: defaultId,
       validate: (val) => {
@@ -69,7 +70,7 @@ export async function runCerts(options: CertsOptions = {}): Promise<void> {
 
   let out = options.out;
   if (!out) {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Output directory for the certificates",
       initialValue: "./certs",
     });

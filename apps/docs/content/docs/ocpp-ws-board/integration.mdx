@@ -34,13 +34,14 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
     // Create board with Express adapter
     const { handler, plugin } = expressAdapter({
+      basePath: "/board",
       auth: { mode: "token", token: "secret" },
     });
 
     // Attach plugin to OCPP server
     server.plugin(plugin);
 
-    // Mount board at /board path
+    // Mount the board at its basePath
     app.use("/board", handler);
 
     // Start servers
@@ -64,6 +65,7 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 
     // Create dashboard
     const { handler, plugin } = expressAdapter({
+      basePath: "/board",
       auth: { mode: "credentials", username: "admin", password: "pass" },
       store: {
         maxMessages: 10000,
@@ -108,6 +110,32 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
     ```
   </Tab>
 </Tabs>
+
+Set `basePath` to the path the board is served under. The page loads its data from `basePath` + `/api`, so without it the page shows but its data calls go to `/api` at the site root.
+
+### Plain Node.js
+
+The same `handler` works as a `node:http` request handler. Pass it the requests under `basePath`, whole: it removes `basePath` itself. Under Express it removes only what Express has not already removed, so `app.use("/board", handler)` and a handler on a nested router both work.
+
+```typescript
+import { createServer } from "node:http";
+import { expressAdapter } from "ocpp-ws-board";
+
+const token = process.env.BOARD_TOKEN;
+if (!token) throw new Error("Set BOARD_TOKEN");
+
+const { handler, plugin } = expressAdapter({
+  basePath: "/board",
+  auth: { mode: "token", token },
+});
+
+createServer((req, res) => {
+  if (req.url === "/board" || req.url?.startsWith("/board/")) {
+    return void handler(req, res);
+  }
+  res.writeHead(404).end();
+}).listen(9000);
+```
 
 ---
 
@@ -355,6 +383,7 @@ fastify.register(fastifyHttpProxy, {
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
+| `basePath` | `string` | `""` | The path the board is served under, such as `"/board"`. The page loads its data from `basePath` + `/api` |
 | `auth` | `BoardAuthConfig` | Required | Authentication configuration |
 | `store` | `StoreOptions` | `{}` | Ring buffer sizes |
 | `sseHeartbeatMs` | `number` | `15000` | SSE keepalive interval |

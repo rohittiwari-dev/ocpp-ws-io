@@ -1,8 +1,13 @@
 import { OCPPServer } from "ocpp-ws-io";
 import type { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
 import type { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
-import type { BoardStorageAdapter, JsonValue } from "../dist/index.js";
-import { createBoard } from "../dist/index.js";
+import type {
+  BoardEnvironment,
+  BoardIncomingMessage,
+  BoardStorageAdapter,
+  JsonValue,
+} from "../dist/index.js";
+import { createBoard, expressAdapter } from "../dist/index.js";
 export function verifyBindings(
   store: BoardStorageAdapter,
   engine: SmartChargingEngine,
@@ -24,4 +29,17 @@ export function verifyBindings(
   board.connectProxy(proxy)();
   const data: JsonValue = { station: "CP", values: [1, true, null] };
   return data;
+}
+
+// BX9: the types expressAdapter() returns are exported, so an app that emits
+// declarations can export its board.
+export function verifyAdapterTypes(): {
+  handler: (
+    req: BoardIncomingMessage,
+    res: import("node:http").ServerResponse,
+  ) => Promise<void>;
+  user: BoardEnvironment["Variables"]["user"];
+} {
+  const board = expressAdapter({ auth: { mode: "none" } });
+  return { handler: board.handler, user: { name: "admin" } };
 }

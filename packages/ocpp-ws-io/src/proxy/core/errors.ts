@@ -1,4 +1,5 @@
 import type { RPCError, RPCGenericError } from "../../core/errors.js";
+import type { JsonObject } from "../../types/json.js";
 import { MessageType, type OCPPMessage, type ProxyPayload } from "./types.js";
 
 type ErrorMessage = Extract<OCPPMessage, { type: MessageType.CALLERROR }>;
@@ -10,14 +11,16 @@ type ErrorMessage = Extract<OCPPMessage, { type: MessageType.CALLERROR }>;
 export class ProxiedCallError extends Error implements RPCError {
   readonly rpcErrorCode: string;
   readonly rpcErrorMessage: string;
-  readonly details: ProxyPayload;
+  readonly details: JsonObject;
 
   constructor(code: string, description: string, details: ProxyPayload) {
     super(description);
     this.name = "ProxiedCallError";
     this.rpcErrorCode = code;
     this.rpcErrorMessage = description;
-    this.details = details;
+    // Sent with JSON.stringify, which leaves out a field a mapper left
+    // undefined: the CALLERROR carries a JSON object.
+    this.details = details as JsonObject;
   }
 }
 

@@ -3,14 +3,22 @@ import type { Duplex } from "node:stream";
 import type { WebSocketServer } from "ws";
 import { initLogger } from "../core/init-logger.js";
 import { LRUMap } from "../core/lru-map.js";
-import { withoutUndefined } from "../core/options.js";
-import { assertUniqueProtocols } from "../core/protocol-list.js";
+import { assertWholeNumber, withoutUndefined } from "../core/options.js";
+import {
+  assertRouteProtocols,
+  assertUniqueProtocols,
+} from "../core/protocol-list.js";
+import { assertSecurityProfileValue } from "../core/security-profile.js";
 import { createId, NOOP_LOGGER } from "../core/util.js";
 import {
   assertStrictValidators,
   getStandardValidator,
 } from "../core/validation/standard-validators.js";
-import { abortHandshake, parseSubprotocols } from "../core/ws-util.js";
+import {
+  abortHandshake,
+  assertTrustProxy,
+  parseSubprotocols,
+} from "../core/ws-util.js";
 import type { AllMethodNames, OCPPResponseType } from "../generated/index.js";
 import type { EventAdapterInterface } from "../types/adapter.js";
 import type {
@@ -20,6 +28,7 @@ import type {
 } from "../types/auth.js";
 import type { CallOptions, CloseOptions } from "../types/calls.js";
 import type {
+  BroadcastBatchResult,
   SecurityEvent,
   ServerEvents,
   TypedEventEmitter,
@@ -51,11 +60,16 @@ import type {
   ServerOptions,
 } from "../types/server.js";
 import type { PersistedSession, SessionData } from "../types/session.js";
+import { ADAPTER_CLOSE_STEP_MS, adapterCallWithin } from "./adapter-call.js";
 import { AdaptiveLimiter } from "./adaptive-limiter.js";
 import { checkCORS } from "./cors.js";
 import { EventEmitterBase } from "./emitter-base.js";
 import { assertHealthEndpointAuth } from "./health-auth.js";
-import { createHealthHandler, type HealthContext } from "./health-endpoint.js";
+import {
+  answerUpgradeRequired,
+  createHealthHandler,
+  type HealthContext,
+} from "./health-endpoint.js";
 import { assertMaxIdentityLength, identityRefusal } from "./identity.js";
 import {
   closeHttpServers,
@@ -63,6 +77,7 @@ import {
   type HttpServerListeners,
 } from "./lifecycle.js";
 import {
+  adapterDeadlineMs,
   broadcastToAll,
   broadcastToIdentities,
   handleBroadcastMessage,
@@ -100,6 +115,7 @@ import {
 } from "./sessions.js";
 import {
   canReloadSecureContext,
+  certNamesIdentity,
   createProfileServer,
   secureContextOptions,
 } from "./tls.js";
@@ -268,6 +284,11 @@ export class OCPPServer<
     }
 
     assertMaxIdentityLength(options.maxIdentityLength);
+    assertSecurityProfileValue(options.securityProfile);
+    assertTrustProxy(
+      "connectionRateLimit.trustProxy",
+      options.connectionRateLimit?.trustProxy,
+    );
     assertUniqueProtocols(options.protocols);
     assertStrictValidators(
       options.protocols,
@@ -714,6 +735,7 @@ export class OCPPServer<
    * Applies global CORS rules to all incoming connections before routing.
    */
   cors(options: CORSOptions): this {
+    assertTrustProxy("cors trustProxy", options.trustProxy);
     this._globalCORS = options;
     return this;
   }
@@ -732,6 +754,8 @@ export class OCPPServer<
   /**
    * Attaches one or more standalone modular routers created via `createRouter()`.
    * This is useful for separating route definitions across different files.
+   * Throws a `TypeError` when a router's `protocols` are not all among the
+   * server's.
    */
   attachRouters(...routers: AnyOCPPRouter[]): this {
     for (const router of routers) {
@@ -891,6 +915,10 @@ export class OCPPServer<
   }
 
   private _registerRouter(router: AnyOCPPRouter): void {
+    assertRouteProtocols(
+      router._routeConfig?.protocols,
+      this._options.protocols,
+    );
     this._allRouters.push(router);
     const stringPatterns = router.patterns.filter(
       (p): p is string => typeof p === "string",
@@ -912,6 +940,8 @@ export class OCPPServer<
     }
 
     // Sync patterns added after registration (e.g. server.route("/a").route("/b"))
+    router._onConfig = (protocols) =>
+      assertRouteProtocols(protocols, this._options.protocols);
     router._onPatternAdded = (pattern) => {
       // A router that was registered as global middleware becomes scoped
       // the moment it gains a pattern.
@@ -1024,6 +1054,9 @@ export class OCPPServer<
         this._options.healthEndpoint,
         ownsServer,
       );
+      httpServer.on("request", requestHandler);
+    } else if (ownsServer) {
+      requestHandler = answerUpgradeRequired;
       httpServer.on("request", requestHandler);
     }
     this._attachedHttpHandlers.set(httpServer, {
@@ -1419,6 +1452,16 @@ export class OCPPServer<
       return;
     }
 
+    if (
+      this._options.verifyClientCertIdentity &&
+      !certNamesIdentity(handshake.clientCertificate, identity)
+    ) {
+      const message = "Certificate does not name this charging station";
+      this._reportAuthFailure(handshake, req, 401, message);
+      abortHandshake(socket, 401, "Unauthorized");
+      return;
+    }
+
     // Checking the password (profiles 1-2) or the certificate (profile 3)
     // against what the CSMS holds is the auth callback's job.
     if (
@@ -1625,19 +1668,49 @@ export class OCPPServer<
   // ─── Close ───────────────────────────────────────────────────
 
   async close(options: CloseOptions = {}): Promise<void> {
+    assertWholeNumber("timeoutMs", options.timeoutMs, 0);
     // A second close() while the first is still draining used to return at
     // once, so `await server.close()` resolved on a server that was still
     // shutting down. That is the normal shape of a shutdown path — a SIGTERM
     // and a SIGINT handler, or a framework onClose alongside an explicit call —
     // and the caller went on to exit the process mid-drain. Join the run in
     // progress instead.
-    if (this._state === "CLOSING" && this._closing) return this._closing;
+    if (this._state === "CLOSING" && this._closing) {
+      // force still forces: the run in progress may be waiting on a
+      // connection's pending calls, so drop those connections now (H7).
+      if (options.force) this._dropConnections();
+      else if (options.timeoutMs !== undefined) {
+        this._dropConnectionsAfter(this._closing, options.timeoutMs);
+      }
+      return this._closing;
+    }
     if (this._state !== "OPEN") return;
 
     this._closing = this._doClose(options).finally(() => {
       this._closing = null;
     });
+    if (options.timeoutMs !== undefined && !options.force) {
+      this._dropConnectionsAfter(this._closing, options.timeoutMs);
+    }
     return this._closing;
+  }
+
+  /** Drop every connection now, as `force` does. */
+  private _dropConnections(): void {
+    for (const client of this._clients) {
+      client.close({ force: true }).catch(() => {});
+    }
+    if (this._wss) {
+      for (const ws of this._wss.clients) ws.terminate();
+    }
+  }
+
+  private _dropConnectionsAfter(
+    closing: Promise<void>,
+    timeoutMs: number,
+  ): void {
+    const deadline = setTimeout(() => this._dropConnections(), timeoutMs);
+    void closing.finally(() => clearTimeout(deadline));
   }
 
   private async _doClose(options: CloseOptions = {}): Promise<void> {
@@ -1682,7 +1755,11 @@ export class OCPPServer<
     // reach 0 (max 5s) before closing. Prevents in-flight financial messages
     // from being lost during rolling deployments.
     if (!options.force) {
-      await drainClients(this._clients, this._logger);
+      await drainClients(
+        this._clients,
+        this._logger,
+        Math.min(5000, options.timeoutMs ?? 5000),
+      );
     }
 
     // Close all clients
@@ -1756,19 +1833,20 @@ export class OCPPServer<
 
     // Withdraw this node's liveness entry so other nodes stop routing here at
     // once, instead of waiting out its TTL.
-    if (this._adapter?.removePresence) {
-      await Promise.resolve(
-        this._adapter.removePresence(nodeKey(this._nodeId)),
-      ).catch(() => {});
+    const { removePresence } = this._adapter ?? {};
+    if (this._adapter && removePresence) {
+      const adapter = this._adapter;
+      await this._closeAdapterStep("removePresence", () =>
+        removePresence.call(adapter, nodeKey(this._nodeId)),
+      );
     }
 
     // Let per-client presence deletions and final session writes land before
     // the adapter goes away.
     if (this._pendingAdapterWrites.size > 0) {
-      await Promise.race([
+      await this._closeAdapterStep("writes", () =>
         Promise.allSettled([...this._pendingAdapterWrites]),
-        new Promise((r) => setTimeout(r, 2000)),
-      ]);
+      );
     }
 
     // Disconnect adapter.
@@ -1781,8 +1859,12 @@ export class OCPPServer<
     // full timeout. Detaching makes the state honest — the server behaves as a
     // single node until setAdapter() is called again, which listen() warns
     // about below.
+    //
+    // Bounded, like each adapter step here: a disconnect that hangs or fails
+    // is logged and abandoned, and close() still completes (report M4).
     if (this._adapter) {
-      await this._adapter.disconnect();
+      const adapter = this._adapter;
+      await this._closeAdapterStep("disconnect", () => adapter.disconnect());
       this._adapter = null;
       this._adapterDetachedByClose = true;
     }
@@ -1795,10 +1877,18 @@ export class OCPPServer<
 
   reconfigure(options: Partial<ServerOptions<P>>): void {
     assertMaxIdentityLength(options.maxIdentityLength);
+    assertSecurityProfileValue(options.securityProfile);
+    assertTrustProxy(
+      "connectionRateLimit.trustProxy",
+      options.connectionRateLimit?.trustProxy,
+    );
     const given = withoutUndefined(options);
     // Checked on the combined options before any is applied.
     const next = { ...this._options, ...given };
     assertUniqueProtocols(next.protocols);
+    for (const router of this._allRouters) {
+      assertRouteProtocols(router._routeConfig?.protocols, next.protocols);
+    }
     assertStrictValidators(
       next.protocols,
       next.strictMode,
@@ -1895,8 +1985,12 @@ export class OCPPServer<
    */
   // Params are checked for keys the schema does not define on the action
   // name, as on the clients. Order: the method-only form without options
-  // first, then the version-named form, then options, so editors suggest the
-  // right fields while a call is being written.
+  // first, then the version-named form with options, then the method-only
+  // form with options, so editors suggest the right fields while a call is
+  // being written: an editor fills it from the first overload with enough
+  // parameters. The version-named form with optional options comes last: when
+  // no overload fits, TypeScript reports the last one that takes as many
+  // arguments, and that is the typed one, not the unchecked one (BX11).
   async sendToClient<
     M extends AllMethodNames<KnownProtocol<P>>,
     T extends RequestOf<KnownProtocol<P>, M>,
@@ -1915,7 +2009,7 @@ export class OCPPServer<
     version: V,
     method: CheckedAction<M, RequestOf<V, M>, T>,
     params: T,
-    options?: CallOptions,
+    options: CallOptions,
   ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async sendToClient<
@@ -1945,6 +2039,18 @@ export class OCPPServer<
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
+  async sendToClient<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    identity: string,
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M> | undefined>;
+
   async sendToClient(...args: SendToClientArgs): Promise<unknown> {
     return await routeCall(this._messaging, args);
   }
@@ -1970,7 +2076,7 @@ export class OCPPServer<
     version: V,
     method: CheckedAction<M, RequestOf<V, M>, T>,
     params: T,
-    options?: CallOptions,
+    options: CallOptions,
   ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async safeSendToClient<
@@ -1997,6 +2103,18 @@ export class OCPPServer<
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
+
+  async safeSendToClient<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    identity: string,
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async safeSendToClient(...args: SendToClientArgs): Promise<unknown> {
     return await safeRouteCall(this._messaging, args);
@@ -2166,7 +2284,35 @@ export class OCPPServer<
         server._presenceRefreshInFlight = running;
       },
       localIdentities: () => Array.from(server._clientsByIdentity.keys()),
+      evictMoved: (identities) => server._evictMoved(identities),
     };
+  }
+
+  /**
+   * The charger reconnected to another node, which now holds its registry
+   * entry: close the socket left here with 4000, as `duplicateConnection:
+   * "replace"` does on one node. Under "reject" the old socket stays.
+   */
+  private _evictMoved(identities: string[]): void {
+    if ((this._options.duplicateConnection ?? "replace") !== "replace") return;
+    for (const identity of identities) {
+      const client = this._clientsByIdentity.get(identity);
+      if (!client) continue;
+      // Untracked first, so its close handler neither removes the new
+      // owner's registry entry nor writes this socket's session over it.
+      this._clientsByIdentity.delete(identity);
+      this._clients.delete(client);
+      this._logger?.warn?.("Evicting a connection that moved to another node", {
+        identity,
+      });
+      client
+        .close({
+          code: 4000,
+          reason: "Evicted by new connection",
+          awaitPending: false,
+        })
+        .catch(() => {});
+    }
   }
 
   // Test seams: the presence logic lives in server/presence.ts.
@@ -2210,6 +2356,9 @@ export class OCPPServer<
         return server._options.remoteCallGraceMs;
       },
       isNodeAlive: (nodeId) => server._isNodeAlive(nodeId),
+      get plugins() {
+        return server._plugins;
+      },
     };
   }
 
@@ -2219,8 +2368,36 @@ export class OCPPServer<
   }
 
   async publish(channel: string, data: unknown): Promise<void> {
-    if (this._adapter) {
-      await this._adapter.publish(channel, data);
+    const adapter = this._adapter;
+    if (adapter) {
+      // Bounded by the call timeout, so a hung broker cannot hold the caller
+      // forever (report M3).
+      await adapterCallWithin(
+        () => adapter.publish(channel, data),
+        adapterDeadlineMs(this._options.callTimeoutMs),
+        "publish",
+      );
+    }
+  }
+
+  /**
+   * One adapter step of close(): at most ADAPTER_CLOSE_STEP_MS, and it never
+   * throws. A step that fails or overruns is logged and abandoned (report M4).
+   */
+  private async _closeAdapterStep<T>(
+    step: string,
+    run: () => Promise<T>,
+  ): Promise<void> {
+    try {
+      await adapterCallWithin(run, ADAPTER_CLOSE_STEP_MS, step);
+    } catch (err) {
+      this._logger?.warn?.(
+        "Adapter step failed during close; closed without it",
+        {
+          step,
+          error: err instanceof Error ? err.message : String(err),
+        },
+      );
     }
   }
 
@@ -2254,6 +2431,9 @@ export class OCPPServer<
    * @param method The OCPP method to send
    * @param params The request parameters
    * @param options Call options
+   * @returns Each identity, by outcome: delivered, failed, published to the
+   * node that holds it (not answered), or not found. Rejects when the
+   * adapter's presence lookup or publish fails.
    */
   async broadcastBatch<
     M extends AllMethodNames<KnownProtocol<P>>,
@@ -2263,7 +2443,7 @@ export class OCPPServer<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options?: CallOptions,
-  ): Promise<void>;
+  ): Promise<BroadcastBatchResult>;
 
   /** broadcastBatch for an action the types do not check. */
   async broadcastBatch(
@@ -2271,15 +2451,15 @@ export class OCPPServer<
     method: UncheckedAction,
     params?: object,
     options?: CallOptions,
-  ): Promise<void>;
+  ): Promise<BroadcastBatchResult>;
 
   async broadcastBatch(
     identities: string[],
     method: string,
     params?: object,
     options?: CallOptions,
-  ): Promise<void> {
-    await broadcastToIdentities(
+  ): Promise<BroadcastBatchResult> {
+    return await broadcastToIdentities(
       this._messaging,
       identities,
       method,

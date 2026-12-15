@@ -3,7 +3,7 @@ import { unchecked } from "../core/unchecked.js";
 import { createId, createRPCError } from "../core/util.js";
 import type { EventAdapterInterface } from "../types/adapter.js";
 import type { CallOptions } from "../types/calls.js";
-import type { BroadcastResult } from "../types/events.js";
+import type { BroadcastBatchResult, BroadcastResult } from "../types/events.js";
 import type { BatchCall } from "../types/exact-keys.js";
 import type {
   SendToClientArgs,
@@ -11,7 +11,10 @@ import type {
 } from "../types/handlers.js";
 import type { JsonObject } from "../types/json.js";
 import type { LoggerLike } from "../types/logger.js";
+import type { OCPPPlugin, UnroutableCall } from "../types/plugins.js";
 import type { AnyOCPPProtocol, KnownProtocol } from "../types/protocol.js";
+import { adapterCall, adapterCallWithin } from "./adapter-call.js";
+import { reportPluginError } from "./plugin-hooks.js";
 import {
   canRoutePresence,
   lookupPresence,
@@ -47,6 +50,8 @@ export interface MessagingContext<P extends AnyOCPPProtocol> {
   readonly remoteCallGraceMs: number | undefined;
   /** Whether a node still advertises itself (the server's cached check). */
   isNodeAlive(nodeId: string): Promise<boolean>;
+  /** Asked, in order, for a call to a charger no node has (onClientNotFound). */
+  readonly plugins: readonly OCPPPlugin<P>[];
 }
 
 /** A version-named call has its action, a string, where the other has params. */
@@ -78,6 +83,21 @@ function parseSendToClientArgs(args: SendToClientArgs): {
  * ServerOptions.remoteCallGraceMs.
  */
 const REMOTE_RESPONSE_GRACE_MS = 2000;
+
+/** The call timeout when the server has none set: ServerOptions.callTimeoutMs. */
+const DEFAULT_CALL_TIMEOUT_MS = 30_000;
+
+/**
+ * How long a broadcast waits on each adapter step: as long as a call to one
+ * charger may take. A broker connection that hangs with no socket timeout must
+ * not hold broadcast(), broadcastBatch() or publish() forever (report M3).
+ */
+export function adapterDeadlineMs(
+  callTimeoutMs: number | undefined,
+  options?: CallOptions,
+): number {
+  return options?.timeoutMs ?? callTimeoutMs ?? DEFAULT_CALL_TIMEOUT_MS;
+}
 
 /** sendToClient, for its arguments in either form. */
 export async function routeCall<P extends AnyOCPPProtocol>(
@@ -115,12 +135,18 @@ export async function routeCall<P extends AnyOCPPProtocol>(
         nodeId,
       });
       removePresenceFenced(ctx.presence, identity, nodeId);
-      throw new Error(`Client ${identity} not found`);
+      return await clientNotFound(ctx, {
+        identity,
+        method,
+        params: params ?? {},
+        version,
+        options,
+      });
     }
     if (nodeId) {
       const correlationId = createId();
       const timeoutMs =
-        (options?.timeoutMs ?? ctx.callTimeoutMs ?? 30_000) +
+        adapterDeadlineMs(ctx.callTimeoutMs, options) +
         (ctx.remoteCallGraceMs ?? REMOTE_RESPONSE_GRACE_MS);
 
       const resultPromise = new Promise<unknown>((resolve, reject) => {
@@ -152,27 +178,15 @@ export async function routeCall<P extends AnyOCPPProtocol>(
       // it: an unhandled rejection (fatal on Node by default) and a caller
       // promise pending forever. Awaiting the result instead means the
       // timeout is always observed, whatever the transport does.
-      ctx.adapter
-        ?.publish(`ocpp:node:${nodeId}`, {
-          source: ctx.nodeId,
-          target: identity,
-          version,
-          method,
-          params,
-          options,
-          correlationId,
-        })
-        .catch((err) => {
-          // Publish failed (adapter down) — settle the pending call so
-          // nothing leaks and the caller sees the transport error rather
-          // than waiting out the full timeout.
-          const pending = ctx.pendingRemoteCalls.get(correlationId);
-          if (pending) {
-            clearTimeout(pending.timer);
-            ctx.pendingRemoteCalls.delete(correlationId);
-            pending.reject(err);
-          }
-        });
+      void publishRemoteCall(ctx, nodeId, correlationId, {
+        source: ctx.nodeId,
+        target: identity,
+        version,
+        method,
+        params,
+        options,
+        correlationId,
+      });
 
       return await resultPromise;
     }
@@ -182,7 +196,34 @@ export async function routeCall<P extends AnyOCPPProtocol>(
   // For now, we only broadcast if explicitly called via .broadcast()
   // But if we want comprehensive routing, we could broadcast here.
   // Ideally, sendToClient implies targeted. If not found, we throw or return false.
-  throw new Error(`Client ${identity} not found`);
+  return await clientNotFound(ctx, {
+    identity,
+    method,
+    params: params ?? {},
+    version,
+    options,
+  });
+}
+
+/**
+ * A call no node can deliver: the first plugin whose onClientNotFound returns
+ * a response answers it (replayBufferPlugin queues the command and answers
+ * "Queued"), otherwise it rejects with "Client <identity> not found".
+ */
+async function clientNotFound<P extends AnyOCPPProtocol>(
+  ctx: MessagingContext<P>,
+  call: UnroutableCall,
+): Promise<object> {
+  for (const plugin of ctx.plugins) {
+    if (!plugin.onClientNotFound) continue;
+    try {
+      const response = await plugin.onClientNotFound(call);
+      if (response !== undefined) return response;
+    } catch (err) {
+      reportPluginError(ctx.logger, plugin.name, "onClientNotFound", err);
+    }
+  }
+  throw new Error(`Client ${call.identity} not found`);
 }
 
 /** routeCall, logging and swallowing a failure: undefined when the call failed. */
@@ -294,13 +335,19 @@ export async function broadcastToAll<P extends AnyOCPPProtocol>(
   });
 
   let remotePublished = false;
-  if (ctx.adapter) {
+  const adapter = ctx.adapter;
+  if (adapter) {
     try {
-      await ctx.adapter.publish("ocpp:broadcast", {
-        source: ctx.nodeId,
-        method,
-        params,
-      });
+      await adapterCallWithin(
+        () =>
+          adapter.publish("ocpp:broadcast", {
+            source: ctx.nodeId,
+            method,
+            params,
+          }),
+        adapterDeadlineMs(ctx.callTimeoutMs),
+        "publish",
+      );
       remotePublished = true;
     } catch (err) {
       ctx.logger?.error?.("Broadcast publish failed", { error: err });
@@ -317,9 +364,15 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
   method: string,
   params?: object,
   options?: CallOptions,
-): Promise<void> {
+): Promise<BroadcastBatchResult> {
+  const result: BroadcastBatchResult = {
+    delivered: [],
+    failed: [],
+    published: [],
+    notFound: [],
+  };
   const localIdentities = new Set<string>();
-  const localPromises: Promise<JsonObject | undefined>[] = [];
+  const localPromises: Promise<void>[] = [];
 
   // 1. Send to local clients immediately (O(1) lookup via _clientsByIdentity)
   for (const identity of identities) {
@@ -327,7 +380,17 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
     if (client) {
       localIdentities.add(identity);
       localPromises.push(
-        client.call(unchecked(method), params, options).catch(() => undefined),
+        client.call(unchecked(method), params, options).then(
+          () => {
+            result.delivered.push(identity);
+          },
+          (err: unknown) => {
+            result.failed.push({
+              identity,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          },
+        ),
       );
     }
   }
@@ -335,14 +398,26 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
   // 2. Resolve remote clients
   const remoteIdentities = identities.filter((id) => !localIdentities.has(id));
 
-  if (remoteIdentities.length > 0 && ctx.adapter) {
+  const adapter = ctx.adapter;
+  if (remoteIdentities.length > 0 && adapter) {
+    const deadlineMs = adapterDeadlineMs(ctx.callTimeoutMs, options);
     // 2a. Fetch presence in batch
     let presences: (string | null)[] = [];
-    if (ctx.adapter.getPresenceBatch) {
-      presences = await ctx.adapter.getPresenceBatch(remoteIdentities);
-    } else if (ctx.adapter.getPresence) {
-      presences = await Promise.all(
-        remoteIdentities.map((id) => ctx.adapter!.getPresence!(id)),
+    const { getPresenceBatch, getPresence } = adapter;
+    if (getPresenceBatch) {
+      presences = await adapterCallWithin(
+        () => getPresenceBatch.call(adapter, remoteIdentities),
+        deadlineMs,
+        "getPresenceBatch",
+      );
+    } else if (getPresence) {
+      presences = await adapterCallWithin(
+        () =>
+          Promise.all(
+            remoteIdentities.map((id) => getPresence.call(adapter, id)),
+          ),
+        deadlineMs,
+        "getPresence",
       );
     }
 
@@ -351,12 +426,16 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
 
     for (let i = 0; i < remoteIdentities.length; i++) {
       const nodeId = presences[i];
-      if (nodeId) {
+      const target = remoteIdentities[i]!;
+      if (!nodeId) {
+        result.notFound.push(target);
+      } else {
+        result.published.push(target);
         batchMessages.push({
           channel: `ocpp:node:${nodeId}`,
           data: {
             source: ctx.nodeId,
-            target: remoteIdentities[i],
+            target,
             method,
             params,
             options,
@@ -367,17 +446,30 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
 
     // 2c. Publish in batch via adapter
     if (batchMessages.length > 0) {
-      if (ctx.adapter.publishBatch) {
-        await ctx.adapter.publishBatch(batchMessages);
+      const { publishBatch } = adapter;
+      if (publishBatch) {
+        await adapterCallWithin(
+          () => publishBatch.call(adapter, batchMessages),
+          deadlineMs,
+          "publishBatch",
+        );
       } else {
-        await Promise.all(
-          batchMessages.map((bm) => ctx.adapter!.publish(bm.channel, bm.data)),
+        await adapterCallWithin(
+          () =>
+            Promise.all(
+              batchMessages.map((bm) => adapter.publish(bm.channel, bm.data)),
+            ),
+          deadlineMs,
+          "publish",
         );
       }
     }
+  } else {
+    result.notFound.push(...remoteIdentities);
   }
 
   await Promise.all(localPromises);
+  return result;
 }
 
 /** A broadcast published by another node: delivered to every local client. */
@@ -430,7 +522,7 @@ export function handleUnicastMessage<P extends AnyOCPPProtocol>(
         code?: string;
         name?: string;
         message?: string;
-        details?: Record<string, unknown>;
+        details?: JsonObject;
       };
     };
     if (asResponse.__type === "callResult" && asResponse.correlationId) {
@@ -560,8 +652,37 @@ export function handleUnicastMessage<P extends AnyOCPPProtocol>(
   }
 }
 
-/** Publish the result of a remotely requested call back to the origin node. */
-export function publishRemoteResult<P extends AnyOCPPProtocol>(
+/**
+ * Publish a cross-node call to the node that holds the charger. A publish that
+ * fails, throws or returns no promise (report M1) settles the pending call with
+ * that error at once; otherwise its timer would reject with nobody listening.
+ * Never rejects.
+ */
+async function publishRemoteCall<P extends AnyOCPPProtocol>(
+  ctx: MessagingContext<P>,
+  nodeId: string,
+  correlationId: string,
+  message: object,
+): Promise<void> {
+  const adapter = ctx.adapter;
+  if (!adapter) return;
+  try {
+    await adapterCall(() => adapter.publish(`ocpp:node:${nodeId}`, message));
+  } catch (err) {
+    const pending = ctx.pendingRemoteCalls.get(correlationId);
+    if (pending) {
+      clearTimeout(pending.timer);
+      ctx.pendingRemoteCalls.delete(correlationId);
+      pending.reject(err);
+    }
+  }
+}
+
+/**
+ * Publish the result of a remotely requested call back to the origin node.
+ * Never rejects: a failed publish is logged (report M1).
+ */
+export async function publishRemoteResult<P extends AnyOCPPProtocol>(
   ctx: MessagingContext<P>,
   request: { source?: string; correlationId?: string },
   body: {
@@ -571,23 +692,26 @@ export function publishRemoteResult<P extends AnyOCPPProtocol>(
       code?: string;
       name?: string;
       message?: string;
-      details?: Record<string, unknown>;
+      details?: JsonObject;
     };
   },
-): void {
-  if (!request.correlationId || !request.source || !ctx.adapter) return;
-  ctx.adapter
-    .publish(`ocpp:node:${request.source}`, {
-      __type: "callResult",
-      correlationId: request.correlationId,
-      // Identifies the answering node so the origin can confirm the reply
-      // came from the node it actually asked.
-      source: ctx.nodeId,
-      ...body,
-    })
-    .catch((err) => {
-      ctx.logger?.error?.("Failed to publish remote call result", {
-        error: err,
-      });
+): Promise<void> {
+  const adapter = ctx.adapter;
+  if (!request.correlationId || !request.source || !adapter) return;
+  try {
+    await adapterCall(() =>
+      adapter.publish(`ocpp:node:${request.source}`, {
+        __type: "callResult",
+        correlationId: request.correlationId,
+        // Identifies the answering node so the origin can confirm the reply
+        // came from the node it actually asked.
+        source: ctx.nodeId,
+        ...body,
+      }),
+    );
+  } catch (err) {
+    ctx.logger?.error?.("Failed to publish remote call result", {
+      error: err,
     });
+  }
 }

@@ -34,6 +34,14 @@ Run all RPC tests and generate a Markdown report:
 ocpp test --endpoint ws://localhost:5000/ocpp --suite rpc --report md
 ```
 
+### Exit code
+
+`ocpp test` exits with code 1 when a HIGH-severity check fails, so a CI job fails with it. MEDIUM and LOW failures appear in the summary and the report, and the exit code stays 0.
+
+### Subprotocol checks
+
+OCPP-J says a server that supports none of the offered subprotocols completes the WebSocket handshake without one and then closes the connection. The "Server requires subprotocol" check passes when the server does that, or when it refuses the upgrade. It fails only when the server keeps the connection open.
+
 ---
 
 ## `ocpp audit`

@@ -65,8 +65,10 @@ const ocppPlugin: FastifyPluginAsync<OcppFastifyPluginOptions> = async (
 
   fastify.server.on("upgrade", upgradeHandler);
 
-  // Close the OCPP server when Fastify closes
-  fastify.addHook("onClose", async () => {
+  // preClose, not onClose: Fastify closes its HTTP server between the two and
+  // waits for every open socket, so chargers still connected at that point
+  // kept fastify.close() pending forever (report H6).
+  fastify.addHook("preClose", async () => {
     fastify.server.removeListener("upgrade", upgradeHandler);
     await context.close();
   });

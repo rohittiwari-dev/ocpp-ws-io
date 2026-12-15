@@ -14,6 +14,12 @@ export interface TLSOptions {
   key?: string | Buffer | Array<string | Buffer>;
   /** CA certificate(s) for verification */
   ca?: string | Buffer | Array<string | Buffer>;
+  /**
+   * Certificate revocation lists (PEM). A peer certificate they list fails
+   * the TLS handshake. Node then checks the whole chain, so give a current
+   * CRL for each CA in it, or valid certificates fail too.
+   */
+  crl?: string | Buffer | Array<string | Buffer>;
   /** Reject unauthorized certs (default: true) */
   rejectUnauthorized?: boolean;
   /** Passphrase for encrypted private key */

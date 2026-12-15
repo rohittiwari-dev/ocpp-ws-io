@@ -19,9 +19,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The published packages declare engines ">=20.0.0". Node 20 is past
-        # end of life but stays the floor until the next major release.
-        node: ["20", "22", "24", "26"]
+        # The published packages declare engines ">=22.12.0", the floor since
+        # 3.2.0 (Node 20 reached end of life on 2026-04-30).
+        node: ["22", "24", "26"]
     steps:
       - name: Checkout
         uses: actions/checkout@v7

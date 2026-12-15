@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import type WebSocket from "ws";
 import { initLogger } from "../core/init-logger.js";
 import { type MiddlewareFunction, MiddlewareStack } from "../core/middleware";
-import { withoutUndefined } from "../core/options.js";
+import { assertWholeNumber, withoutUndefined } from "../core/options.js";
 import { assertUniqueProtocols } from "../core/protocol-list.js";
 import { Queue } from "../core/queue.js";
 import { NOOP_LOGGER } from "../core/util.js";
@@ -36,6 +36,7 @@ import type {
   HandlerReturn,
 } from "../types/exact-keys.js";
 import type {
+  AnyVersionContext,
   CallHandler,
   HandleArgs,
   HandlerContext,
@@ -47,6 +48,7 @@ import type { MiddlewareContext } from "../types/middleware.js";
 import {
   type AnyOCPPProtocol,
   ConnectionState,
+  type ContextProtocol,
   type KnownProtocol,
   type OCPPMessage,
   type RequestOf,
@@ -159,6 +161,7 @@ export class OCPPClient<
   protected _pongTimer: ReturnType<typeof setTimeout> | null = null;
   private _closePromise: Promise<{ code: number; reason: string }> | null =
     null;
+  private _endCloseWait: (() => void) | null = null;
   private _reconnectAttempt = 0;
   /**
    * Set by close(), cleared by connect(). A reconnect timer that has already
@@ -208,6 +211,8 @@ export class OCPPClient<
       options.strictModeValidators,
     );
     assertSecurityProfile(options);
+    assertWholeNumber("stableConnectionMs", options.stableConnectionMs, 0);
+    assertWholeNumber("outboundBufferMax", options.outboundBufferMax, 1);
 
     this._identity = options.identity;
 
@@ -423,7 +428,7 @@ export class OCPPClient<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<KnownProtocol<P>, M>>,
+      context: AnyVersionContext<P, NoInfer<M>>,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): void;
 
@@ -435,7 +440,11 @@ export class OCPPClient<
   handle<M extends SendMethodNames<KnownProtocol<P>>>(
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<KnownProtocol<P>, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<KnownProtocol<P>, M>,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -453,7 +462,7 @@ export class OCPPClient<
     version: V,
     method: CheckedHandler<M, ResponseOf<V, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<V, M>>,
+      context: HandlerContext<OCPPRequestType<V, M>, NoInfer<M>, NoInfer<V>>,
     ) => HandlerReturn<R, ResponseOf<V, M>>,
   ): void;
 
@@ -466,7 +475,11 @@ export class OCPPClient<
     version: V,
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<V, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<V, M>,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -608,8 +621,12 @@ export class OCPPClient<
 
   // Params are inferred as plain T and checked on the action name; see
   // handle(). Order: the method-only form without options first (2 arguments),
-  // then the version-named forms, then the method-only forms with options, so
-  // an incomplete call of either common form lines up with its own params.
+  // then the version-named noReply form, then the method-only forms with
+  // options, so an incomplete call of either common form lines up with its own
+  // params: an editor fills it from the first overload with enough parameters.
+  // The version-named form comes last: when no overload fits, TypeScript
+  // reports the last one that takes as many arguments, and that is the typed
+  // one, not the unchecked one (BX11).
 
   /** Call a known typed method using the client's default protocol. */
   async call<
@@ -631,21 +648,6 @@ export class OCPPClient<
     params: T,
     options: NoReplyCallOptions,
   ): Promise<void>;
-
-  /**
-   * Call a version-specific typed method — `call("ocpp1.6", "BootNotification", {...})`.
-   * Provides full type inference for params and response based on the OCPP version.
-   */
-  async call<
-    V extends KnownProtocol<P>,
-    M extends AllMethodNames<V>,
-    T extends RequestOf<V, M>,
-  >(
-    version: V,
-    method: CheckedAction<M, RequestOf<V, M>, T>,
-    params: T,
-    options?: CallOptions,
-  ): Promise<OCPPResponseType<V, M>>;
 
   /**
    * Send a CALL without waiting for its answer — `{ noReply: true }`. Resolves
@@ -715,6 +717,21 @@ export class OCPPClient<
     options?: CallOptions,
   ): Promise<TResult>;
 
+  /**
+   * Call a version-specific typed method — `call("ocpp1.6", "BootNotification", {...})`.
+   * Provides full type inference for params and response based on the OCPP version.
+   */
+  async call<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M>>;
+
   call(...args: unknown[]): Promise<unknown> {
     return queueCall(this._context, args);
   }
@@ -757,7 +774,8 @@ export class OCPPClient<
     return sendCall(
       this._context,
       method,
-      params ?? {},
+      // Taken as an object, as call() takes it, and sent as JSON.
+      (params ?? {}) as JsonObject,
       options ?? {},
     ) as Promise<TResult>;
   }
@@ -795,7 +813,8 @@ export class OCPPClient<
 
   // ─── Safe Call (Best Effort) ─────────────────────────────────
 
-  // Same order as call(); see there.
+  // Ordered as call(), see there: the version-named form with options takes
+  // the place of call()'s noReply form.
 
   /** Default protocol safe call. Returns `undefined` on error instead of throwing. */
   async safeCall<
@@ -806,9 +825,7 @@ export class OCPPClient<
     params: T,
   ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
 
-  /**
-   * Version-specific safe call. Returns `undefined` on error instead of throwing.
-   */
+  /** Version-specific safe call, with options. */
   async safeCall<
     V extends KnownProtocol<P>,
     M extends AllMethodNames<V>,
@@ -817,7 +834,7 @@ export class OCPPClient<
     version: V,
     method: CheckedAction<M, RequestOf<V, M>, T>,
     params: T,
-    options?: CallOptions,
+    options: CallOptions,
   ): Promise<OCPPResponseType<V, M> | undefined>;
 
   /** Default protocol safe call, with options. */
@@ -847,6 +864,20 @@ export class OCPPClient<
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
+
+  /**
+   * Version-specific safe call. Returns `undefined` on error instead of throwing.
+   */
+  async safeCall<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async safeCall(...args: SafeCallArgs): Promise<unknown> {
     try {
@@ -905,6 +936,8 @@ export class OCPPClient<
       next.strictModeValidators,
     );
     assertSecurityProfile(next);
+    assertWholeNumber("stableConnectionMs", given.stableConnectionMs, 0);
+    assertWholeNumber("outboundBufferMax", given.outboundBufferMax, 1);
     const detailedBefore = this._options.respondWithDetailedErrors;
     Object.assign(this._options, given);
 
@@ -1142,6 +1175,12 @@ export class OCPPClient<
       set closePromise(closing) {
         client._closePromise = closing;
       },
+      get endCloseWait() {
+        return client._endCloseWait;
+      },
+      set endCloseWait(end) {
+        client._endCloseWait = end;
+      },
       get openedAt() {
         return client._openedAt;
       },
@@ -1287,7 +1326,7 @@ export class OCPPClient<
   /** Test seam: see validateMessage in client/validation.ts. */
   private _validateOutbound(
     method: string,
-    params: unknown,
+    params: JsonObject,
     suffix: SchemaKind,
   ): void {
     validateMessage(this._context, method, params, suffix);
@@ -1296,7 +1335,7 @@ export class OCPPClient<
   /** Test seam: see validateMessage in client/validation.ts. */
   private _validateInbound(
     method: string,
-    params: unknown,
+    params: JsonObject,
     suffix: SchemaKind,
   ): void {
     validateMessage(this._context, method, params, suffix);
@@ -1317,11 +1356,7 @@ export class OCPPClient<
 
 /** The members of OCPPClient whose types follow its protocols. */
 type ProtocolTypedMember =
-  | "call"
-  | "safeCall"
-  | "handle"
-  | "send"
-  | "forProtocol";
+  "call" | "safeCall" | "handle" | "send" | "forProtocol";
 
 /**
  * Any OCPPClient, whatever protocols it is configured for: every member except

@@ -378,6 +378,71 @@ test("Express-compatible adapter accepts POST bodies and cancels SSE", async (t)
   await waitFor(() => adapter.messageBroker.clientCount === 0);
 });
 
+// N3: on a plain node:http server the handler gets the URL with basePath, and
+// it answered every API call with the UI's HTML.
+test("Express adapter serves its API under basePath, mounted or not", async (t) => {
+  const listen = async (handler) => {
+    const http = createServer(handler);
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    t.after(async () => {
+      http.closeAllConnections();
+      await new Promise((resolve) => http.close(resolve));
+    });
+    return `http://127.0.0.1:${http.address().port}`;
+  };
+  // What Express does for app.use(basePath, handler).
+  const mountedAt = (basePath, handler) => (req, res) => {
+    req.baseUrl = basePath;
+    req.url = req.url.slice(basePath.length) || "/";
+    return handler(req, res);
+  };
+  const login = (url) =>
+    fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token: "test" }),
+    });
+
+  const board = expressAdapter({
+    basePath: "/board",
+    auth: { mode: "token", token: "test" },
+  });
+  // "/api" as basePath: Express leaves "/api/auth/login", which keeps its "/api".
+  const api = expressAdapter({
+    basePath: "/api",
+    auth: { mode: "token", token: "test" },
+  });
+  // Express removes "/ops" for app.use("/ops", router); the rest is left.
+  const nested = expressAdapter({
+    basePath: "/ops/board",
+    auth: { mode: "token", token: "test" },
+  });
+  t.after(() => {
+    board.cleanup();
+    api.cleanup();
+    nested.cleanup();
+  });
+  const plain = await listen(board.handler);
+  const mounted = await listen(mountedAt("/board", board.handler));
+  const apiMounted = await listen(mountedAt("/api", api.handler));
+  const nestedMounted = await listen(mountedAt("/ops", nested.handler));
+
+  for (const base of [plain, mounted]) {
+    const overview = await fetch(`${base}/board/api/overview`);
+    assert.equal(overview.status, 401, base);
+    assert.match(overview.headers.get("content-type"), /json/);
+    assert.equal((await login(`${base}/board/api/auth/login`)).status, 200);
+    const page = await fetch(`${base}/board/?tab=messages`);
+    assert.match(page.headers.get("content-type") ?? "", /html|text/);
+  }
+  assert.equal((await login(`${apiMounted}/api/api/auth/login`)).status, 200);
+  assert.equal(
+    (await login(`${nestedMounted}/ops/board/api/auth/login`)).status,
+    200,
+  );
+});
+
 test("smart-charge binding observes initial sessions, updates, allocations and cleanup", async (t) => {
   const board = createBoard({ auth: { mode: "none" } });
   t.after(board.cleanup);

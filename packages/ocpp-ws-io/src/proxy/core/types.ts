@@ -4,6 +4,7 @@ import type {
   OCPPRequestType,
   OCPPResponseType,
 } from "../../generated/index.js";
+import type { ClientOptions } from "../../types/client.js";
 import type { ISessionStore } from "./session.js";
 
 export enum MessageType {
@@ -49,6 +50,21 @@ export interface TranslationContext {
   sourceProtocol: string;
   targetProtocol: string;
   session: ISessionStore;
+  /**
+   * Set for answer mappers: the call the answer replies to. Several 1.6 calls
+   * become one 2.x action (StartTransaction, StopTransaction and MeterValues
+   * all become TransactionEvent), so an answer's key alone cannot tell which
+   * call it answers.
+   */
+  call?: AnsweredCall | undefined;
+}
+
+/** The call an answer replies to, before and after translation. */
+export interface AnsweredCall {
+  /** The call as its sender sent it: `StartTransaction` from a 1.6 charger. */
+  original: { action: string; payload: ProxyPayload };
+  /** The call as it was sent on: `TransactionEvent` to a 2.1 CSMS. */
+  translated: { action: string; payload: ProxyPayload };
 }
 
 /**
@@ -57,12 +73,19 @@ export interface TranslationContext {
  */
 export type TranslationResult = { action?: string; payload: object };
 
+/**
+ * What a call mapper returns to answer the call itself: nothing is sent on, and
+ * the sender gets `reply` as the answer. For a call the other side cannot
+ * take, such as a 2.1 Reset of one EVSE, which 1.6 has no way to do.
+ */
+export interface TranslationReply<R extends object = object> {
+  /** The answer, in the protocol of the call's sender. */
+  reply: R;
+}
+
 export type MiddlewarePhase = "pre" | "post";
 export type MiddlewareDirection =
-  | "upstream"
-  | "downstream"
-  | "response"
-  | "error";
+  "upstream" | "downstream" | "response" | "error";
 
 /**
  * Middleware function signature.
@@ -113,17 +136,30 @@ export type RequestAt<K> =
     ? OCPPRequestType<V, M>
     : never;
 
+/** The response of the action an ActionKey names: what a mapper may reply. */
+export type AnswerAt<K> =
+  K extends `${infer V extends OCPPProtocolKey}:${infer M}`
+    ? OCPPResponseType<V, M>
+    : never;
+
 /** The response of the action a ResponseKey names. */
 export type ResponseAt<K> =
   K extends `${infer V extends OCPPProtocolKey}:${infer M}Response`
     ? OCPPResponseType<V, M>
     : never;
 
-/** Translates a call; its params are the request of the action it is keyed by. */
-export type CallMapper<P> = (
+/**
+ * Translates a call; its params are the request of the action it is keyed by.
+ * It returns the call to send on, or a reply (the response of that action) to
+ * answer the call without sending it.
+ */
+export type CallMapper<P, R extends object = object> = (
   params: P,
   context: TranslationContext,
-) => TranslationResult | Promise<TranslationResult>;
+) =>
+  | TranslationResult
+  | TranslationReply<R>
+  | Promise<TranslationResult | TranslationReply<R>>;
 
 /** Translates an answer; its params are the response it is keyed by. */
 export type ResponseMapper<P> = (
@@ -153,10 +189,10 @@ export type ErrorMapper = (
  */
 export type TranslationMap = {
   /** EVSE -> CSMS call mappers, keyed by `sourceProtocol:Action` */
-  upstream: { [K in ActionKey]?: CallMapper<RequestAt<K>> };
+  upstream: { [K in ActionKey]?: CallMapper<RequestAt<K>, AnswerAt<K>> };
 
   /** CSMS -> EVSE call mappers, keyed by `targetProtocol:Action` */
-  downstream: { [K in ActionKey]?: CallMapper<RequestAt<K>> };
+  downstream: { [K in ActionKey]?: CallMapper<RequestAt<K>, AnswerAt<K>> };
 
   /**
    * Answer mappers, keyed by the answer they receive: `targetProtocol:ActionResponse`
@@ -181,7 +217,41 @@ export interface IConnection {
     handler: (message: OCPPMessage) => Promise<OCPPMessage | undefined>,
   ): void;
   onClose(handler: () => void): void;
+  /**
+   * Optional. Close the connection with this WebSocket code and reason. The
+   * proxy closes the charger's connection when its CSMS connection is lost
+   * (OCPP 2.0.1 Part 4 §6.3), so that the charger queues its messages. Without
+   * it, the charger stays connected and its calls fail until it reconnects.
+   */
+  close?(code: number, reason: string): Promise<void>;
+  /**
+   * Optional. The Basic Auth password the charger connected with. The proxy
+   * hands it to an `upstream` function, which may pass it on to the CSMS.
+   */
+  password?: Buffer | undefined;
 }
+
+/** The charger the proxy opens a connection to the CSMS for. */
+export interface ProxyUpstreamCharger {
+  identity: string;
+  /** The version the charger connected with. */
+  protocol: string;
+  /** The Basic Auth password the charger connected with, if it sent one. */
+  password: Buffer | undefined;
+}
+
+/**
+ * Options for the proxy's connection to the CSMS for one charger, as on
+ * `OCPPClient`. The proxy sets the endpoint, the version, and the identity,
+ * which is the charger's. Under security profiles 1 and 2 the CSMS checks
+ * that identity as the Basic Auth username, with `password`. Profiles 2 and 3
+ * need a `wss://` endpoint, and profile 3 a client certificate in `tls`.
+ */
+export type ProxyUpstreamOptions = {
+  [K in "securityProfile" | "password" | "tls" | "headers" | "logging"]?:
+    | ClientOptions[K]
+    | undefined;
+};
 
 export interface ITransportAdapter {
   listen(onConnection: (connection: IConnection) => void): Promise<void>;

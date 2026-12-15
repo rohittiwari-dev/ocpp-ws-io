@@ -177,7 +177,15 @@ describe("call(…, { noReply: true })", () => {
     const client = await connect(port, logging);
 
     await client.call(unchecked("Ping"), {}, { noReply: true, timeoutMs: 50 });
-    await sleep(300);
+    // Waits for the late answer instead of a fixed 300 ms, which a loaded CI
+    // machine can overrun.
+    const deadline = Date.now() + 2000;
+    while (
+      !warnings.some((w) => w.includes("unknown messageId")) &&
+      Date.now() < deadline
+    ) {
+      await sleep(20);
+    }
 
     expect(
       warnings.filter((w) => w.includes("unknown messageId")),

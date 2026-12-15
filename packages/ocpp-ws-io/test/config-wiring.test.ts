@@ -26,13 +26,12 @@ describe("connectionRateLimit is per-IP only when a proxy is trusted", () => {
     expect(a).not.toBe(b);
   });
 
-  it("takes the first hop of a multi-proxy chain", () => {
-    expect(
-      getClientIp(
-        req({ "x-forwarded-for": "203.0.113.7, 70.41.3.18, 150.172.238.178" }),
-        true,
-      ),
-    ).toBe("203.0.113.7");
+  it("takes the entry the trusted proxies added, counted from the right", () => {
+    const chain = req({
+      "x-forwarded-for": "203.0.113.7, 70.41.3.18, 150.172.238.178",
+    });
+    expect(getClientIp(chain, true)).toBe("150.172.238.178");
+    expect(getClientIp(chain, 3)).toBe("203.0.113.7");
   });
 
   it("accepts trustProxy on connectionRateLimit without configuring CORS", () => {

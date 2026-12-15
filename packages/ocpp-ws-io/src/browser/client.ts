@@ -1,5 +1,17 @@
 /// <reference lib="dom" />
 
+import { browserCloseCode, fitCloseReason } from "../core/close-frame.js";
+import {
+  type BadMessageReply,
+  frameFormatError,
+  frameworkErrorCode,
+  isKnownMessageType,
+  normalizeFrame,
+  replyTo,
+  resultPayload,
+  UNREADABLE_ID_REPLY,
+  unknownTypeReply,
+} from "../core/frame-rules.js";
 import {
   abortHandlers,
   runHandler,
@@ -9,8 +21,13 @@ import {
   type MiddlewareFunction,
   MiddlewareStack,
 } from "../core/middleware.js";
-import { STABLE_CONNECTION_MS, withoutUndefined } from "../core/options.js";
+import {
+  assertWholeNumber,
+  STABLE_CONNECTION_MS,
+  withoutUndefined,
+} from "../core/options.js";
 import { assertUniqueProtocols, supportsSend } from "../core/protocol-list.js";
+import { Queue } from "../core/queue.js";
 // Type-only. Through the re-exports in ./types.js the compiler rejects the
 // typed send() overload against its implementation once a custom protocol is
 // declared (TS2394); the generated types themselves are accepted.
@@ -38,6 +55,7 @@ import type {
 import { EventEmitter } from "./emitter.js";
 import {
   type RPCError,
+  RPCFormatViolationError,
   RPCGenericError,
   RPCMessageTypeNotSupportedError,
   TimeoutError,
@@ -55,16 +73,18 @@ import {
  * - NOREPLY support
  */
 import { initLogger } from "./init-logger.js";
-import { Queue } from "./queue.js";
 import {
   type AllMethodNames,
   type AnyOCPPProtocol,
+  type AnyVersionContext,
   type BrowserClientEvents,
+  type BrowserClientListener,
   type BrowserClientOptions,
   type CallHandler,
   type CallOptions,
   type CloseOptions,
   ConnectionState,
+  type ContextProtocol,
   type HandlerContext,
   type KnownProtocol,
   type LoggerLike,
@@ -76,7 +96,6 @@ import {
   type OCPPCallError,
   type OCPPCallResult,
   type OCPPCallResultError,
-  type OCPPMessage,
   type OCPPRequestType,
   type OCPPResponseType,
   type OCPPSend,
@@ -85,29 +104,6 @@ import {
 import { createRPCError, getErrorPlainObject, NOOP_LOGGER } from "./util.js";
 
 const { CONNECTING, OPEN, CLOSING, CLOSED } = ConnectionState;
-
-/** Which error frame answers a bad message, and under which message ID. */
-interface BadMessageReply {
-  frame: typeof MessageType.CALLERROR | typeof MessageType.CALLRESULTERROR;
-  messageId: string;
-}
-
-/** A frame whose message ID could not be read is answered under ID "-1". */
-const UNREADABLE_ID_REPLY: BadMessageReply = {
-  frame: MessageType.CALLERROR,
-  messageId: "-1",
-};
-
-/**
- * The code for a frame the RPC layer cannot read. 1.6J Table 7 has no
- * RpcFrameworkError; GenericError covers "any other error not covered by the
- * previous ones" there.
- */
-function frameworkErrorCode(
-  protocol: string | undefined,
-): "GenericError" | "RpcFrameworkError" {
-  return protocol === "ocpp1.6" ? "GenericError" : "RpcFrameworkError";
-}
 
 /**
  * A thrown error's code as the protocol names it: FormationViolation on 1.6,
@@ -136,7 +132,11 @@ function callErrorFor(
   err: Error,
   detailed: boolean,
 ): { code: string; description: string; details: OCPPCallError[4] } {
-  const fallbackDetails = detailed ? getErrorPlainObject(err, false) : {};
+  // getErrorPlainObject keeps only values JSON.stringify accepts, and the
+  // frame is sent with JSON.stringify.
+  const fallbackDetails: OCPPCallError[4] = detailed
+    ? (getErrorPlainObject(err, false) as OCPPCallError[4])
+    : {};
   if (
     err instanceof RPCGenericError ||
     (err as Partial<RPCError>).rpcErrorCode
@@ -157,6 +157,15 @@ function callErrorFor(
     description: internal.rpcErrorMessage,
     details: fallbackDetails,
   };
+}
+
+/** A call held by `offlineQueue` until the connection opens. */
+interface OfflineCall {
+  method: string;
+  params: JsonObject;
+  options: CallOptions | NoReplyCallOptions;
+  resolve: (value: unknown) => void;
+  reject: (reason: unknown) => void;
 }
 
 interface PendingCall {
@@ -239,6 +248,8 @@ export class BrowserOCPPClient<
   private _callQueue: Queue;
   private _closePromise: Promise<{ code: number; reason: string }> | null =
     null;
+  /** Set while close() waits for pending calls; force calls it to stop waiting. */
+  private _endCloseWait: (() => void) | null = null;
   private _reconnectAttempt = 0;
   /** When the current socket opened; a short-lived one does not end the reconnect incident. */
   private _openedAt = 0;
@@ -246,6 +257,7 @@ export class BrowserOCPPClient<
   private _badMessageCount = 0;
   private _badMessageWindowStart = 0;
   private _outboundBuffer: string[] = [];
+  private _offlineQueue: OfflineCall[] = [];
   private _logger: LoggerLike;
   private _middleware: MiddlewareStack<MiddlewareContext>;
 
@@ -256,6 +268,8 @@ export class BrowserOCPPClient<
       throw new Error("identity is required");
     }
     assertUniqueProtocols(options.protocols);
+    assertWholeNumber("stableConnectionMs", options.stableConnectionMs, 0);
+    assertWholeNumber("offlineQueueMaxSize", options.offlineQueueMaxSize, 1);
 
     this._identity = options.identity;
 
@@ -368,6 +382,7 @@ export class BrowserOCPPClient<
           this._outboundBuffer = [];
           for (const msg of buffer) this._ws?.send(msg);
         }
+        this._flushOfflineQueue();
 
         this._logger.info?.("Connected", {
           protocol: ws.protocol || undefined,
@@ -415,10 +430,22 @@ export class BrowserOCPPClient<
       awaitPending = true,
       force = false,
     } = options;
+    assertWholeNumber("timeoutMs", options.timeoutMs, 0);
 
-    if (this._closePromise) return this._closePromise;
+    if (this._closePromise) {
+      // force ends a close still waiting for pending calls instead of
+      // joining it (report H7).
+      if (force) this._endCloseWait?.();
+      else if (options.timeoutMs !== undefined) {
+        this._endCloseWaitAfter(this._closePromise, options.timeoutMs);
+      }
+      return this._closePromise;
+    }
 
     if (this._state === CLOSED) {
+      // No socket to close, but a client that never connected can still hold
+      // offline calls whose callers are waiting.
+      this._drainOfflineQueue("Client closed");
       return { code: 1000, reason: "" };
     }
 
@@ -429,7 +456,16 @@ export class BrowserOCPPClient<
     }
 
     this._closePromise = this._closeInternal(code, reason, awaitPending, force);
+    if (options.timeoutMs !== undefined && !force) {
+      this._endCloseWaitAfter(this._closePromise, options.timeoutMs);
+    }
     return this._closePromise;
+  }
+
+  /** At the deadline, stop waiting for pending calls, as `force` would. */
+  private _endCloseWaitAfter(closing: Promise<unknown>, timeoutMs: number) {
+    const deadline = setTimeout(() => this._endCloseWait?.(), timeoutMs);
+    void closing.finally(() => clearTimeout(deadline));
   }
 
   private async _closeInternal(
@@ -441,6 +477,12 @@ export class BrowserOCPPClient<
     this._state = CLOSING;
     this.emit("closing");
 
+    // Calls queued behind callConcurrency were never sent; once closing
+    // starts they never will be (as on the Node client).
+    this._callQueue.clear(new Error("Client closed before the call was sent"));
+    this._drainOfflineQueue("Client closed");
+
+    let forced = force;
     if (!force && awaitPending) {
       // The answers to the peer's calls already being handled go out first,
       // waited for at most callTimeoutMs.
@@ -461,10 +503,17 @@ export class BrowserOCPPClient<
           }),
       );
       if (pendingPromises.length > 0 || answering.length > 0) {
-        await Promise.allSettled([
-          ...pendingPromises,
-          waitForAnswers(answering, this._options.callTimeoutMs),
-        ]);
+        await new Promise<void>((resolve) => {
+          this._endCloseWait = () => {
+            forced = true;
+            resolve();
+          };
+          void Promise.allSettled([
+            ...pendingPromises,
+            waitForAnswers(answering, this._options.callTimeoutMs),
+          ]).then(() => resolve());
+        });
+        this._endCloseWait = null;
       }
     }
 
@@ -489,14 +538,11 @@ export class BrowserOCPPClient<
 
       this._ws.addEventListener("close", onClose);
 
-      if (force) {
+      if (forced) {
         // Browser WebSocket has no terminate(), close immediately
         this._ws.close();
       } else {
-        // Validate close code (RFC 6455 §7.4)
-        const validCode =
-          code >= 1000 && code <= 4999 && ![1004, 1005, 1006].includes(code);
-        this._ws.close(validCode ? code : 1000, reason);
+        this._ws.close(browserCloseCode(code), fitCloseReason(reason));
       }
     });
   }
@@ -517,7 +563,7 @@ export class BrowserOCPPClient<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<KnownProtocol<P>, M>>,
+      context: AnyVersionContext<P, NoInfer<M>>,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): void;
 
@@ -528,7 +574,11 @@ export class BrowserOCPPClient<
   handle<M extends SendMethodNames<KnownProtocol<P>>>(
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<KnownProtocol<P>, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<KnownProtocol<P>, M>,
+        NoInfer<M>,
+        ContextProtocol<P>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -544,7 +594,7 @@ export class BrowserOCPPClient<
     version: V,
     method: CheckedHandler<M, ResponseOf<V, M>, R>,
     handler: (
-      context: HandlerContext<OCPPRequestType<V, M>>,
+      context: HandlerContext<OCPPRequestType<V, M>, NoInfer<M>, NoInfer<V>>,
     ) => HandlerReturn<R, ResponseOf<V, M>>,
   ): void;
 
@@ -556,7 +606,11 @@ export class BrowserOCPPClient<
     version: V,
     method: M,
     handler: (
-      context: HandlerContext<OCPPSendRequestType<V, M>>,
+      context: HandlerContext<
+        OCPPSendRequestType<V, M>,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => void | Promise<void>,
   ): void;
 
@@ -663,21 +717,6 @@ export class BrowserOCPPClient<
   ): Promise<void>;
 
   /**
-   * Call a version-specific typed method — `call("ocpp1.6", "BootNotification", {...})`.
-   * Provides full type inference for params and response based on the OCPP version.
-   */
-  async call<
-    V extends KnownProtocol<P>,
-    M extends AllMethodNames<V>,
-    T extends RequestOf<V, M>,
-  >(
-    version: V,
-    method: CheckedAction<M, RequestOf<V, M>, T>,
-    params: T,
-    options?: CallOptions,
-  ): Promise<OCPPResponseType<V, M>>;
-
-  /**
    * Send a CALL without waiting for its answer — `{ noReply: true }`. Resolves
    * with `undefined` once the frame is handed to the socket; see
    * {@link NoReplyCallOptions}.
@@ -734,9 +773,25 @@ export class BrowserOCPPClient<
     options?: CallOptions,
   ): Promise<TResult>;
 
+  /**
+   * Call a version-specific typed method — `call("ocpp1.6", "BootNotification", {...})`.
+   * Provides full type inference for params and response based on the OCPP version.
+   */
+  async call<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M>>;
+
   async call(...args: unknown[]): Promise<unknown> {
     let method: string;
-    let params: unknown;
+    // call()'s overloads take the payload as an object, which is sent as JSON.
+    let params: JsonObject;
     let options: CallOptions | NoReplyCallOptions;
 
     // A version-named call has its action, a string, where the other form has
@@ -744,12 +799,12 @@ export class BrowserOCPPClient<
     if (typeof args[0] === "string" && typeof args[1] === "string") {
       // call(version, method, params?, options?)
       method = args[1] as string;
-      params = args[2] ?? {};
+      params = (args[2] ?? {}) as JsonObject;
       options = (args[3] as CallOptions | NoReplyCallOptions) ?? {};
     } else {
       // call(method, params?, options?)
       method = args[0] as string;
-      params = args[1] ?? {};
+      params = (args[1] ?? {}) as JsonObject;
       options = (args[2] as CallOptions | NoReplyCallOptions) ?? {};
     }
 
@@ -765,15 +820,58 @@ export class BrowserOCPPClient<
     }
 
     if (this._state !== OPEN) {
+      if (
+        this._options.offlineQueue &&
+        (this._state === CLOSED || this._state === CONNECTING)
+      ) {
+        return this._queueOffline({ method, params, options });
+      }
       throw new Error(`Cannot call: client is in state ${this._state}`);
     }
 
     return this._callQueue.push(() => this._sendCall(method, params, options));
   }
 
+  /** Hold a call until the connection opens, dropping the oldest past the cap. */
+  private _queueOffline(
+    call: Pick<OfflineCall, "method" | "params" | "options">,
+  ): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      const max = this._options.offlineQueueMaxSize ?? 100;
+      while (this._offlineQueue.length >= max) {
+        this._offlineQueue
+          .shift()
+          ?.reject(
+            new Error("Offline queue overflow — oldest queued call dropped"),
+          );
+        this._logger.warn?.("Offline queue full — dropping oldest message", {
+          method: call.method,
+          queueSize: this._offlineQueue.length,
+        });
+      }
+      this._offlineQueue.push({ ...call, resolve, reject });
+    });
+  }
+
+  /** The connection opened: send the held calls, in order. */
+  private _flushOfflineQueue(): void {
+    for (const held of this._offlineQueue.splice(0)) {
+      this._callQueue
+        .push(() => this._sendCall(held.method, held.params, held.options))
+        .then(held.resolve, held.reject);
+    }
+  }
+
+  /** Nothing will send the held calls: reject them. */
+  private _drainOfflineQueue(reason: string): void {
+    for (const held of this._offlineQueue.splice(0)) {
+      held.reject(new Error(reason));
+    }
+  }
+
   private async _sendCall(
     method: string,
-    params: unknown,
+    params: JsonObject,
     options: CallOptions | NoReplyCallOptions,
   ): Promise<unknown> {
     const msgId = options.idempotencyKey ?? this._generateMessageId();
@@ -787,9 +885,8 @@ export class BrowserOCPPClient<
       options,
     };
 
-    let callResult: unknown;
-
-    await this._middleware.execute(ctx, async (c) => {
+    // What the chain returns: a middleware may answer the call itself (H3).
+    return await this._middleware.execute(ctx, async (c) => {
       const ctxvals = c as Extract<
         MiddlewareContext,
         { type: "outgoing_call" }
@@ -805,7 +902,7 @@ export class BrowserOCPPClient<
       ];
       const messageStr = JSON.stringify(message);
 
-      callResult = await new Promise<unknown>((resolve, reject) => {
+      return await new Promise<unknown>((resolve, reject) => {
         // A second pending call under one ID would take the first one's
         // response. Checked here, in the same tick that registers the ID, so
         // two concurrent calls cannot both get past it.
@@ -837,41 +934,45 @@ export class BrowserOCPPClient<
           return;
         }
 
-        const timeoutHandle = setTimeout(() => {
-          this._pendingCalls.get(msgId)?.removeAbortListener?.();
-          this._pendingCalls.delete(msgId);
-          this._logger.warn?.("Call timed out", {
-            messageId: msgId,
-            method: ctxvals.method,
-            timeoutMs,
-          });
-          reject(
-            new TimeoutError(
-              `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
-            ),
-          );
-        }, timeoutMs);
-
         const pending: PendingCall = {
           resolve: resolve as (v: unknown) => void,
           reject,
-          timeoutHandle,
+          timeoutHandle: setTimeout(() => {
+            this._logger.warn?.("Call timed out", {
+              messageId: msgId,
+              method: ctxvals.method,
+              timeoutMs,
+            });
+            fail(
+              new TimeoutError(
+                `Call to "${ctxvals.method}" timed out after ${timeoutMs}ms`,
+              ),
+            );
+          }, timeoutMs),
           method: ctxvals.method,
           sentAt: Date.now(),
+        };
+
+        // Every early end goes through the entry's reject, not the
+        // executor's: close() swaps the entry's resolve and reject for ones
+        // that also tell it the call is over (report H7).
+        const fail = (err: Error) => {
+          clearTimeout(pending.timeoutHandle);
+          pending.removeAbortListener?.();
+          if (this._pendingCalls.get(msgId) === pending) {
+            this._pendingCalls.delete(msgId);
+          }
+          pending.reject(err);
         };
 
         // Abort signal support
         if (options.signal) {
           if (options.signal.aborted) {
-            clearTimeout(timeoutHandle);
-            reject(options.signal.reason ?? new Error("Aborted"));
+            fail(options.signal.reason ?? new Error("Aborted"));
             return;
           }
-          const abortHandler = () => {
-            clearTimeout(timeoutHandle);
-            this._pendingCalls.delete(msgId);
-            reject(options.signal?.reason ?? new Error("Aborted"));
-          };
+          const abortHandler = () =>
+            fail(options.signal?.reason ?? new Error("Aborted"));
           options.signal.addEventListener("abort", abortHandler, {
             once: true,
           });
@@ -885,8 +986,6 @@ export class BrowserOCPPClient<
         this.emit("call", message);
       });
     });
-
-    return callResult;
   }
 
   /**
@@ -940,7 +1039,8 @@ export class BrowserOCPPClient<
       type: "outgoing_call",
       messageId,
       method,
-      params,
+      // send() takes the payload as an object, which is sent as JSON.
+      params: params as JsonObject,
       options: {},
       unconfirmed: true,
     };
@@ -968,11 +1068,7 @@ export class BrowserOCPPClient<
   private _wrapOutgoing(
     ctx: Extract<MiddlewareContext, { type: "outgoing_call" }>,
   ): WireCall | Promise<WireCall> {
-    // Sent as JSON, so it is JSON whatever the middleware typed it as.
-    const call: WireCall = {
-      method: ctx.method,
-      params: ctx.params as JsonValue,
-    };
+    const call: WireCall = { method: ctx.method, params: ctx.params };
     // Without a wrap, nothing is awaited, so the send is not delayed.
     return ctx.wrap ? ctx.wrap(call) : call;
   }
@@ -981,6 +1077,8 @@ export class BrowserOCPPClient<
 
   reconfigure(options: Partial<BrowserClientOptions<P>>): void {
     assertUniqueProtocols(options.protocols ?? this._options.protocols);
+    assertWholeNumber("stableConnectionMs", options.stableConnectionMs, 0);
+    assertWholeNumber("offlineQueueMaxSize", options.offlineQueueMaxSize, 1);
     const detailedBefore = this._options.respondWithDetailedErrors;
     Object.assign(this._options, withoutUndefined(options));
 
@@ -1023,9 +1121,9 @@ export class BrowserOCPPClient<
 
     // Until the message ID has been read, a bad frame is answered under ID
     // "-1" (2.0.1 / 2.1 §4.2.3: "When also the MessageId cannot be read").
-    let message: OCPPMessage;
+    let message: JsonValue;
     try {
-      message = JSON.parse(raw) as OCPPMessage;
+      message = JSON.parse(raw) as JsonValue;
     } catch {
       this._onBadMessage(
         raw,
@@ -1050,8 +1148,8 @@ export class BrowserOCPPClient<
     }
 
     // Typed as parsed JSON: the frame is untrusted until checked below.
-    const messageType: JsonValue = message[0];
-    const messageId: JsonValue = message[1];
+    const messageType: JsonValue | undefined = message[0];
+    const messageId: JsonValue | undefined = message[1];
 
     if (typeof messageType !== "number") {
       this._onBadMessage(
@@ -1065,16 +1163,15 @@ export class BrowserOCPPClient<
       return;
     }
 
-    // A type number this protocol does not define is a bad message, answered
-    // with MessageTypeNotSupported (2.0.1 §4.4) under ID "-1": the frame's own
-    // ID is not read for a type the protocol does not define.
-    if (!this._isKnownMessageType(messageType)) {
+    // A type number this protocol does not define is a bad message. Whether
+    // it is answered depends on the version (unknownTypeReply).
+    if (!isKnownMessageType(this._protocol, messageType)) {
       this._onBadMessage(
         raw,
         new RPCMessageTypeNotSupportedError(
           `Unknown message type: ${messageType}`,
         ),
-        UNREADABLE_ID_REPLY,
+        unknownTypeReply(this._protocol),
       );
       return;
     }
@@ -1105,15 +1202,16 @@ export class BrowserOCPPClient<
       }
     }
 
-    // Every OCPP-J version allows an absent payload to be sent as null
-    // (1.6J §4.2.1, 2.0.1/2.1 §4.1.5); it means the same as {}.
-    if (
-      (messageType === MessageType.CALL || messageType === MessageType.SEND) &&
-      message[3] === null
-    ) {
-      (message as OCPPCall)[3] = {};
-    } else if (messageType === MessageType.CALLRESULT && message[2] === null) {
-      (message as OCPPCallResult)[2] = {};
+    normalizeFrame(message, messageType);
+
+    const formatError = frameFormatError(message, messageType);
+    if (formatError) {
+      this._onBadMessage(
+        JSON.stringify(message),
+        new RPCFormatViolationError(formatError),
+        replyTo(this._protocol, messageType, messageId),
+      );
+      return;
     }
 
     this._resetBadMessageCount();
@@ -1122,41 +1220,28 @@ export class BrowserOCPPClient<
       case MessageType.CALL: {
         // Tracked until answered, so close() with awaitPending lets the
         // answer out. _handleIncomingCall settles every error itself.
-        const answering = this._handleIncomingCall(message as OCPPCall);
+        // frameFormatError checked above that the payload is a JSON object.
+        const answering = this._handleIncomingCall(
+          message as OCPPCall<JsonObject>,
+        );
         this._answering.add(answering);
         const forget = () => this._answering.delete(answering);
         answering.then(forget, forget);
         break;
       }
       case MessageType.SEND:
-        this._handleIncomingSend(message as OCPPSend);
+        this._handleIncomingSend(message as OCPPSend<JsonObject>);
         break;
       case MessageType.CALLRESULTERROR:
         this._handleCallResultError(message as OCPPCallResultError);
         break;
       case MessageType.CALLRESULT:
-        this._handleCallResult(message as OCPPCallResult);
+        this._handleCallResult(message as OCPPCallResult<JsonObject>);
         break;
       case MessageType.CALLERROR:
         this._handleCallError(message as OCPPCallError);
         break;
     }
-  }
-
-  /**
-   * CALLRESULTERROR exists only in OCPP 2.1; SEND in OCPP 2.1 and custom
-   * protocols ({@link supportsSend}).
-   */
-  private _isKnownMessageType(type: number): boolean {
-    if (
-      type === MessageType.CALL ||
-      type === MessageType.CALLRESULT ||
-      type === MessageType.CALLERROR
-    ) {
-      return true;
-    }
-    if (type === MessageType.SEND) return supportsSend(this._protocol);
-    return this._protocol === "ocpp2.1" && type === MessageType.CALLRESULTERROR;
   }
 
   private _findHandler(method: string): CallHandler | undefined {
@@ -1171,7 +1256,9 @@ export class BrowserOCPPClient<
    * OCPP 2.1 SEND: routed to the action's handler like a CALL, but nothing is
    * ever sent back, neither a result nor an error (Part 4 §4.2.4).
    */
-  private async _handleIncomingSend(message: OCPPSend): Promise<void> {
+  private async _handleIncomingSend(
+    message: OCPPSend<JsonObject>,
+  ): Promise<void> {
     const [, msgId, method, params] = message;
     const ctx: MiddlewareContext = {
       type: "incoming_call",
@@ -1203,7 +1290,7 @@ export class BrowserOCPPClient<
             ctxvals.method,
             ctxvals.messageId,
             (signal) => {
-              const context: HandlerContext = {
+              const context: HandlerContext<JsonObject> = {
                 messageId: ctxvals.messageId,
                 method: ctxvals.method,
                 protocol: this._protocol,
@@ -1242,7 +1329,9 @@ export class BrowserOCPPClient<
     this.emit("callResultError", message);
   }
 
-  private async _handleIncomingCall(message: OCPPCall): Promise<void> {
+  private async _handleIncomingCall(
+    message: OCPPCall<JsonObject>,
+  ): Promise<void> {
     const [, msgId, method, params] = message;
     // The socket this call came in on: its answer goes there or nowhere.
     const ws = this._ws;
@@ -1301,11 +1390,11 @@ export class BrowserOCPPClient<
           );
         }
 
-        const result: unknown = await this._runHandler(
+        const returned: unknown = await this._runHandler(
           ctxvals.method,
           ctxvals.messageId,
           (signal) => {
-            const context: HandlerContext = {
+            const context: HandlerContext<JsonObject> = {
               messageId: ctxvals.messageId,
               method: ctxvals.method,
               protocol: this._protocol,
@@ -1320,12 +1409,20 @@ export class BrowserOCPPClient<
         this._pendingResponses.delete(ctxvals.messageId);
         registered = false;
 
-        if (result === NOREPLY) return;
+        if (returned === NOREPLY) return;
+        const answer = resultPayload(returned);
+        if ("wrongKind" in answer) {
+          // A string or an array is a frame the peer drops, and its call
+          // then times out (report M14).
+          throw new Error(
+            `The answer to ${ctxvals.method} must be a JSON object, got ${answer.wrongKind}`,
+          );
+        }
 
         const response: OCPPCallResult = [
           MessageType.CALLRESULT,
           ctxvals.messageId,
-          result,
+          answer.payload,
         ];
         if (this._connectionGone(ws, ctxvals.method, ctxvals.messageId)) return;
         ws?.send(JSON.stringify(response));
@@ -1410,7 +1507,9 @@ export class BrowserOCPPClient<
     pending.reject(err);
   }
 
-  private async _handleCallResult(message: OCPPCallResult): Promise<void> {
+  private async _handleCallResult(
+    message: OCPPCallResult<JsonObject>,
+  ): Promise<void> {
     const [, msgId, result] = message;
 
     if (!this._pendingCalls.has(msgId)) {
@@ -1585,7 +1684,7 @@ export class BrowserOCPPClient<
     }
 
     if (this._badMessageCount >= this._options.maxBadMessages) {
-      this.close({ code: 1002, reason: "Too many bad messages" }).catch(
+      this.close({ code: 4002, reason: "Too many bad messages" }).catch(
         () => {},
       );
     }
@@ -1670,6 +1769,9 @@ export class BrowserOCPPClient<
   }
 
   private _onClose(code: number, reason: string): void {
+    // No offline queue here: a call waiting behind callConcurrency would go
+    // to the dead socket and wait out its timeout (report M13).
+    this._callQueue.clear(new Error(`Connection closed (${code}: ${reason})`));
     this._rejectPendingCalls(`Connection closed (${code}: ${reason})`);
     // Nothing a running handler returns can reach the peer now.
     abortHandlers(
@@ -1682,7 +1784,8 @@ export class BrowserOCPPClient<
       this._logger?.info?.("Disconnected", { code, reason });
       this.emit("disconnect", { code, reason });
 
-      if (Date.now() - this._openedAt >= STABLE_CONNECTION_MS) {
+      const stableMs = this._options.stableConnectionMs ?? STABLE_CONNECTION_MS;
+      if (Date.now() - this._openedAt >= stableMs) {
         this._reconnectAttempt = 0;
       }
 
@@ -1710,6 +1813,9 @@ export class BrowserOCPPClient<
       `Connection closed permanently (${code}: ${reason})`,
     );
     this._outboundBuffer.length = 0;
+    this._drainOfflineQueue(
+      `Connection closed permanently (${code}: ${reason})`,
+    );
     this.emit("close", { code, reason });
   }
 
@@ -1832,16 +1938,8 @@ export class BrowserOCPPClient<
 
 /** The members of BrowserOCPPClient whose types follow its protocols. */
 type ProtocolTypedMember =
-  | "call"
-  | "safeCall"
-  | "handle"
-  | "send"
-  | "forProtocol";
+  "call" | "safeCall" | "handle" | "send" | "forProtocol";
 
-/** A listener of one of the browser client's events. */
-type ClientEventListener<K extends keyof BrowserClientEvents> = (
-  ...args: BrowserClientEvents[K]
-) => void;
 /** Emitter methods that return `this`, the client of one protocol set. */
 type ChainingMember =
   | "on"
@@ -1861,23 +1959,23 @@ export interface AnyBrowserOCPPClient
   extends Omit<BrowserOCPPClient, ProtocolTypedMember | ChainingMember> {
   on<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   once<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   off<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   addListener<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   removeListener<K extends keyof BrowserClientEvents>(
     event: K,
-    listener: ClientEventListener<K>,
+    listener: BrowserClientListener<K>,
   ): AnyBrowserOCPPClient;
   removeAllListeners(event?: keyof BrowserClientEvents): AnyBrowserOCPPClient;
 }

@@ -6,9 +6,4 @@ export type JsonObject = { [key: string]: JsonValue };
 
 /** A value that survives a JSON round-trip unchanged. */
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | { [key: string]: JsonValue };
+  string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue };

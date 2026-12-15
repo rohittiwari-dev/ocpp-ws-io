@@ -1,10 +1,5 @@
 export type JsonValue =
-  | string
-  | number
-  | boolean
-  | null
-  | JsonValue[]
-  | JsonObject;
+  string | number | boolean | null | JsonValue[] | JsonObject;
 export interface JsonObject {
   [key: string]: JsonValue;
 }
@@ -21,6 +16,11 @@ export interface StoreOptions {
 }
 
 export interface BoardOptions {
+  /**
+   * The path the board is served under, such as `"/board"`. The page loads
+   * its data from `basePath` + `/api`. `expressAdapter()`'s handler takes
+   * the URL with or without it.
+   */
   basePath?: string;
   /** External origin when deployed behind a TLS-terminating reverse proxy. */
   publicOrigin?: string;

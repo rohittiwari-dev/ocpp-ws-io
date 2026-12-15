@@ -39,11 +39,15 @@ function isBoardStorageAdapter(
   );
 }
 
+/** `basePath` as the board uses it: `"/a/b"`, or `""` for the root. */
+export function normalizeBasePath(basePath: string | undefined): string {
+  return basePath && basePath !== "/"
+    ? `/${basePath.split("/").filter(Boolean).join("/")}`
+    : "";
+}
+
 export function createBoard(options: BoardOptions = {}) {
-  const basePath =
-    options.basePath && options.basePath !== "/"
-      ? `/${options.basePath.split("/").filter(Boolean).join("/")}`
-      : "";
+  const basePath = normalizeBasePath(options.basePath);
   const store = !options.store
     ? new CompressedMemoryStore()
     : isBoardStorageAdapter(options.store)

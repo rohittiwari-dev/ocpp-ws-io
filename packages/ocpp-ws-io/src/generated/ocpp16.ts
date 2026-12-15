@@ -1,476 +1,601 @@
 // Auto-generated from ocpp1_6.json — DO NOT EDIT
 /* eslint-disable */
 
-// ═══ Shared Types ═══
+export declare namespace OCPP16 {
+  // ═══ Shared Types ═══
 
-export type CertificateSignedStatusEnumType = "Accepted" | "Rejected";
+  export type CertificateSignedStatusEnumType = "Accepted" | "Rejected";
 
-export type HashAlgorithmEnumType = "SHA256" | "SHA384" | "SHA512";
+  export type HashAlgorithmEnumType = "SHA256" | "SHA384" | "SHA512";
 
-export interface CertificateHashDataType {
-  hashAlgorithm: HashAlgorithmEnumType;
-  issuerNameHash: string;
-  issuerKeyHash: string;
-  serialNumber: string;
-}
-
-export type DeleteCertificateStatusEnumType = "Accepted" | "Failed" | "NotFound";
-
-export type MessageTriggerEnumType = "BootNotification" | "LogStatusNotification" | "FirmwareStatusNotification" | "Heartbeat" | "MeterValues" | "SignChargePointCertificate" | "StatusNotification";
-
-export type TriggerMessageStatusEnumType = "Accepted" | "Rejected" | "NotImplemented";
-
-export type CertificateUseEnumType = "CentralSystemRootCertificate" | "ManufacturerRootCertificate";
-
-export type GetInstalledCertificateStatusEnumType = "Accepted" | "NotFound";
-
-export type LogEnumType = "DiagnosticsLog" | "SecurityLog";
-
-export interface LogParametersType {
-  remoteLocation: string;
-  oldestTimestamp?: string;
-  latestTimestamp?: string;
-}
-
-export type LogStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled";
-
-export type InstallCertificateStatusEnumType = "Accepted" | "Failed" | "Rejected";
-
-export type UploadLogStatusEnumType = "BadMessage" | "Idle" | "NotSupportedOperation" | "PermissionDenied" | "Uploaded" | "UploadFailure" | "Uploading";
-
-export type GenericStatusEnumType = "Accepted" | "Rejected";
-
-export type FirmwareStatusEnumType = "Downloaded" | "DownloadFailed" | "Downloading" | "DownloadScheduled" | "DownloadPaused" | "Idle" | "InstallationFailed" | "Installing" | "Installed" | "InstallRebooting" | "InstallScheduled" | "InstallVerificationFailed" | "InvalidSignature" | "SignatureVerified";
-
-export interface FirmwareType {
-  location: string;
-  retrieveDateTime: string;
-  installDateTime?: string;
-  signingCertificate: string;
-  signature: string;
-}
-
-export type UpdateFirmwareStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled" | "InvalidCertificate" | "RevokedCertificate";
-
-// ═══ Method Types ═══
-
-export interface AuthorizeRequest {
-  idTag: string;
-}
-
-export interface AuthorizeResponse {
-  idTagInfo: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" };
-}
-
-export interface BootNotificationRequest {
-  chargePointVendor: string;
-  chargePointModel: string;
-  chargePointSerialNumber?: string;
-  chargeBoxSerialNumber?: string;
-  firmwareVersion?: string;
-  iccid?: string;
-  imsi?: string;
-  meterType?: string;
-  meterSerialNumber?: string;
-}
+  export type CertificateHashDataType = {
+    hashAlgorithm: HashAlgorithmEnumType;
+    issuerNameHash: string;
+    issuerKeyHash: string;
+    serialNumber: string;
+  };
 
-export interface BootNotificationResponse {
-  status: "Accepted" | "Pending" | "Rejected";
-  currentTime: string;
-  interval: number;
-}
+  export type DeleteCertificateStatusEnumType = "Accepted" | "Failed" | "NotFound";
 
-export interface CancelReservationRequest {
-  reservationId: number;
-}
+  export type MessageTriggerEnumType = "BootNotification" | "LogStatusNotification" | "FirmwareStatusNotification" | "Heartbeat" | "MeterValues" | "SignChargePointCertificate" | "StatusNotification";
 
-export interface CancelReservationResponse {
-  status: "Accepted" | "Rejected";
-}
+  export type TriggerMessageStatusEnumType = "Accepted" | "Rejected" | "NotImplemented";
 
-export interface CertificateSignedRequest {
-  certificateChain: string;
-}
+  export type CertificateUseEnumType = "CentralSystemRootCertificate" | "ManufacturerRootCertificate";
 
-export interface CertificateSignedResponse {
-  status: CertificateSignedStatusEnumType;
-}
+  export type GetInstalledCertificateStatusEnumType = "Accepted" | "NotFound";
 
-export interface ChangeAvailabilityRequest {
-  connectorId: number;
-  type: "Inoperative" | "Operative";
-}
+  export type LogEnumType = "DiagnosticsLog" | "SecurityLog";
 
-export interface ChangeAvailabilityResponse {
-  status: "Accepted" | "Rejected" | "Scheduled";
-}
+  export type LogParametersType = {
+    remoteLocation: string;
+    oldestTimestamp?: string;
+    latestTimestamp?: string;
+  };
 
-export interface ChangeConfigurationRequest {
-  key: string;
-  value: string;
-}
+  export type LogStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled";
 
-export interface ChangeConfigurationResponse {
-  status: "Accepted" | "Rejected" | "RebootRequired" | "NotSupported";
-}
+  export type InstallCertificateStatusEnumType = "Accepted" | "Failed" | "Rejected";
 
-export interface ClearCacheRequest extends Record<string, never> {
-}
+  export type UploadLogStatusEnumType = "BadMessage" | "Idle" | "NotSupportedOperation" | "PermissionDenied" | "Uploaded" | "UploadFailure" | "Uploading";
 
-export interface ClearCacheResponse {
-  status: "Accepted" | "Rejected";
-}
+  export type GenericStatusEnumType = "Accepted" | "Rejected";
 
-export interface ClearChargingProfileRequest {
-  id?: number;
-  connectorId?: number;
-  chargingProfilePurpose?: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
-  stackLevel?: number;
-}
+  export type FirmwareStatusEnumType = "Downloaded" | "DownloadFailed" | "Downloading" | "DownloadScheduled" | "DownloadPaused" | "Idle" | "InstallationFailed" | "Installing" | "Installed" | "InstallRebooting" | "InstallScheduled" | "InstallVerificationFailed" | "InvalidSignature" | "SignatureVerified";
 
-export interface ClearChargingProfileResponse {
-  status: "Accepted" | "Unknown";
-}
+  export type FirmwareType = {
+    location: string;
+    retrieveDateTime: string;
+    installDateTime?: string;
+    signingCertificate: string;
+    signature: string;
+  };
 
-export interface DataTransferRequest {
-  vendorId: string;
-  messageId?: string;
-  data?: string;
-}
+  export type UpdateFirmwareStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled" | "InvalidCertificate" | "RevokedCertificate";
 
-export interface DataTransferResponse {
-  status: "Accepted" | "Rejected" | "UnknownMessageId" | "UnknownVendorId";
-  data?: string;
-}
+  export type AuthorizationStatus = "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
 
-export interface DeleteCertificateRequest {
-  certificateHashData: CertificateHashDataType;
-}
+  export type IdTagInfo = {
+    expiryDate?: string;
+    parentIdTag?: string;
+    status: AuthorizationStatus;
+  };
 
-export interface DeleteCertificateResponse {
-  status: DeleteCertificateStatusEnumType;
-}
+  export type RegistrationStatus = "Accepted" | "Pending" | "Rejected";
 
-export interface DiagnosticsStatusNotificationRequest {
-  status: "Idle" | "Uploaded" | "UploadFailed" | "Uploading";
-}
+  export type CancelReservationStatus = "Accepted" | "Rejected";
 
-export interface DiagnosticsStatusNotificationResponse extends Record<string, never> {
-}
+  export type AvailabilityType = "Inoperative" | "Operative";
 
-export interface ExtendedTriggerMessageRequest {
-  requestedMessage: MessageTriggerEnumType;
-  connectorId?: number;
-}
+  export type AvailabilityStatus = "Accepted" | "Rejected" | "Scheduled";
 
-export interface ExtendedTriggerMessageResponse {
-  status: TriggerMessageStatusEnumType;
-}
+  export type ConfigurationStatus = "Accepted" | "Rejected" | "RebootRequired" | "NotSupported";
 
-export interface FirmwareStatusNotificationRequest {
-  status: "Downloaded" | "DownloadFailed" | "Downloading" | "Idle" | "InstallationFailed" | "Installing" | "Installed";
-}
+  export type ClearCacheStatus = "Accepted" | "Rejected";
 
-export interface FirmwareStatusNotificationResponse extends Record<string, never> {
-}
+  export type ChargingProfilePurposeType = "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
 
-export interface GetCompositeScheduleRequest {
-  connectorId: number;
-  duration: number;
-  chargingRateUnit?: "A" | "W";
-}
+  export type ClearChargingProfileStatus = "Accepted" | "Unknown";
 
-export interface GetCompositeScheduleResponse {
-  status: "Accepted" | "Rejected";
-  connectorId?: number;
-  scheduleStart?: string;
-  chargingSchedule?: { duration?: number; startSchedule?: string; chargingRateUnit: "A" | "W"; chargingSchedulePeriod: ({ startPeriod: number; limit: number; numberPhases?: number })[]; minChargingRate?: number };
-}
+  export type DataTransferStatus = "Accepted" | "Rejected" | "UnknownMessageId" | "UnknownVendorId";
 
-export interface GetConfigurationRequest {
-  key?: string[];
-}
+  export type DiagnosticsStatus = "Idle" | "Uploaded" | "UploadFailed" | "Uploading";
 
-export interface GetConfigurationResponse {
-  configurationKey?: ({ key: string; readonly: boolean; value?: string })[];
-  unknownKey?: string[];
-}
+  export type FirmwareStatus = "Downloaded" | "DownloadFailed" | "Downloading" | "Idle" | "InstallationFailed" | "Installing" | "Installed";
 
-export interface GetDiagnosticsRequest {
-  location: string;
-  retries?: number;
-  retryInterval?: number;
-  startTime?: string;
-  stopTime?: string;
-}
+  export type ChargingRateUnitType = "A" | "W";
 
-export interface GetDiagnosticsResponse {
-  fileName?: string;
-}
+  export type GetCompositeScheduleStatus = "Accepted" | "Rejected";
 
-export interface GetInstalledCertificateIdsRequest {
-  certificateType: CertificateUseEnumType;
-}
+  export type ChargingSchedulePeriod = {
+    startPeriod: number;
+    limit: number;
+    numberPhases?: number;
+  };
 
-export interface GetInstalledCertificateIdsResponse {
-  certificateHashData?: CertificateHashDataType[];
-  status: GetInstalledCertificateStatusEnumType;
-}
+  export type ChargingSchedule = {
+    duration?: number;
+    startSchedule?: string;
+    chargingRateUnit: ChargingRateUnitType;
+    chargingSchedulePeriod: ChargingSchedulePeriod[];
+    minChargingRate?: number;
+  };
 
-export interface GetLocalListVersionRequest extends Record<string, never> {
-}
+  export type KeyValue = {
+    key: string;
+    readonly: boolean;
+    value?: string;
+  };
 
-export interface GetLocalListVersionResponse {
-  listVersion: number;
-}
+  export type ReadingContext = "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other";
 
-export interface GetLogRequest {
-  log: LogParametersType;
-  logType: LogEnumType;
-  requestId: number;
-  retries?: number;
-  retryInterval?: number;
-}
+  export type ValueFormat = "Raw" | "SignedData";
 
-export interface GetLogResponse {
-  status: LogStatusEnumType;
-  filename?: string;
-}
+  export type Measurand = "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM";
 
-export interface HeartbeatRequest extends Record<string, never> {
-}
+  export type Phase = "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1";
 
-export interface HeartbeatResponse {
-  currentTime: string;
-}
+  export type Location = "Cable" | "EV" | "Inlet" | "Outlet" | "Body";
 
-export interface InstallCertificateRequest {
-  certificateType: CertificateUseEnumType;
-  certificate: string;
-}
+  export type UnitOfMeasure = "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent";
 
-export interface InstallCertificateResponse {
-  status: InstallCertificateStatusEnumType;
-}
+  export type SampledValue = {
+    value: string;
+    context?: ReadingContext;
+    format?: ValueFormat;
+    measurand?: Measurand;
+    phase?: Phase;
+    location?: Location;
+    unit?: UnitOfMeasure;
+  };
 
-export interface LogStatusNotificationRequest {
-  status: UploadLogStatusEnumType;
-  requestId?: number;
-}
+  export type MeterValue = {
+    timestamp: string;
+    sampledValue: SampledValue[];
+  };
 
-export interface LogStatusNotificationResponse extends Record<string, never> {
-}
+  export type ChargingProfileKindType = "Absolute" | "Recurring" | "Relative";
 
-export interface MeterValuesRequest {
-  connectorId: number;
-  transactionId?: number;
-  meterValue: ({ timestamp: string; sampledValue: ({ value: string; context?: "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other"; format?: "Raw" | "SignedData"; measurand?: "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM"; phase?: "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1"; location?: "Cable" | "EV" | "Inlet" | "Outlet" | "Body"; unit?: "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent" })[] })[];
-}
+  export type RecurrencyKindType = "Daily" | "Weekly";
 
-export interface MeterValuesResponse extends Record<string, never> {
-}
+  export type ChargingProfile = {
+    chargingProfileId: number;
+    transactionId?: number;
+    stackLevel: number;
+    chargingProfilePurpose: ChargingProfilePurposeType;
+    chargingProfileKind: ChargingProfileKindType;
+    recurrencyKind?: RecurrencyKindType;
+    validFrom?: string;
+    validTo?: string;
+    chargingSchedule: ChargingSchedule;
+  };
 
-export interface RemoteStartTransactionRequest {
-  connectorId?: number;
-  idTag: string;
-  chargingProfile?: { chargingProfileId: number; transactionId?: number; stackLevel: number; chargingProfilePurpose: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile"; chargingProfileKind: "Absolute" | "Recurring" | "Relative"; recurrencyKind?: "Daily" | "Weekly"; validFrom?: string; validTo?: string; chargingSchedule: { duration?: number; startSchedule?: string; chargingRateUnit: "A" | "W"; chargingSchedulePeriod: ({ startPeriod: number; limit: number; numberPhases?: number })[]; minChargingRate?: number } };
-}
+  export type RemoteStartStopStatus = "Accepted" | "Rejected";
 
-export interface RemoteStartTransactionResponse {
-  status: "Accepted" | "Rejected";
-}
+  export type ReservationStatus = "Accepted" | "Faulted" | "Occupied" | "Rejected" | "Unavailable";
 
-export interface RemoteStopTransactionRequest {
-  transactionId: number;
-}
+  export type ResetType = "Hard" | "Soft";
 
-export interface RemoteStopTransactionResponse {
-  status: "Accepted" | "Rejected";
-}
+  export type ResetStatus = "Accepted" | "Rejected";
 
-export interface ReserveNowRequest {
-  connectorId: number;
-  expiryDate: string;
-  idTag: string;
-  parentIdTag?: string;
-  reservationId: number;
-}
+  export type AuthorizationData = {
+    idTag: string;
+    idTagInfo?: IdTagInfo;
+  };
 
-export interface ReserveNowResponse {
-  status: "Accepted" | "Faulted" | "Occupied" | "Rejected" | "Unavailable";
-}
+  export type UpdateType = "Differential" | "Full";
 
-export interface ResetRequest {
-  type: "Hard" | "Soft";
-}
+  export type UpdateStatus = "Accepted" | "Failed" | "NotSupported" | "VersionMismatch";
 
-export interface ResetResponse {
-  status: "Accepted" | "Rejected";
-}
+  export type ChargingProfileStatus = "Accepted" | "Rejected" | "NotSupported";
 
-export interface SecurityEventNotificationRequest {
-  type: string;
-  timestamp: string;
-  techInfo?: string;
-}
+  export type ChargePointErrorCode = "ConnectorLockFailure" | "EVCommunicationError" | "GroundFailure" | "HighTemperature" | "InternalError" | "LocalListConflict" | "NoError" | "OtherError" | "OverCurrentFailure" | "PowerMeterFailure" | "PowerSwitchFailure" | "ReaderFailure" | "ResetFailure" | "UnderVoltage" | "OverVoltage" | "WeakSignal";
 
-export interface SecurityEventNotificationResponse extends Record<string, never> {
-}
+  export type ChargePointStatus = "Available" | "Preparing" | "Charging" | "SuspendedEVSE" | "SuspendedEV" | "Finishing" | "Reserved" | "Unavailable" | "Faulted";
 
-export interface SendLocalListRequest {
-  listVersion: number;
-  localAuthorizationList?: ({ idTag: string; idTagInfo?: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" } })[];
-  updateType: "Differential" | "Full";
-}
+  export type Reason = "EmergencyStop" | "EVDisconnected" | "HardReset" | "Local" | "Other" | "PowerLoss" | "Reboot" | "Remote" | "SoftReset" | "UnlockCommand" | "DeAuthorized";
 
-export interface SendLocalListResponse {
-  status: "Accepted" | "Failed" | "NotSupported" | "VersionMismatch";
-}
+  export type MessageTrigger = "BootNotification" | "DiagnosticsStatusNotification" | "FirmwareStatusNotification" | "Heartbeat" | "MeterValues" | "StatusNotification";
 
-export interface SetChargingProfileRequest {
-  connectorId: number;
-  csChargingProfiles: { chargingProfileId: number; transactionId?: number; stackLevel: number; chargingProfilePurpose: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile"; chargingProfileKind: "Absolute" | "Recurring" | "Relative"; recurrencyKind?: "Daily" | "Weekly"; validFrom?: string; validTo?: string; chargingSchedule: { duration?: number; startSchedule?: string; chargingRateUnit: "A" | "W"; chargingSchedulePeriod: ({ startPeriod: number; limit: number; numberPhases?: number })[]; minChargingRate?: number } };
-}
+  export type TriggerMessageStatus = "Accepted" | "Rejected" | "NotImplemented";
 
-export interface SetChargingProfileResponse {
-  status: "Accepted" | "Rejected" | "NotSupported";
-}
+  export type UnlockStatus = "Unlocked" | "UnlockFailed" | "NotSupported";
 
-export interface SignCertificateRequest {
-  csr: string;
-}
+  // ═══ Method Types ═══
 
-export interface SignCertificateResponse {
-  status: GenericStatusEnumType;
-}
+  export type AuthorizeRequest = {
+    idTag: string;
+  };
 
-export interface SignedFirmwareStatusNotificationRequest {
-  status: FirmwareStatusEnumType;
-  requestId?: number;
-}
+  export type AuthorizeResponse = {
+    idTagInfo: IdTagInfo;
+  };
 
-export interface SignedFirmwareStatusNotificationResponse extends Record<string, never> {
-}
+  export type BootNotificationRequest = {
+    chargePointVendor: string;
+    chargePointModel: string;
+    chargePointSerialNumber?: string;
+    chargeBoxSerialNumber?: string;
+    firmwareVersion?: string;
+    iccid?: string;
+    imsi?: string;
+    meterType?: string;
+    meterSerialNumber?: string;
+  };
 
-export interface SignedUpdateFirmwareRequest {
-  retries?: number;
-  retryInterval?: number;
-  requestId: number;
-  firmware: FirmwareType;
-}
+  export type BootNotificationResponse = {
+    status: RegistrationStatus;
+    currentTime: string;
+    interval: number;
+  };
 
-export interface SignedUpdateFirmwareResponse {
-  status: UpdateFirmwareStatusEnumType;
-}
+  export type CancelReservationRequest = {
+    reservationId: number;
+  };
 
-export interface StartTransactionRequest {
-  connectorId: number;
-  idTag: string;
-  meterStart: number;
-  reservationId?: number;
-  timestamp: string;
-}
+  export type CancelReservationResponse = {
+    status: CancelReservationStatus;
+  };
 
-export interface StartTransactionResponse {
-  idTagInfo: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" };
-  transactionId: number;
-}
+  export type CertificateSignedRequest = {
+    certificateChain: string;
+  };
 
-export interface StatusNotificationRequest {
-  connectorId: number;
-  errorCode: "ConnectorLockFailure" | "EVCommunicationError" | "GroundFailure" | "HighTemperature" | "InternalError" | "LocalListConflict" | "NoError" | "OtherError" | "OverCurrentFailure" | "PowerMeterFailure" | "PowerSwitchFailure" | "ReaderFailure" | "ResetFailure" | "UnderVoltage" | "OverVoltage" | "WeakSignal";
-  info?: string;
-  status: "Available" | "Preparing" | "Charging" | "SuspendedEVSE" | "SuspendedEV" | "Finishing" | "Reserved" | "Unavailable" | "Faulted";
-  timestamp?: string;
-  vendorId?: string;
-  vendorErrorCode?: string;
-}
+  export type CertificateSignedResponse = {
+    status: CertificateSignedStatusEnumType;
+  };
 
-export interface StatusNotificationResponse extends Record<string, never> {
-}
+  export type ChangeAvailabilityRequest = {
+    connectorId: number;
+    type: AvailabilityType;
+  };
 
-export interface StopTransactionRequest {
-  idTag?: string;
-  meterStop: number;
-  timestamp: string;
-  transactionId: number;
-  reason?: "EmergencyStop" | "EVDisconnected" | "HardReset" | "Local" | "Other" | "PowerLoss" | "Reboot" | "Remote" | "SoftReset" | "UnlockCommand" | "DeAuthorized";
-  transactionData?: ({ timestamp: string; sampledValue: ({ value: string; context?: "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other"; format?: "Raw" | "SignedData"; measurand?: "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM"; phase?: "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1"; location?: "Cable" | "EV" | "Inlet" | "Outlet" | "Body"; unit?: "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent" })[] })[];
-}
+  export type ChangeAvailabilityResponse = {
+    status: AvailabilityStatus;
+  };
 
-export interface StopTransactionResponse {
-  idTagInfo?: { expiryDate?: string; parentIdTag?: string; status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx" };
-}
+  export type ChangeConfigurationRequest = {
+    key: string;
+    value: string;
+  };
 
-export interface TriggerMessageRequest {
-  requestedMessage: "BootNotification" | "DiagnosticsStatusNotification" | "FirmwareStatusNotification" | "Heartbeat" | "MeterValues" | "StatusNotification";
-  connectorId?: number;
-}
+  export type ChangeConfigurationResponse = {
+    status: ConfigurationStatus;
+  };
+
+  export type ClearCacheRequest = Record<string, never>;
 
-export interface TriggerMessageResponse {
-  status: "Accepted" | "Rejected" | "NotImplemented";
-}
+  export type ClearCacheResponse = {
+    status: ClearCacheStatus;
+  };
 
-export interface UnlockConnectorRequest {
-  connectorId: number;
-}
+  export type ClearChargingProfileRequest = {
+    id?: number;
+    connectorId?: number;
+    chargingProfilePurpose?: ChargingProfilePurposeType;
+    stackLevel?: number;
+  };
+
+  export type ClearChargingProfileResponse = {
+    status: ClearChargingProfileStatus;
+  };
+
+  export type DataTransferRequest = {
+    vendorId: string;
+    messageId?: string;
+    data?: string;
+  };
 
-export interface UnlockConnectorResponse {
-  status: "Unlocked" | "UnlockFailed" | "NotSupported";
-}
+  export type DataTransferResponse = {
+    status: DataTransferStatus;
+    data?: string;
+  };
+
+  export type DeleteCertificateRequest = {
+    certificateHashData: CertificateHashDataType;
+  };
+
+  export type DeleteCertificateResponse = {
+    status: DeleteCertificateStatusEnumType;
+  };
+
+  export type DiagnosticsStatusNotificationRequest = {
+    status: DiagnosticsStatus;
+  };
+
+  export type DiagnosticsStatusNotificationResponse = Record<string, never>;
 
-export interface UpdateFirmwareRequest {
-  location: string;
-  retries?: number;
-  retrieveDate: string;
-  retryInterval?: number;
-}
+  export type ExtendedTriggerMessageRequest = {
+    requestedMessage: MessageTriggerEnumType;
+    connectorId?: number;
+  };
+
+  export type ExtendedTriggerMessageResponse = {
+    status: TriggerMessageStatusEnumType;
+  };
 
-export interface UpdateFirmwareResponse extends Record<string, never> {
-}
+  export type FirmwareStatusNotificationRequest = {
+    status: FirmwareStatus;
+  };
+
+  export type FirmwareStatusNotificationResponse = Record<string, never>;
+
+  export type GetCompositeScheduleRequest = {
+    connectorId: number;
+    duration: number;
+    chargingRateUnit?: ChargingRateUnitType;
+  };
+
+  export type GetCompositeScheduleResponse = {
+    status: GetCompositeScheduleStatus;
+    connectorId?: number;
+    scheduleStart?: string;
+    chargingSchedule?: ChargingSchedule;
+  };
+
+  export type GetConfigurationRequest = {
+    key?: string[];
+  };
+
+  export type GetConfigurationResponse = {
+    configurationKey?: KeyValue[];
+    unknownKey?: string[];
+  };
+
+  export type GetDiagnosticsRequest = {
+    location: string;
+    retries?: number;
+    retryInterval?: number;
+    startTime?: string;
+    stopTime?: string;
+  };
+
+  export type GetDiagnosticsResponse = {
+    fileName?: string;
+  };
+
+  export type GetInstalledCertificateIdsRequest = {
+    certificateType: CertificateUseEnumType;
+  };
+
+  export type GetInstalledCertificateIdsResponse = {
+    certificateHashData?: CertificateHashDataType[];
+    status: GetInstalledCertificateStatusEnumType;
+  };
+
+  export type GetLocalListVersionRequest = Record<string, never>;
+
+  export type GetLocalListVersionResponse = {
+    listVersion: number;
+  };
+
+  export type GetLogRequest = {
+    log: LogParametersType;
+    logType: LogEnumType;
+    requestId: number;
+    retries?: number;
+    retryInterval?: number;
+  };
+
+  export type GetLogResponse = {
+    status: LogStatusEnumType;
+    filename?: string;
+  };
+
+  export type HeartbeatRequest = Record<string, never>;
+
+  export type HeartbeatResponse = {
+    currentTime: string;
+  };
+
+  export type InstallCertificateRequest = {
+    certificateType: CertificateUseEnumType;
+    certificate: string;
+  };
+
+  export type InstallCertificateResponse = {
+    status: InstallCertificateStatusEnumType;
+  };
+
+  export type LogStatusNotificationRequest = {
+    status: UploadLogStatusEnumType;
+    requestId?: number;
+  };
+
+  export type LogStatusNotificationResponse = Record<string, never>;
+
+  export type MeterValuesRequest = {
+    connectorId: number;
+    transactionId?: number;
+    meterValue: MeterValue[];
+  };
+
+  export type MeterValuesResponse = Record<string, never>;
+
+  export type RemoteStartTransactionRequest = {
+    connectorId?: number;
+    idTag: string;
+    chargingProfile?: ChargingProfile;
+  };
+
+  export type RemoteStartTransactionResponse = {
+    status: RemoteStartStopStatus;
+  };
+
+  export type RemoteStopTransactionRequest = {
+    transactionId: number;
+  };
+
+  export type RemoteStopTransactionResponse = {
+    status: RemoteStartStopStatus;
+  };
+
+  export type ReserveNowRequest = {
+    connectorId: number;
+    expiryDate: string;
+    idTag: string;
+    parentIdTag?: string;
+    reservationId: number;
+  };
+
+  export type ReserveNowResponse = {
+    status: ReservationStatus;
+  };
+
+  export type ResetRequest = {
+    type: ResetType;
+  };
+
+  export type ResetResponse = {
+    status: ResetStatus;
+  };
+
+  export type SecurityEventNotificationRequest = {
+    type: string;
+    timestamp: string;
+    techInfo?: string;
+  };
+
+  export type SecurityEventNotificationResponse = Record<string, never>;
+
+  export type SendLocalListRequest = {
+    listVersion: number;
+    localAuthorizationList?: AuthorizationData[];
+    updateType: UpdateType;
+  };
+
+  export type SendLocalListResponse = {
+    status: UpdateStatus;
+  };
+
+  export type SetChargingProfileRequest = {
+    connectorId: number;
+    csChargingProfiles: ChargingProfile;
+  };
+
+  export type SetChargingProfileResponse = {
+    status: ChargingProfileStatus;
+  };
+
+  export type SignCertificateRequest = {
+    csr: string;
+  };
+
+  export type SignCertificateResponse = {
+    status: GenericStatusEnumType;
+  };
+
+  export type SignedFirmwareStatusNotificationRequest = {
+    status: FirmwareStatusEnumType;
+    requestId?: number;
+  };
+
+  export type SignedFirmwareStatusNotificationResponse = Record<string, never>;
+
+  export type SignedUpdateFirmwareRequest = {
+    retries?: number;
+    retryInterval?: number;
+    requestId: number;
+    firmware: FirmwareType;
+  };
+
+  export type SignedUpdateFirmwareResponse = {
+    status: UpdateFirmwareStatusEnumType;
+  };
+
+  export type StartTransactionRequest = {
+    connectorId: number;
+    idTag: string;
+    meterStart: number;
+    reservationId?: number;
+    timestamp: string;
+  };
+
+  export type StartTransactionResponse = {
+    idTagInfo: IdTagInfo;
+    transactionId: number;
+  };
+
+  export type StatusNotificationRequest = {
+    connectorId: number;
+    errorCode: ChargePointErrorCode;
+    info?: string;
+    status: ChargePointStatus;
+    timestamp?: string;
+    vendorId?: string;
+    vendorErrorCode?: string;
+  };
+
+  export type StatusNotificationResponse = Record<string, never>;
+
+  export type StopTransactionRequest = {
+    idTag?: string;
+    meterStop: number;
+    timestamp: string;
+    transactionId: number;
+    reason?: Reason;
+    transactionData?: MeterValue[];
+  };
+
+  export type StopTransactionResponse = {
+    idTagInfo?: IdTagInfo;
+  };
+
+  export type TriggerMessageRequest = {
+    requestedMessage: MessageTrigger;
+    connectorId?: number;
+  };
+
+  export type TriggerMessageResponse = {
+    status: TriggerMessageStatus;
+  };
+
+  export type UnlockConnectorRequest = {
+    connectorId: number;
+  };
+
+  export type UnlockConnectorResponse = {
+    status: UnlockStatus;
+  };
+
+  export type UpdateFirmwareRequest = {
+    location: string;
+    retries?: number;
+    retrieveDate: string;
+    retryInterval?: number;
+  };
+
+  export type UpdateFirmwareResponse = Record<string, never>;
+
+  export type OCPP16Methods = OCPP16MethodsMap;
+  export type OCPP16SendMethods = OCPP16SendMethodsMap;
+}
+
+type OCPP16MethodsMap = OCPP16Methods;
+type OCPP16SendMethodsMap = OCPP16SendMethods;
 
 // ═══ Method Map ═══
 
 export interface OCPP16Methods {
-  Authorize: { request: AuthorizeRequest; response: AuthorizeResponse };
-  BootNotification: { request: BootNotificationRequest; response: BootNotificationResponse };
-  CancelReservation: { request: CancelReservationRequest; response: CancelReservationResponse };
-  CertificateSigned: { request: CertificateSignedRequest; response: CertificateSignedResponse };
-  ChangeAvailability: { request: ChangeAvailabilityRequest; response: ChangeAvailabilityResponse };
-  ChangeConfiguration: { request: ChangeConfigurationRequest; response: ChangeConfigurationResponse };
-  ClearCache: { request: ClearCacheRequest; response: ClearCacheResponse };
-  ClearChargingProfile: { request: ClearChargingProfileRequest; response: ClearChargingProfileResponse };
-  DataTransfer: { request: DataTransferRequest; response: DataTransferResponse };
-  DeleteCertificate: { request: DeleteCertificateRequest; response: DeleteCertificateResponse };
-  DiagnosticsStatusNotification: { request: DiagnosticsStatusNotificationRequest; response: DiagnosticsStatusNotificationResponse };
-  ExtendedTriggerMessage: { request: ExtendedTriggerMessageRequest; response: ExtendedTriggerMessageResponse };
-  FirmwareStatusNotification: { request: FirmwareStatusNotificationRequest; response: FirmwareStatusNotificationResponse };
-  GetCompositeSchedule: { request: GetCompositeScheduleRequest; response: GetCompositeScheduleResponse };
-  GetConfiguration: { request: GetConfigurationRequest; response: GetConfigurationResponse };
-  GetDiagnostics: { request: GetDiagnosticsRequest; response: GetDiagnosticsResponse };
-  GetInstalledCertificateIds: { request: GetInstalledCertificateIdsRequest; response: GetInstalledCertificateIdsResponse };
-  GetLocalListVersion: { request: GetLocalListVersionRequest; response: GetLocalListVersionResponse };
-  GetLog: { request: GetLogRequest; response: GetLogResponse };
-  Heartbeat: { request: HeartbeatRequest; response: HeartbeatResponse };
-  InstallCertificate: { request: InstallCertificateRequest; response: InstallCertificateResponse };
-  LogStatusNotification: { request: LogStatusNotificationRequest; response: LogStatusNotificationResponse };
-  MeterValues: { request: MeterValuesRequest; response: MeterValuesResponse };
-  RemoteStartTransaction: { request: RemoteStartTransactionRequest; response: RemoteStartTransactionResponse };
-  RemoteStopTransaction: { request: RemoteStopTransactionRequest; response: RemoteStopTransactionResponse };
-  ReserveNow: { request: ReserveNowRequest; response: ReserveNowResponse };
-  Reset: { request: ResetRequest; response: ResetResponse };
-  SecurityEventNotification: { request: SecurityEventNotificationRequest; response: SecurityEventNotificationResponse };
-  SendLocalList: { request: SendLocalListRequest; response: SendLocalListResponse };
-  SetChargingProfile: { request: SetChargingProfileRequest; response: SetChargingProfileResponse };
-  SignCertificate: { request: SignCertificateRequest; response: SignCertificateResponse };
-  SignedFirmwareStatusNotification: { request: SignedFirmwareStatusNotificationRequest; response: SignedFirmwareStatusNotificationResponse };
-  SignedUpdateFirmware: { request: SignedUpdateFirmwareRequest; response: SignedUpdateFirmwareResponse };
-  StartTransaction: { request: StartTransactionRequest; response: StartTransactionResponse };
-  StatusNotification: { request: StatusNotificationRequest; response: StatusNotificationResponse };
-  StopTransaction: { request: StopTransactionRequest; response: StopTransactionResponse };
-  TriggerMessage: { request: TriggerMessageRequest; response: TriggerMessageResponse };
-  UnlockConnector: { request: UnlockConnectorRequest; response: UnlockConnectorResponse };
-  UpdateFirmware: { request: UpdateFirmwareRequest; response: UpdateFirmwareResponse };
+  Authorize: { request: OCPP16.AuthorizeRequest; response: OCPP16.AuthorizeResponse };
+  BootNotification: { request: OCPP16.BootNotificationRequest; response: OCPP16.BootNotificationResponse };
+  CancelReservation: { request: OCPP16.CancelReservationRequest; response: OCPP16.CancelReservationResponse };
+  CertificateSigned: { request: OCPP16.CertificateSignedRequest; response: OCPP16.CertificateSignedResponse };
+  ChangeAvailability: { request: OCPP16.ChangeAvailabilityRequest; response: OCPP16.ChangeAvailabilityResponse };
+  ChangeConfiguration: { request: OCPP16.ChangeConfigurationRequest; response: OCPP16.ChangeConfigurationResponse };
+  ClearCache: { request: OCPP16.ClearCacheRequest; response: OCPP16.ClearCacheResponse };
+  ClearChargingProfile: { request: OCPP16.ClearChargingProfileRequest; response: OCPP16.ClearChargingProfileResponse };
+  DataTransfer: { request: OCPP16.DataTransferRequest; response: OCPP16.DataTransferResponse };
+  DeleteCertificate: { request: OCPP16.DeleteCertificateRequest; response: OCPP16.DeleteCertificateResponse };
+  DiagnosticsStatusNotification: { request: OCPP16.DiagnosticsStatusNotificationRequest; response: OCPP16.DiagnosticsStatusNotificationResponse };
+  ExtendedTriggerMessage: { request: OCPP16.ExtendedTriggerMessageRequest; response: OCPP16.ExtendedTriggerMessageResponse };
+  FirmwareStatusNotification: { request: OCPP16.FirmwareStatusNotificationRequest; response: OCPP16.FirmwareStatusNotificationResponse };
+  GetCompositeSchedule: { request: OCPP16.GetCompositeScheduleRequest; response: OCPP16.GetCompositeScheduleResponse };
+  GetConfiguration: { request: OCPP16.GetConfigurationRequest; response: OCPP16.GetConfigurationResponse };
+  GetDiagnostics: { request: OCPP16.GetDiagnosticsRequest; response: OCPP16.GetDiagnosticsResponse };
+  GetInstalledCertificateIds: { request: OCPP16.GetInstalledCertificateIdsRequest; response: OCPP16.GetInstalledCertificateIdsResponse };
+  GetLocalListVersion: { request: OCPP16.GetLocalListVersionRequest; response: OCPP16.GetLocalListVersionResponse };
+  GetLog: { request: OCPP16.GetLogRequest; response: OCPP16.GetLogResponse };
+  Heartbeat: { request: OCPP16.HeartbeatRequest; response: OCPP16.HeartbeatResponse };
+  InstallCertificate: { request: OCPP16.InstallCertificateRequest; response: OCPP16.InstallCertificateResponse };
+  LogStatusNotification: { request: OCPP16.LogStatusNotificationRequest; response: OCPP16.LogStatusNotificationResponse };
+  MeterValues: { request: OCPP16.MeterValuesRequest; response: OCPP16.MeterValuesResponse };
+  RemoteStartTransaction: { request: OCPP16.RemoteStartTransactionRequest; response: OCPP16.RemoteStartTransactionResponse };
+  RemoteStopTransaction: { request: OCPP16.RemoteStopTransactionRequest; response: OCPP16.RemoteStopTransactionResponse };
+  ReserveNow: { request: OCPP16.ReserveNowRequest; response: OCPP16.ReserveNowResponse };
+  Reset: { request: OCPP16.ResetRequest; response: OCPP16.ResetResponse };
+  SecurityEventNotification: { request: OCPP16.SecurityEventNotificationRequest; response: OCPP16.SecurityEventNotificationResponse };
+  SendLocalList: { request: OCPP16.SendLocalListRequest; response: OCPP16.SendLocalListResponse };
+  SetChargingProfile: { request: OCPP16.SetChargingProfileRequest; response: OCPP16.SetChargingProfileResponse };
+  SignCertificate: { request: OCPP16.SignCertificateRequest; response: OCPP16.SignCertificateResponse };
+  SignedFirmwareStatusNotification: { request: OCPP16.SignedFirmwareStatusNotificationRequest; response: OCPP16.SignedFirmwareStatusNotificationResponse };
+  SignedUpdateFirmware: { request: OCPP16.SignedUpdateFirmwareRequest; response: OCPP16.SignedUpdateFirmwareResponse };
+  StartTransaction: { request: OCPP16.StartTransactionRequest; response: OCPP16.StartTransactionResponse };
+  StatusNotification: { request: OCPP16.StatusNotificationRequest; response: OCPP16.StatusNotificationResponse };
+  StopTransaction: { request: OCPP16.StopTransactionRequest; response: OCPP16.StopTransactionResponse };
+  TriggerMessage: { request: OCPP16.TriggerMessageRequest; response: OCPP16.TriggerMessageResponse };
+  UnlockConnector: { request: OCPP16.UnlockConnectorRequest; response: OCPP16.UnlockConnectorResponse };
+  UpdateFirmware: { request: OCPP16.UpdateFirmwareRequest; response: OCPP16.UpdateFirmwareResponse };
 }
 
 // ═══ SEND Message Map (unconfirmed, no response) ═══

@@ -1,5 +1,13 @@
 import type { OCPPPlugin } from "../types/index.js";
 import type { AsyncWorkerPlugin } from "./async-worker.js";
+import { percentEncode } from "./percent-encode.js";
+
+/**
+ * Characters a topic level must not hold: `#` and `+` are wildcards, which a
+ * PUBLISH topic may not contain (MQTT 3.1.1 §4.7.1, so the broker drops the
+ * connection), `/` starts a new level, and NUL is not allowed (§4.7.3).
+ */
+const TOPIC_LEVEL_SPECIAL = "#+/\u0000";
 
 /**
  * Minimal MQTT client contract — compatible with `mqtt.js`, `aedes`, etc.
@@ -51,7 +59,9 @@ export interface MqttPluginOptions {
 
   /**
    * Topic prefix for all published messages.
-   * Identity is appended: `{prefix}/{identity}/{event}`
+   * Identity is appended: `{prefix}/{identity}/{event}`. The charger chooses
+   * its identity, so `%`, `#`, `+`, `/` and NUL in it are percent-encoded
+   * (`CP#` is `CP%23`); `decodeURIComponent` gives the identity back.
    * @default "ocpp"
    */
   topicPrefix?: string;
@@ -79,7 +89,9 @@ export interface MqttPluginOptions {
 
   /**
    * Custom topic builder for full control over topic structure.
-   * If set, overrides `topicPrefix`.
+   * If set, overrides `topicPrefix`. It gets the identity as the charger sent
+   * it: escape `#`, `+` and `/` yourself, or one charger can break the
+   * broker connection for all.
    */
   topicBuilder?: (event: string, identity?: string) => string;
 
@@ -149,7 +161,9 @@ export function mqttPlugin(options: MqttPluginOptions): OCPPPlugin {
 
   function buildTopic(event: string, identity?: string): string {
     if (options.topicBuilder) return options.topicBuilder(event, identity);
-    return identity ? `${prefix}/${identity}/${event}` : `${prefix}/${event}`;
+    return identity
+      ? `${prefix}/${percentEncode(identity, TOPIC_LEVEL_SPECIAL)}/${event}`
+      : `${prefix}/${event}`;
   }
 
   /** Never let an observer's own throw escape into the hook. */

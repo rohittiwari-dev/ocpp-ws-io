@@ -157,9 +157,7 @@ export type CheckedHandler<M, Shape, R> = CheckedAction<
  * would be sent as the answer.
  */
 export type HandlerResult<Shape> =
-  | Shape
-  | typeof NOREPLY
-  | Promise<Shape | typeof NOREPLY | symbol>;
+  Shape | typeof NOREPLY | Promise<Shape | typeof NOREPLY | symbol>;
 /**
  * A typed handler's return type: {@link HandlerResult}, whatever R is. R, the
  * handler's actual return, is still inferred, as inference reaches a

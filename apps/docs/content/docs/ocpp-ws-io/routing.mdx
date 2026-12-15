@@ -9,6 +9,8 @@ import { Callout } from "fumadocs-ui/components/callout";
 
 When building a Central System (CSMS) that manages hundreds or thousands of charging stations, maintaining all your message handlers in a single `server.on('client')` block can quickly become unmanageable.
 
+Six of these patterns run as they are: [`routing.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/routing.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 `ocpp-ws-io` provides an **Express-like router (`OCPPRouter`)** to help you modularize your connection handling, organize middleware, and split authentication logic into distinct segments.
 
 <Callout type="info">
@@ -86,6 +88,23 @@ v2Router.handle("ocpp2.0.1", "BootNotification", async (ctx) => {
 v2Router.handle("Heartbeat", () => ({
   currentTime: new Date().toISOString(),
 }));
+```
+
+A route handler in a module of its own is typed with `RouteHandlerOf`: the version and the action. Registered with a version, it runs only on connections that negotiated that version, as OCPP-J negotiates one version per connection. So `ctx.client` is typed for that version, and the handler fits a route for several versions.
+
+```typescript title="handlers/boot.ts"
+import type { RouteHandlerOf } from "ocpp-ws-io";
+
+export const onBoot: RouteHandlerOf<"ocpp2.0.1", "BootNotification"> = async ({
+  params,
+  client,
+}) => {
+  console.log(`${client.identity}: ${params.chargingStation.model}`);
+  return { currentTime: new Date().toISOString(), interval: 300, status: "Accepted" };
+};
+
+// On a route for "ocpp1.6" and "ocpp2.0.1":
+// route.handle("ocpp2.0.1", "BootNotification", onBoot);
 ```
 
 ---
@@ -175,6 +194,8 @@ const dashboardRouter = server
 ## Modular Routing
 
 For larger applications, defining all your routes on the central `server` instance can get messy. You can decouple your routes into separate files using the `createRouter` helper, and then mount them back to the server using `server.attachRouters()`.
+
+A router from `createRouter` is typed for every version. A connection speaks the one version picked at the handshake from those its route accepts, so to type a route's handlers for some versions, limit what the route accepts: `createRouter('/ocpp/:identity').config({ protocols: ['ocpp1.6'] })`. That route then answers a charger that offers only 2.0.1 with no subprotocol and closes, even on a server that also serves 2.0.1. `createRouter` takes no type argument, because one would type the handlers without limiting the versions. A route's `protocols` must all be in the server's: `attachRouters()`, `config()` on an attached route, and `reconfigure()` throw a `TypeError` naming the version that is not. A server without a `protocols` list takes any route's list. See [Modular apps](/docs/ocpp-ws-io/type-safety#modular-apps).
 
 ```typescript title="routes/admin.ts"
 import { createRouter } from "ocpp-ws-io";

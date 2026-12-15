@@ -1,42 +1,7 @@
 import { type RPCError, RPCGenericError } from "../core/errors.js";
-import { supportsSend } from "../core/protocol-list.js";
 import { createRPCError, getErrorPlainObject } from "../core/util.js";
 import type { ClientOptions } from "../types/client.js";
-import { MessageType, type OCPPCallError } from "../types/protocol.js";
-
-// The rules an incoming frame is checked against, by OCPP-J version.
-
-/** Fewest elements a frame of each message type can have (Part 4 §4.2). */
-export const MIN_FRAME_LENGTH: Readonly<Record<MessageType, number>> = {
-  [MessageType.CALL]: 4,
-  [MessageType.CALLRESULT]: 3,
-  [MessageType.CALLERROR]: 5,
-  [MessageType.CALLRESULTERROR]: 5,
-  [MessageType.SEND]: 4,
-};
-
-/** Which error frame answers a bad message, and under which message ID. */
-export interface BadMessageReply {
-  frame: typeof MessageType.CALLERROR | typeof MessageType.CALLRESULTERROR;
-  messageId: string;
-}
-
-/** A frame whose message ID could not be read is answered under ID "-1". */
-export const UNREADABLE_ID_REPLY: BadMessageReply = {
-  frame: MessageType.CALLERROR,
-  messageId: "-1",
-};
-
-/**
- * The code for a frame the RPC layer cannot read. 1.6J Table 7 has no
- * RpcFrameworkError; GenericError covers "any other error not covered by the
- * previous ones" there.
- */
-export function frameworkErrorCode(
-  protocol: string | undefined,
-): "GenericError" | "RpcFrameworkError" {
-  return protocol === "ocpp1.6" ? "GenericError" : "RpcFrameworkError";
-}
+import type { OCPPCallError } from "../types/protocol.js";
 
 /**
  * A thrown error's code as the protocol names it. OCPP-J 1.6 §4.2.3 names the
@@ -71,7 +36,11 @@ export interface CallErrorParts {
  * none.
  */
 export function callErrorFor(err: Error, detailed: boolean): CallErrorParts {
-  const fallbackDetails = detailed ? getErrorPlainObject(err, false) : {};
+  // getErrorPlainObject keeps only values JSON.stringify accepts, and the
+  // frame is sent with JSON.stringify.
+  const fallbackDetails: OCPPCallError[4] = detailed
+    ? (getErrorPlainObject(err, false) as OCPPCallError[4])
+    : {};
   if (
     err instanceof RPCGenericError ||
     (err as Partial<RPCError>).rpcErrorCode
@@ -100,15 +69,6 @@ const MAX_MESSAGE_ID_LENGTH = 36;
 /** Which schema of a message is being validated. */
 export type SchemaKind = "req" | "conf" | "send";
 
-/** Position of the payload (or error details) object per message type. */
-export const PAYLOAD_INDEX: Readonly<Record<MessageType, number>> = {
-  [MessageType.CALL]: 3,
-  [MessageType.CALLRESULT]: 2,
-  [MessageType.CALLERROR]: 4,
-  [MessageType.CALLRESULTERROR]: 4,
-  [MessageType.SEND]: 3,
-};
-
 /** What decides whether an incoming request's message ID is accepted. */
 export interface MessageIdRules {
   readonly protocol: string | undefined;
@@ -116,45 +76,6 @@ export interface MessageIdRules {
   readonly strictMode: ClientOptions["strictMode"];
   /** The protocols strict mode covers; null for every one. */
   readonly strictProtocols: readonly string[] | null;
-}
-
-/**
- * CALLRESULTERROR exists only in OCPP 2.1; SEND in OCPP 2.1 and custom
- * protocols ({@link supportsSend}).
- */
-export function isKnownMessageType(
-  protocol: string | undefined,
-  type: number,
-): type is MessageType {
-  if (
-    type === MessageType.CALL ||
-    type === MessageType.CALLRESULT ||
-    type === MessageType.CALLERROR
-  ) {
-    return true;
-  }
-  if (type === MessageType.SEND) return supportsSend(protocol);
-  return protocol === "ocpp2.1" && type === MessageType.CALLRESULTERROR;
-}
-
-/**
- * A malformed CALL gets a CALLERROR (Part 4 §4.2.3, "the call is received"),
- * and on OCPP 2.1 a malformed CALLRESULT gets a CALLRESULTERROR (2.1 Part 2
- * FR.06). Nothing else is answered — a CALLERROR in particular, since two
- * peers replying to each other's errors would loop.
- */
-export function replyTo(
-  protocol: string | undefined,
-  messageType: number,
-  messageId: string,
-): BadMessageReply | undefined {
-  if (messageType === MessageType.CALL) {
-    return { frame: MessageType.CALLERROR, messageId };
-  }
-  if (messageType === MessageType.CALLRESULT && protocol === "ocpp2.1") {
-    return { frame: MessageType.CALLRESULTERROR, messageId };
-  }
-  return undefined;
 }
 
 /**

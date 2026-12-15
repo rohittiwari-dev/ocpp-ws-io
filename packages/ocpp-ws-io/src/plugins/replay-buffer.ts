@@ -1,5 +1,8 @@
 import type { MiddlewareFunction } from "../core/middleware.js";
+import { createId } from "../core/util.js";
+import type { CallOptions } from "../types/calls.js";
 import type { MiddlewareContext, OCPPPlugin } from "../types/index.js";
+import { ConnectionState } from "../types/protocol.js";
 
 export interface ReplayRedisLike {
   rpush(key: string, ...values: string[]): Promise<number>;
@@ -12,6 +15,14 @@ export interface ReplayRedisLike {
    * — see `maxReplayAttempts`. Both ioredis and node-redis provide it.
    */
   lpush?(key: string, ...values: string[]): Promise<number>;
+  /**
+   * Set a key's time to live, in seconds.
+   *
+   * Optional. With it, a queue whose charger never comes back is removed
+   * once its newest command is past `maxQueueAgeMs`, when replaying it would
+   * discard every command anyway. Both ioredis and node-redis provide it.
+   */
+  expire?(key: string, seconds: number): Promise<number>;
 }
 
 /**
@@ -211,9 +222,11 @@ export interface ReplayBufferOptions {
  * Provides a persistent, distributed offline queue for backend-initiated
  * commands (like RemoteStopTransaction or UnlockConnector).
  *
- * If a call is made to an offline client, this plugin intercepts the error,
- * queues the message in Redis, and automatically flushes the queue when the
- * client reconnects (even if it reconnects to a different server node).
+ * A command for a charger that is not connected is queued in Redis: a
+ * `sendToClient()` for an identity no node has (through `onClientNotFound`),
+ * a `call()` on a connection whose charger has gone, and a call cut off by a
+ * dropped socket. The queue is sent when the charger reconnects, to this node
+ * or another. A timeout or CALLERROR on a live connection is not queued.
  *
  * ⚠️ **A queued command acts on whatever the connector is doing when it
  * arrives, not on the situation that prompted it.** That is only safe while
@@ -294,8 +307,80 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
     return Math.max(0, Date.now() - queuedAt);
   }
 
+  /**
+   * Store a command for the charger's next connection. False when Redis
+   * refused it, which the caller reports as the original failure.
+   */
+  async function queueCommand(
+    identity: string,
+    messageId: string,
+    method: string,
+    params: unknown,
+  ): Promise<boolean> {
+    const queueKey = `${prefix}${identity}`;
+    // Slots five and six carry the replay attempt count and the moment this
+    // was queued. Entries written before those existed have four and read as
+    // no attempts and unknown age.
+    const payload = JSON.stringify([
+      2,
+      messageId,
+      method,
+      params,
+      0,
+      Date.now(),
+    ]);
+    try {
+      await redis.rpush(queueKey, payload);
+    } catch (redisErr) {
+      log?.error?.(
+        `[replay-buffer] Redis rpush failed for ${identity}:`,
+        redisErr,
+      );
+      return false;
+    }
+    if (redis.expire && maxQueueAgeMs > 0) {
+      await redis
+        .expire(queueKey, Math.ceil(maxQueueAgeMs / 1000))
+        .catch(() => {});
+    }
+    log?.warn?.(
+      `[replay-buffer] Queued offline command: ${method} for ${identity}`,
+    );
+    return true;
+  }
+
+  /**
+   * What the caller gets for a queued command. "Queued", not "Accepted": in
+   * OCPP, Accepted is the charger's own commitment to carry the command out,
+   * so a CSMS that got it told the driver their session was starting when
+   * nothing had reached the charger.
+   */
+  function queuedResponse(): QueuedOfflineResponse {
+    return {
+      status: "Queued",
+      queued: true,
+      queuedAt: new Date().toISOString(),
+      note: "Charge point offline — queued for replay when it reconnects",
+    };
+  }
+
+  // The options object of each replay in flight. A replay that fails goes back
+  // to the queue through the flush below, which keeps its attempt count and
+  // its original queue time, so the interceptor leaves it alone.
+  const replays = new WeakSet<CallOptions>();
+
   return {
     name: "replay-buffer",
+
+    async onClientNotFound(call) {
+      const queued = await queueCommand(
+        call.identity,
+        createId(),
+        call.method,
+        call.params,
+      );
+      return queued && synthetic ? queuedResponse() : undefined;
+    },
 
     onConnection(client) {
       const queueKey = `${prefix}${client.identity}`;
@@ -305,66 +390,34 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
         ctx,
         next,
       ) => {
-        if (ctx.type !== "outgoing_call") {
+        // A SEND (OCPP 2.1) expects no answer and is not a CALL: queuing one
+        // would replay it later as a CALL, and swallow its error.
+        if (ctx.type !== "outgoing_call" || ctx.unconfirmed) {
           return next();
         }
 
         try {
           return await next();
         } catch (err: unknown) {
-          // Check if this is an offline/socket-closed error
-          const message = err instanceof Error ? err.message : String(err);
-          const isOffline =
-            message.includes("WebSocket is not open") ||
-            message.includes("offline") ||
-            message.includes("CLOSED") ||
-            message.includes("CLOSING");
-
-          if (!isOffline) {
+          // Offline by the connection's state, not the error's text: a socket
+          // that dropped mid-call rejects with "Connection closed (1006: )",
+          // which the old text checks never matched (report H3). A timeout or
+          // a CALLERROR on a live connection is not offline.
+          if (
+            client.state === ConnectionState.OPEN ||
+            replays.has(ctx.options)
+          ) {
             throw err;
           }
-
-          // Queue the message in Redis for later replay
-          // Slots five and six carry the replay attempt count and the moment
-          // this was queued. Entries written before those existed have four
-          // and read as no attempts and unknown age.
-          const payload = JSON.stringify([
-            2,
+          const queued = await queueCommand(
+            client.identity,
             ctx.messageId,
             ctx.method,
             ctx.params,
-            0,
-            Date.now(),
-          ]);
-
-          try {
-            await redis.rpush(queueKey, payload);
-            log?.warn?.(
-              `[replay-buffer] Queued offline command: ${ctx.method} for ${client.identity}`,
-            );
-          } catch (redisErr) {
-            log?.error?.(
-              `[replay-buffer] Redis rpush failed for ${client.identity}:`,
-              redisErr,
-            );
-            throw err; // Re-throw the original error if Redis fails too
-          }
-
-          if (synthetic) {
-            // "Queued", not "Accepted". In OCPP, Accepted is the charger's own
-            // commitment to carry the command out — returning it here made a
-            // parked command indistinguishable from a delivered one, so a CSMS
-            // told the driver their session was starting when nothing had
-            // reached the charger. A caller can now tell, and say so.
-            return {
-              status: "Queued" as const,
-              queued: true as const,
-              queuedAt: new Date().toISOString(),
-              note: "Charge point offline — queued for replay when it reconnects",
-            };
-          }
-
-          // If not synthetic, throw so the caller knows it failed (but it's queued)
+          );
+          if (queued && synthetic) return queuedResponse();
+          // Not synthetic: the caller still hears of the failure, though the
+          // command is queued.
           throw err;
         }
       };
@@ -421,9 +474,11 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
               continue;
             }
 
-            // Send through the client's call() — it will assign a fresh MessageID
+            // Send through the client's call(), which assigns a fresh message ID.
+            const replayOptions: CallOptions = {};
+            replays.add(replayOptions);
             pending.push(
-              client.call(parsed[2], parsed[3]).then(
+              client.call(parsed[2], parsed[3], replayOptions).then(
                 () => {},
                 (callErr) => {
                   // The interceptor re-queues a closed socket. Every other

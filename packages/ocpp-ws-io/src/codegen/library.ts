@@ -3,6 +3,7 @@ import { join } from "node:path";
 import {
   extractMethods,
   extractSendMethods,
+  generateEnumsFile,
   generateVersionFile,
   type SchemaEntry,
   type VersionConfig,
@@ -16,6 +17,57 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP16Methods",
     sendMapName: "OCPP16SendMethods",
     protocol: "ocpp1.6",
+    namespace: "OCPP16",
+    typeAliases: true,
+    // OCPP 1.6 §7's type names, which its schemas leave inline.
+    inlineNames: {
+      chargingProfile: "ChargingProfile",
+      csChargingProfiles: "ChargingProfile",
+      chargingSchedule: "ChargingSchedule",
+      chargingSchedulePeriod: "ChargingSchedulePeriod",
+      configurationKey: "KeyValue",
+      idTagInfo: "IdTagInfo",
+      localAuthorizationList: "AuthorizationData",
+      meterValue: "MeterValue",
+      transactionData: "MeterValue",
+      sampledValue: "SampledValue",
+      chargingProfileKind: "ChargingProfileKindType",
+      chargingProfilePurpose: "ChargingProfilePurposeType",
+      chargingRateUnit: "ChargingRateUnitType",
+      context: "ReadingContext",
+      errorCode: "ChargePointErrorCode",
+      format: "ValueFormat",
+      location: "Location",
+      measurand: "Measurand",
+      phase: "Phase",
+      reason: "Reason",
+      recurrencyKind: "RecurrencyKindType",
+      requestedMessage: "MessageTrigger",
+      unit: "UnitOfMeasure",
+      updateType: "UpdateType",
+      "IdTagInfo.status": "AuthorizationStatus",
+      "BootNotificationResponse.status": "RegistrationStatus",
+      "CancelReservationResponse.status": "CancelReservationStatus",
+      "ChangeAvailabilityRequest.type": "AvailabilityType",
+      "ChangeAvailabilityResponse.status": "AvailabilityStatus",
+      "ChangeConfigurationResponse.status": "ConfigurationStatus",
+      "ClearCacheResponse.status": "ClearCacheStatus",
+      "ClearChargingProfileResponse.status": "ClearChargingProfileStatus",
+      "DataTransferResponse.status": "DataTransferStatus",
+      "DiagnosticsStatusNotificationRequest.status": "DiagnosticsStatus",
+      "FirmwareStatusNotificationRequest.status": "FirmwareStatus",
+      "GetCompositeScheduleResponse.status": "GetCompositeScheduleStatus",
+      "RemoteStartTransactionResponse.status": "RemoteStartStopStatus",
+      "RemoteStopTransactionResponse.status": "RemoteStartStopStatus",
+      "ReserveNowResponse.status": "ReservationStatus",
+      "ResetRequest.type": "ResetType",
+      "ResetResponse.status": "ResetStatus",
+      "SendLocalListResponse.status": "UpdateStatus",
+      "SetChargingProfileResponse.status": "ChargingProfileStatus",
+      "StatusNotificationRequest.status": "ChargePointStatus",
+      "TriggerMessageResponse.status": "TriggerMessageStatus",
+      "UnlockConnectorResponse.status": "UnlockStatus",
+    },
   },
   {
     key: "ocpp201",
@@ -23,6 +75,8 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP201Methods",
     sendMapName: "OCPP201SendMethods",
     protocol: "ocpp2.0.1",
+    namespace: "OCPP201",
+    typeAliases: true,
   },
   {
     key: "ocpp21",
@@ -30,6 +84,8 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP21Methods",
     sendMapName: "OCPP21SendMethods",
     protocol: "ocpp2.1",
+    namespace: "OCPP21",
+    typeAliases: true,
   },
 ];
 
@@ -134,6 +190,10 @@ export function generateLibraryTypes(packageDir: string): void {
     const sendMethods = extractSendMethods(schema);
     const code = generateVersionFile(version, methods, sendMethods);
     writeFileSync(join(outDir, `${version.key}.ts`), code);
+    writeFileSync(
+      join(outDir, `${version.key}-enums.ts`),
+      generateEnumsFile(version, methods, sendMethods),
+    );
     const sendNote = sendMethods.size
       ? `, ${sendMethods.size} SEND messages`
       : "";

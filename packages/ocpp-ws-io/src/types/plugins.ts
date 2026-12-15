@@ -1,11 +1,24 @@
 /** Plugins and their hooks. */
+import type { RawData } from "ws";
+import type { CallOptions } from "./calls.js";
 import type { MessageEventPayload, SecurityEvent } from "./events.js";
 import type { HandshakeInfo } from "./handshake.js";
+import type { JsonObject, JsonValue } from "./json.js";
 import type { AnyOCPPProtocol, OCPPMessage } from "./protocol.js";
 import type { OCPPServerStats, ServerOptions } from "./server.js";
 import type { TLSOptions } from "./transport.js";
 
 // ─── Plugin System ───────────────────────────────────────────────
+
+/** A sendToClient() call that no node could deliver: the charger is not connected. */
+export interface UnroutableCall {
+  identity: string;
+  method: string;
+  params: object;
+  /** The version given as sendToClient(identity, version, method, ...). */
+  version?: string | undefined;
+  options?: CallOptions | undefined;
+}
 
 /**
  * Plugin interface for extending OCPPServer functionality.
@@ -84,6 +97,17 @@ export interface OCPPPlugin<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   ): void;
   /** Called during server.close() for plugin cleanup */
   onClose?(): void | Promise<void>;
+  /**
+   * A `sendToClient()` call for a charger that is not connected to any node.
+   * With no plugin answering, the call rejects with "Client <identity> not
+   * found". Return a response object to resolve the caller's promise with it
+   * instead, as `replayBufferPlugin` does with its queued-offline response;
+   * return undefined to pass. Plugins are asked in registration order, and
+   * the first response wins. A hook that throws is logged and skipped.
+   */
+  onClientNotFound?(
+    call: UnroutableCall,
+  ): object | undefined | Promise<object | undefined>;
 
   // ─── Message Observation ───────────────────────────────────────
 
@@ -110,7 +134,8 @@ export interface OCPPPlugin<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    */
   onBeforeReceive?(
     client: import("../server/server-client.js").OCPPServerClient<P>,
-    rawData: unknown,
+    /** The frame as the socket received it, before it is parsed. */
+    rawData: RawData,
   ): undefined | boolean | Promise<undefined | boolean>;
   /**
    * Called before a message is transmitted on the wire.
@@ -137,13 +162,15 @@ export interface OCPPPlugin<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   /** Schema validation failure (strictMode) */
   onValidationFailure?(
     client: import("../server/server-client.js").OCPPServerClient<P>,
-    message: unknown,
+    /** The payload that failed its schema. */
+    message: JsonObject,
     error: Error,
   ): void | Promise<void>;
   /** Message dropped or client disconnected due to rate limiting */
   onRateLimitExceeded?(
     client: import("../server/server-client.js").OCPPServerClient<P>,
-    rawData: unknown,
+    /** The frame's text, or the parsed frame when per-method limits parsed it. */
+    rawData: JsonValue,
   ): void | Promise<void>;
   /** User handler threw an error during CALL processing */
   onHandlerError?(

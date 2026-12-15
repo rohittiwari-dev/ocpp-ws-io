@@ -3,6 +3,7 @@ import * as p from "@clack/prompts";
 import logUpdate from "log-update";
 import pc from "picocolors";
 import WebSocket from "ws";
+import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
 import type { CallFrame, OutgoingPayload } from "../types.js";
 
@@ -23,7 +24,7 @@ export async function runLoadTest(
     (async () => {
       let endpoint = options.endpoint;
       if (!endpoint) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Server WebSocket endpoint",
           initialValue: "ws://localhost:5000/ocpp",
           validate: (val) => {
@@ -42,7 +43,7 @@ export async function runLoadTest(
 
       let numClients = options.clients ? Number(options.clients) : undefined;
       if (!numClients) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Number of concurrent simulated clients",
           initialValue: "100",
           validate: (val) => {
@@ -60,7 +61,7 @@ export async function runLoadTest(
 
       let rampUpSeconds = options.rampUp ? Number(options.rampUp) : undefined;
       if (!rampUpSeconds) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Ramp-up time in seconds (staggered connect)",
           initialValue: "10",
           validate: (val) => {
@@ -78,7 +79,7 @@ export async function runLoadTest(
 
       let reportFormat = options.report;
       if (!reportFormat) {
-        const wantsReport = await p.confirm({
+        const wantsReport = await ask.confirm({
           message: "Do you want to save a report file?",
           initialValue: false,
         });
@@ -88,7 +89,7 @@ export async function runLoadTest(
         }
 
         if (wantsReport) {
-          const formatResult = await p.select({
+          const formatResult = await ask.select({
             message: "Select report format",
             options: [
               { value: "json", label: "JSON" },
@@ -155,7 +156,29 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
         logUpdate(ui);
       };
 
-      const intervalTimer = setInterval(renderDashboard, 100);
+      // Every timer the run starts, so stopping it clears them all; one left
+      // running kept the process alive after Ctrl-C (report L9).
+      const timers = new Set<NodeJS.Timeout>();
+      let stopped = false;
+      const every = (fn: () => void, ms: number): NodeJS.Timeout => {
+        const timer = setInterval(fn, ms);
+        timers.add(timer);
+        return timer;
+      };
+      const after = (fn: () => void, ms: number): void => {
+        const timer = setTimeout(() => {
+          timers.delete(timer);
+          fn();
+        }, ms);
+        timers.add(timer);
+      };
+      const stop = (timer: NodeJS.Timeout | undefined): void => {
+        if (timer === undefined) return;
+        clearInterval(timer);
+        timers.delete(timer);
+      };
+
+      every(renderDashboard, 100);
 
       // Minimal WS Client for overhead reduction
       const spawnClient = (clientId: number) => {
@@ -165,7 +188,8 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
         const identity = `LoadTester-${clientId}`;
         const url = `${endpoint}/${identity}`;
         const ws = new WebSocket(url, [protocol]);
-        let actionTimer: NodeJS.Timeout;
+        let actionTimer: NodeJS.Timeout | undefined;
+        let dropTimer: NodeJS.Timeout | undefined;
 
         // We don't use real promises here to avoid massive memory heap overhead
         const sendMessage = (action: string, payload: OutgoingPayload) => {
@@ -202,7 +226,7 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
           }
 
           // Randomly drop sockets simulation (5% chance every 30 seconds)
-          setInterval(() => {
+          dropTimer = every(() => {
             if (ws.readyState === WebSocket.OPEN && Math.random() < 0.05) {
               try {
                 ws.terminate();
@@ -227,12 +251,12 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
                   state.booted++;
 
                   if (mode === "heartbeat") {
-                    actionTimer = setInterval(() => {
+                    actionTimer = every(() => {
                       sendMessage("Heartbeat", {});
                       state.heartbeats++;
                     }, payload.interval * 1000);
                   } else if (mode === "authorize-spam") {
-                    actionTimer = setInterval(() => {
+                    actionTimer = every(() => {
                       if (protocol.startsWith("ocpp2")) {
                         sendMessage("Authorize", {
                           idToken: {
@@ -263,10 +287,11 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
         ws.on("close", () => {
           state.connected--;
           state.dropped++;
-          if (actionTimer) clearInterval(actionTimer);
+          stop(actionTimer);
+          stop(dropTimer);
 
           // Attempt reconnect if we simulate random drops
-          setTimeout(() => {
+          after(() => {
             if (state.connected < numClients && state.connecting < numClients) {
               // rudimentary pool logic
               // clients.push(spawnClient(clientId)); (omitted endless loops)
@@ -288,14 +313,16 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
       const clients: WebSocket[] = [];
 
       for (let i = 1; i <= numClients; i++) {
-        setTimeout(() => {
-          clients.push(spawnClient(i));
+        after(() => {
+          if (!stopped) clients.push(spawnClient(i));
         }, i * delayMs);
       }
 
       // Handle sudden exit
       const handleSigInt = async () => {
-        clearInterval(intervalTimer);
+        stopped = true;
+        for (const timer of timers) clearTimeout(timer);
+        timers.clear();
         logUpdate.clear();
         console.log(
           `\n${pc.bgRed(pc.white(" TEST TERMINATED "))} Shutting down ${

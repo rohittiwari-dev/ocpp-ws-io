@@ -50,10 +50,16 @@ describe("Status Enum Mappings", () => {
   });
 
   it("should map availability types bidirectionally", () => {
-    expect(availabilityMap21to16["Operative"]).toBe("Available");
-    expect(availabilityMap21to16["Inoperative"]).toBe("Unavailable");
-    expect(availabilityMap16to21["Available"]).toBe("Operative");
-    expect(availabilityMap16to21["Unavailable"]).toBe("Inoperative");
+    // 1.6 ChangeAvailability and 2.1 operationalStatus both use Operative and
+    // Inoperative (report L7).
+    expect(availabilityMap21to16).toEqual({
+      Operative: "Operative",
+      Inoperative: "Inoperative",
+    });
+    expect(availabilityMap16to21).toEqual({
+      Operative: "Operative",
+      Inoperative: "Inoperative",
+    });
   });
 });
 
@@ -217,25 +223,26 @@ describe("Core Preset — Downstream", () => {
     expect(result.payload.type).toBe("Soft");
   });
 
-  it("Reset: passes through Immediate/Hard", async () => {
+  // 1.6 has no Immediate: it is Hard there (report M10).
+  it("Reset: Immediate becomes Hard", async () => {
     const result = await down["ocpp2.1:Reset"](
       { type: "Immediate" },
       makeCtx(),
     );
-    expect(result.payload.type).toBe("Immediate");
+    expect(result.payload.type).toBe("Hard");
   });
 
-  it("UnlockConnector: extracts connectorId", async () => {
+  it("UnlockConnector: the EVSE id is the 1.6 connectorId (X7)", async () => {
     const result = await down["ocpp2.1:UnlockConnector"](
-      { evseId: 1, connectorId: 2 },
+      { evseId: 2, connectorId: 1 },
       makeCtx(),
     );
     expect(result.payload.connectorId).toBe(2);
   });
 
-  it("TriggerMessage: maps evse to connectorId", async () => {
+  it("TriggerMessage: the EVSE id is the 1.6 connectorId (X7)", async () => {
     const result = await down["ocpp2.1:TriggerMessage"](
-      { requestedMessage: "BootNotification", evse: { id: 1, connectorId: 3 } },
+      { requestedMessage: "BootNotification", evse: { id: 3, connectorId: 1 } },
       makeCtx(),
     );
     expect(result.payload.requestedMessage).toBe("BootNotification");
@@ -286,8 +293,12 @@ describe("Core Preset — Downstream routing", () => {
       },
       makeCtx(),
     );
-    expect(result.action).toBe("RemoteStartTransaction");
-    expect(result.payload).toEqual({ connectorId: 2, idTag: "TAG1" });
+    expect(result).toEqual({
+      type: MessageType.CALL,
+      messageId: "m1",
+      action: "RemoteStartTransaction",
+      payload: { connectorId: 2, idTag: "TAG1" },
+    });
   });
 
   it("RequestStopTransaction becomes RemoteStopTransaction", async () => {
@@ -302,8 +313,12 @@ describe("Core Preset — Downstream routing", () => {
       },
       ctx,
     );
-    expect(result.action).toBe("RemoteStopTransaction");
-    expect(result.payload).toEqual({ transactionId: 42 });
+    expect(result).toEqual({
+      type: MessageType.CALL,
+      messageId: "m2",
+      action: "RemoteStopTransaction",
+      payload: { transactionId: 42 },
+    });
   });
 });
 

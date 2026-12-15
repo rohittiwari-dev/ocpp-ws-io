@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+### Changed
+
+- **Requires Node.js 22.12 or later** (`engines` was `>=20.0.0`), the same floor as `ocpp-ws-io` 3.2.0. Node.js 20 reached end of life on 2026-04-30. The build targets Node 22.
+- **`hono` 4.13.27 or later, or 5.** The board's `hono` dependency accepts either major, so a project on Hono 4 or 5 can use its own copy.
+
+### Added
+
+- **`BoardEnvironment` and `BoardIncomingMessage` are exported.** `expressAdapter()` and `createBoard()` return types that use them, and neither was exported. A project that emits declarations (`declaration: true`) could not export its board: TypeScript failed with TS2883.
+
+### Fixed
+
+- **`expressAdapter()`'s handler serves its API on a plain `node:http` server** (N3). It expected the URL as Express passes it to a handler mounted at `basePath`, without the prefix. A `node:http` server passes the whole URL, so every `/board/api/*` call got the page's HTML instead of data. The handler now removes the part of `basePath` that Express has not already removed (`req.baseUrl`), so it works under `node:http`, under `app.use(basePath, handler)`, on a nested router, and at an Express app's root.
+
 ### Security
 
 - **`hono` is required at 4.13.26 or later.** The board's server runs on `hono`, and versions before 4.13.16 carry five moderate advisories. The dependency range was `^4.13.12`; it is now `^4.13.26`.

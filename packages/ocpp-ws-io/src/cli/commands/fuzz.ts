@@ -3,6 +3,7 @@ import * as p from "@clack/prompts";
 import logUpdate from "log-update";
 import pc from "picocolors";
 import WebSocket from "ws";
+import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
 import type { OutgoingPayload } from "../types.js";
 
@@ -19,7 +20,7 @@ export async function runFuzz(options: FuzzOptions = {}): Promise<void> {
     (async () => {
       let endpoint = options.endpoint;
       if (!endpoint) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Server WebSocket endpoint",
           initialValue: "ws://localhost:5000/ocpp",
           validate: (val) => {
@@ -38,7 +39,7 @@ export async function runFuzz(options: FuzzOptions = {}): Promise<void> {
 
       let numWorkers = options.workers ? Number(options.workers) : undefined;
       if (!numWorkers) {
-        const result = await p.text({
+        const result = await ask.text({
           message: "Number of concurrent fuzzing worker threads",
           initialValue: "5",
           validate: (val) => {
@@ -56,7 +57,7 @@ export async function runFuzz(options: FuzzOptions = {}): Promise<void> {
 
       let isFlood = options.flood;
       if (isFlood === undefined) {
-        const result = await p.confirm({
+        const result = await ask.confirm({
           message: "Enable Flood Mode (Blast anomalies with 0ms delay)?",
           initialValue: false,
         });
@@ -69,7 +70,7 @@ export async function runFuzz(options: FuzzOptions = {}): Promise<void> {
 
       let reportFormat = options.report;
       if (!reportFormat) {
-        const wantsReport = await p.confirm({
+        const wantsReport = await ask.confirm({
           message: "Do you want to save a report file?",
           initialValue: false,
         });
@@ -79,7 +80,7 @@ export async function runFuzz(options: FuzzOptions = {}): Promise<void> {
         }
 
         if (wantsReport) {
-          const formatResult = await p.select({
+          const formatResult = await ask.select({
             message: "Select report format",
             options: [
               { value: "json", label: "JSON" },

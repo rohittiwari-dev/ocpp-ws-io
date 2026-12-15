@@ -7,7 +7,7 @@ description: Learn how to integrate ocpp-ws-io natively with Fastify
 
 `ocpp-ws-io` provides a robust, production-ready Fastify plugin out of the box via `ocpp-ws-io/fastify`.
 
-Because Fastify manages its own server lifecycle, the plugin automatically binds to the underlying HTTP server's `upgrade` event and cleanly removes listeners when the server closes to prevent memory leaks.
+Because Fastify manages its own server lifecycle, the plugin binds to the underlying HTTP server's `upgrade` event. On `fastify.close()`, it closes the OCPP server in Fastify's `preClose` hook, before Fastify closes its HTTP server. Connected chargers are closed first and the upgrade listener is removed, so `fastify.close()` returns while chargers are connected.
 
 ## Installation
 

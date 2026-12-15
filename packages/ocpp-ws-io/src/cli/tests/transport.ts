@@ -8,16 +8,25 @@ export const transportSuite: TestSuite = {
   run: async ({ baseUrl, protocol }, check) => {
     // ── 1. Subprotocol Required ──────────────────────────────────
 
+    // OCPP-J §3.2: a server that supports none of the offered protocols
+    // completes the handshake without one and then closes. Refusing the
+    // upgrade passes too; keeping the connection fails.
     await check("Server requires subprotocol", "HIGH", async () => {
+      let ws: WebSocket;
       try {
-        const ws = await openWS(baseUrl, undefined, 3000);
+        ws = await openWS(baseUrl, undefined, 3000);
+      } catch {
+        return { passed: true };
+      }
+      try {
+        await waitForClose(ws, 3000);
+        return { passed: true };
+      } catch {
         ws.terminate();
         return {
           passed: false,
-          issue: "Server accepted connection with no OCPP subprotocol",
+          issue: "Server kept a connection with no OCPP subprotocol open",
         };
-      } catch {
-        return { passed: true };
       }
     });
 

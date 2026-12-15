@@ -1,6 +1,7 @@
 /** Server, route, rate-limit, health and listen options. */
 import type { Validator } from "../core/validation/validator.js";
 import type { DuplicateConnectionPolicy, IdentityLookup } from "./handshake.js";
+import type { JsonValue } from "./json.js";
 import type { LoggingConfig } from "./logger.js";
 import type {
   AnyOCPPProtocol,
@@ -35,7 +36,7 @@ export interface RateLimitOptions {
     | "ignore"
     | ((
         client: import("../server/server-client.js").OCPPServerClient,
-        rawData: unknown,
+        rawData: JsonValue,
       ) => void | Promise<void>);
   /**
    * Specific limits applied purely to individual methods (e.g. Heartbeat, BootNotification).
@@ -105,6 +106,15 @@ export interface RouterConfig<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    */
   rateLimit?: RateLimitOptions;
 }
+/**
+ * Which reverse proxies to trust: `true` for one, a number for that many, or
+ * the proxies' addresses and CIDR ranges, such as `["10.0.0.0/8"]`. With a
+ * list, the client is the nearest address, from the socket's peer back
+ * through `X-Forwarded-For`, that is not in it, so the number of proxies may
+ * vary.
+ */
+export type TrustProxy = boolean | number | readonly string[];
+
 export interface CORSOptions {
   /**
    * Allowed exact IPv4/IPv6 addresses or CIDR ranges
@@ -124,26 +134,44 @@ export interface CORSOptions {
   /** Allowed WebSocket protocol schemes */
   allowedSchemes?: ("ws" | "wss")[];
   /**
-   * Trust a reverse proxy's forwarding headers. (default: false)
+   * Trust reverse proxies' forwarding headers. (default: false)
    *
-   * Two effects: `X-Forwarded-Proto` is honoured when evaluating
-   * `allowedSchemes`, and `X-Forwarded-For` becomes the client IP for
-   * `allowedIPs` and `connectionRateLimit`.
+   * `true` trusts one proxy; a number trusts that many in a chain, as in
+   * Express. Two effects: `X-Forwarded-For` gives the client IP for
+   * `allowedIPs` and `connectionRateLimit`, and `X-Forwarded-Proto` the
+   * scheme for `allowedSchemes` (compared without case).
    *
-   * Leave false unless the server is only reachable through a trusted proxy —
-   * otherwise clients can spoof either header, bypassing wss-only rules or
-   * getting themselves a private rate-limit bucket.
+   * Each proxy appends what it saw, so both headers are read from the right:
+   * with one proxy, the right-most entry. Entries further left were written by
+   * the client and are ignored, so a client cannot choose its IP or scheme.
+   *
+   * Leave false unless the server is only reachable through the proxies,
+   * otherwise clients can write either header themselves.
    *
    * `connectionRateLimit.trustProxy` overrides this for IP resolution, so
    * rate limiting can trust a proxy without enabling CORS.
    */
-  trustProxy?: boolean;
+  trustProxy?: TrustProxy;
 }
 // ─── Server Options ──────────────────────────────────────────────
 
 interface ServerOptionsBase<P extends AnyOCPPProtocol> {
-  /** OCPP Security Profile (default: NONE) */
+  /**
+   * OCPP Security Profile, the integers 0 to 3 (default: NONE). Any other
+   * value, such as the string `"3"` from an environment variable, throws
+   * when the server is created and on `reconfigure()`.
+   */
   securityProfile?: SecurityProfile;
+  /**
+   * Under security profile 3, answer HTTP 401 to a connection whose client
+   * certificate does not name its identity: neither the subject commonName
+   * nor a DNS subjectAltName equals it. OCPP 2.0.1 puts the station's serial
+   * number in the commonName (A00.FR.405), so this suits a fleet whose
+   * identities are their serial numbers. Otherwise compare
+   * `handshake.clientCertificate` in the auth callback. A connection without
+   * a client certificate is refused too. (default: false)
+   */
+  verifyClientCertIdentity?: boolean;
   /**
    * Under security profile 1 or 2, answer HTTP 401 to a connection that has
    * no Basic Auth username and password, or whose username is not its
@@ -293,7 +321,9 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * before any auth, TLS or JSON parsing occurs — blocks DDoS connection floods in ~1µs.
    * - `limit`: Max upgrade requests per IP within `windowMs` (default: 20)
    * - `windowMs`: Sliding window in ms (default: 10000)
-   * - `trustProxy`: resolve the client IP from `X-Forwarded-For`
+   * - `trustProxy`: resolve the client IP from `X-Forwarded-For`: `true` for
+   *   one proxy, a number for that many, or the proxies' addresses (read from
+   *   the right, see `CORSOptions.trustProxy`)
    *
    * **Behind a proxy, set `trustProxy`.** The client IP comes from the socket
    * unless a proxy is trusted, so behind a load balancer or ingress every
@@ -308,7 +338,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
   connectionRateLimit?: {
     limit: number;
     windowMs: number;
-    trustProxy?: boolean;
+    trustProxy?: TrustProxy;
   };
   /**
    * Maximum number of inactive sessions to retain in the bounded LRU cache.
@@ -334,7 +364,9 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * - `true` — endpoints enabled, no access control
    * - `{ auth }` — endpoints enabled with access control
    *
-   * (default: false)
+   * (default: false) When off, a server `listen()` creates answers any plain
+   * HTTP request with `426 Upgrade Required` and closes it, so a probe does
+   * not wait for `requestTimeout`.
    *
    * @example
    * ```ts
@@ -531,8 +563,7 @@ interface RelaxedServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
  * `protocols` is optional.
  */
 export type ServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
-  | StrictServerOptions<P>
-  | RelaxedServerOptions<P>;
+  StrictServerOptions<P> | RelaxedServerOptions<P>;
 // ─── Telemetry Config ────────────────────────────────────────────
 
 export interface TelemetryConfig {
@@ -583,8 +614,7 @@ export interface HealthEndpointBasicAuth {
 }
 /** Auth configuration — one of bearer token or basic credentials. */
 export type HealthEndpointAuth =
-  | HealthEndpointBearerAuth
-  | HealthEndpointBasicAuth;
+  HealthEndpointBearerAuth | HealthEndpointBasicAuth;
 /** Configuration for the built-in `/health` and `/metrics` endpoints. */
 export interface HealthEndpointOptions {
   /**

@@ -7,6 +7,8 @@ description: Extend your OCPP server with built-in plugins for observability, se
 
 `ocpp-ws-io` ships **19 built-in plugins** organized into a 4-level power hierarchy. All plugins are imported from `ocpp-ws-io/plugins`.
 
+The sample backend registers eight built-in plugins and one of its own: [`plugins.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/plugins.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 ```typescript
 import { metricsPlugin, heartbeatPlugin, circuitBreakerPlugin } from "ocpp-ws-io/plugins";
 
@@ -101,12 +103,13 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 | `onEviction` | `(evicted, new)` | Client is forcibly disconnected because another client connected with the same identity. The replacement's `onConnection` fires **before** the evicted socket's `onDisconnect`, so key any per-connection state by the client object rather than by identity. |
 | `onClosing` | `()` | Pre-shutdown hook before connections are drained. Awaited, but bounded by `pluginShutdownTimeoutMs` (default 5000) — a hook that overruns is abandoned so one plugin cannot hang shutdown. |
 | `onClose` | `()` | Server shutting down. Also bounded by `pluginShutdownTimeoutMs`. A server that is later restarted gets a fresh `onInit`, so treat this as a teardown that may be followed by another setup. |
+| `onClientNotFound` | `(call)` | `sendToClient()` named a charger that no node has. Return a response object to resolve the caller with it, or `undefined` to pass. The first plugin to return a response wins. With none, `sendToClient()` rejects with `Client <identity> not found`. |
 | `onReconfigure`| `(newOpts, oldOpts)` | Server configuration is hot-reloaded. |
 
 ### 2. Message Interception & Observability
 | Hook | Signature | Description |
 | :--- | :--- | :--- |
-| `onBeforeReceive` | `(client, rawData)` | Intercept raw incoming buffer *before* parsing. Return `false` to drop. |
+| `onBeforeReceive` | `(client, rawData)` | Intercept the frame *before* parsing. `rawData` is the socket's `RawData` (a `Buffer` for a text frame). Return `false` to drop. |
 | `onBeforeSend` | `(client, message)` | Intercept outgoing tuple *before* serialization. Return `false` to block. |
 | `onMessage` | `(client, payload)` | Unified observability event for both sent (`OUT`) and received (`IN`) message tuples. |
 
@@ -114,7 +117,7 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 | Hook | Signature | Description |
 | :--- | :--- | :--- |
 | `onBadMessage` | `(client, raw, err)` | Malformed or non-JSON message received. |
-| `onValidationFailure`| `(client, msg, err)` | Message failed JSON Schema validation (strict mode). |
+| `onValidationFailure`| `(client, msg, err)` | A payload failed JSON Schema validation (strict mode). `msg` is that payload, a `JsonObject`. |
 | `onHandlerError` | `(client, method, err)` | User-provided CALL handler threw an exception. |
 | `onError` | `(client, err)` | Core WebSocket transport error. |
 
@@ -123,7 +126,7 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 | :--- | :--- | :--- |
 | `onSecurityEvent` | `(evt)` | Audit-ready security events (e.g. rate limit hit, auth failed, anomalies). |
 | `onAuthFailed` | `(handshake, code, msg)` | Connection rejected during the handshake/authorization phase. |
-| `onRateLimitExceeded`| `(client, raw)` | Message dropped because internal rate limit thresholds were exceeded. |
+| `onRateLimitExceeded`| `(client, raw)` | Message dropped because internal rate limit thresholds were exceeded. `raw` is the frame's text, or the parsed frame (a `JsonValue`) when `rateLimit.methods` parsed it. |
 | `onTLSUpdate` | `(tlsOpts)` | TLS certificates are hot-reloaded by the server. |
 
 ### 5. Telemetry & Infrastructure
@@ -375,33 +378,44 @@ server.plugin(messageDedupPlugin({
 
 ### `replayBufferPlugin(options)`
 
-Persistent offline command queue backed by Redis. When the server needs to send a command to a station that's disconnected, the message is queued in Redis. When the station reconnects, buffered commands are automatically flushed.
+Persistent offline command queue backed by Redis. A command for a charger that is not connected is queued in Redis, and the caller gets `{ status: "Queued", queued: true, ... }` instead of an error. When the charger reconnects, to this node or another, the queued commands are sent to it.
+
+A command is queued in three cases:
+
+- `server.sendToClient()` names a charger that no node has. The plugin answers through the `onClientNotFound` hook.
+- `call()` on a connection whose charger has gone.
+- The socket drops while a call waits for its answer.
+
+A timeout, or a CALLERROR from a charger that is still connected, is not queued. The call fails as usual. An OCPP 2.1 SEND is never queued, since it expects no answer.
+
+The plugin queues for any identity it is asked about, including one that has never connected. Check that the identity is one of your chargers before you call `sendToClient()`.
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `redis` | `RedisLike` | _required_ | Redis client instance. |
-| `keyPrefix` | `string` | `"ocpp:replay"` | Redis list key prefix. |
-| `flushConcurrency` | `number` | `5` | Max concurrent flush calls per client. |
-| `flushDelayMs` | `number` | `50` | Delay between individual flush calls (throttle). |
+| `redis` | `ReplayRedisLike` | _required_ | Redis client. It needs `rpush` and `lpop`. With `lpush`, a failed replay goes back to the queue. With `expire`, a queue whose charger never returns is removed after `maxQueueAgeMs`. ioredis and node-redis have all four. |
+| `prefix` | `string` | `"ocpp:replay:"` | Redis key prefix. The list for a charger is `<prefix><identity>`. |
+| `syntheticResponse` | `boolean` | `true` | Resolve the caller with the Queued response. With `false`, the command is queued and the caller still gets the error. |
+| `maxQueueAgeMs` | `number` | `300000` | A command older than this when the charger reconnects is discarded, not sent. `0` sends every command whatever its age. |
+| `replayable` | `string[] \| (action, ageMs) => boolean` | every action | Which commands may be sent late. An array is an allow-list. `SAFE_TO_REPLAY` is a starting point. |
+| `maxReplayAttempts` | `number` | `3` | How many times one command is sent before it is dropped. |
+| `flushConcurrency` | `number` | `5` | Commands sent at once on reconnect. |
+| `flushDelayMs` | `number` | `200` | Pause between batches on reconnect. |
 
 ```typescript
-import { replayBufferPlugin } from "ocpp-ws-io/plugins";
+import { isQueuedOffline, replayBufferPlugin } from "ocpp-ws-io/plugins";
 
-server.plugin(replayBufferPlugin({
-  redis,
-  flushConcurrency: 10,
-  flushDelayMs: 100,
-}));
+server.plugin(replayBufferPlugin({ redis }));
 
-// Queue a command for a disconnected station
-await redis.rpush(
-  "ocpp:replay:CP-001",
-  JSON.stringify([2, "queued-1", "UnlockConnector", { connectorId: 1 }]),
-);
-
-// When CP-001 reconnects, the plugin automatically calls:
-//   client.call("UnlockConnector", { connectorId: 1 })
+const res = await server.sendToClient("CP-001", "UnlockConnector", {
+  connectorId: 1,
+});
+if (isQueuedOffline(res)) {
+  // CP-001 is offline. The command is queued, not carried out.
+  // Report it as pending. It is sent when CP-001 reconnects.
+}
 ```
+
+A queued command acts on whatever the connector is doing when it arrives, not on the situation that prompted it. A `RemoteStartTransaction` delivered an hour late can start a charge for the wrong driver. Keep `maxQueueAgeMs` short, and use `replayable` to choose which actions may be sent late.
 
 ---
 
@@ -618,6 +632,21 @@ server.plugin(kafkaPlugin({
   events: ["connect", "disconnect", "message", "security"],
 }));
 ```
+
+---
+
+### `mqttPlugin(options)` and `amqpPlugin(options)`
+
+Publish OCPP lifecycle events to an MQTT broker or an AMQP exchange, with a client you bring (`mqtt.js`, `amqplib`).
+
+| Plugin | Where the identity goes | Escaped characters |
+| :--- | :--- | :--- |
+| `mqttPlugin` | A topic level: `{topicPrefix}/{identity}/{event}` (`ocpp/CP-101/connect`) | `%`, `#`, `+`, `/` and NUL |
+| `amqpPlugin` | A routing-key word: `ocpp.{event}.{identity}` (`ocpp.connect.CP-101`) | `%`, `.`, `*` and `#` |
+
+The charger chooses its identity, and `/ocpp/CP%23` arrives as `CP#`. Unescaped, `#` or `+` in an MQTT topic is a protocol violation, and the broker drops the connection for every charger. A `.` in an AMQP routing key adds a word, so bindings no longer match. The plugins percent-encode these characters, so `CP#` is published as `CP%23`, and `decodeURIComponent` gives the identity back. Plain identities are unchanged.
+
+A custom MQTT `topicBuilder` gets the identity as the charger sent it, so it must escape these characters itself.
 
 ---
 

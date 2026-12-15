@@ -60,7 +60,10 @@ function ip6ToBigInt(ip: string): bigint | null {
  * Allowed entries may be an exact IPv4/IPv6 address, an IPv4 CIDR block
  * (e.g. `"10.0.0.0/8"`), or an IPv6 CIDR block (e.g. `"2001:db8::/32"`).
  */
-export function isIPAllowed(remoteIP: string, allowedIPs: string[]): boolean {
+export function isIPAllowed(
+  remoteIP: string,
+  allowedIPs: readonly string[],
+): boolean {
   // Normalize IPv4-mapped IPv6 addresses (e.g., ::ffff:192.168.1.1 -> 192.168.1.1)
   let normalizedIP = remoteIP;
   if (normalizedIP.startsWith("::ffff:")) {

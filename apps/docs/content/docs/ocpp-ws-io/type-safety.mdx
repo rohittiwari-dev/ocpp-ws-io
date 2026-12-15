@@ -5,6 +5,8 @@ description: How the types follow your configuration — typed calls and handler
 
 `ocpp-ws-io` types every OCPP 1.6, 2.0.1 and 2.1 action from the official JSON schemas: its params, its response and the handler that answers it. The types follow what you configure: the `protocols` of a client, server or route decide which actions compile and with which shapes. Every example on this page compiles as written; a line marked `// @ts-expect-error` shows a mistake the types catch.
 
+The sample backend types every handler this way: [`handlers`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend/src/csms/handlers). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 **Requirements:** TypeScript 5.4 or later, with `"strict": true` recommended. JavaScript projects work the same, without the checks.
 
 ## Types follow your `protocols`
@@ -118,24 +120,14 @@ client.handle('DataTransfer', async ({ params }) => {
 client.handle('Reset', () => ({ status: 'Maybe' }));
 ```
 
-To write a handler as its own function, type it with `HandlerContext` and the action's request and response types:
+To write a handler as its own function, type it with `HandlerOf` and the version and action. Its `params` and its answer are checked as in an inline handler:
 
 ```typescript
-import {
-	OCPPClient,
-	type HandlerContext,
-	type OCPPRequestType,
-	type OCPPResponseType,
-} from 'ocpp-ws-io';
+import { OCPPClient, type HandlerOf } from 'ocpp-ws-io';
 
-function onReset({
-	params,
-}: HandlerContext<OCPPRequestType<'ocpp1.6', 'Reset'>>): OCPPResponseType<
-	'ocpp1.6',
-	'Reset'
-> {
-	return { status: params.type === 'Hard' ? 'Rejected' : 'Accepted' };
-}
+const onReset: HandlerOf<'ocpp1.6', 'Reset'> = ({ params }) => ({
+	status: params.type === 'Hard' ? 'Rejected' : 'Accepted',
+});
 
 const client = new OCPPClient({
 	identity: 'CP001',
@@ -145,7 +137,112 @@ const client = new OCPPClient({
 client.handle('Reset', onReset);
 ```
 
-A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action.
+`ctx.method` is the action, `'Reset'`, and `ctx.protocol` is one of the client's protocols, here `'ocpp1.6'`. Comparing `ctx.protocol` or `ctx.method` with a value the handler never sees is a type error (TS2367).
+
+On a client or route for several versions, a handler registered without a version gets the action in every version that defines it. Checking `ctx.protocol` narrows `ctx.params` to that version's request, and the answer must fit every version. A string enum member names an action as its string does:
+
+```typescript
+import { OCPPServer } from 'ocpp-ws-io';
+
+enum Action {
+	StatusNotification = 'StatusNotification',
+}
+
+const server = new OCPPServer({ protocols: ['ocpp1.6', 'ocpp2.0.1'] });
+
+server.route('/ocpp/:identity').handle(Action.StatusNotification, (ctx) => {
+	if (ctx.protocol === 'ocpp1.6') {
+		console.log(ctx.params.connectorId, ctx.params.errorCode); // 1.6's request
+	} else {
+		console.log(ctx.params.evseId, ctx.params.connectorStatus); // 2.0.1's request
+	}
+	return {}; // fits both versions
+});
+```
+
+To answer each version in its own shape, register one handler per version with its version: `client.handle('ocpp1.6', 'Reset', onReset)`. There, `ctx.protocol` is that one version.
+
+A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
+
+## Modular apps
+
+The types are the same in one file and across modules. Each helper takes the version and the action, so a module needs one import and no types of its own.
+
+| Helper | For |
+| --- | --- |
+| `HandlerOf<V, M>` | A handler for action `M` on version `V`. With several versions, it registers without a version, and checking `protocol` narrows `params` |
+| `SendHandlerOf<V, M>` | A handler for a SEND message, such as OCPP 2.1's `NotifyPeriodicEventStream` |
+| `HandlerContextOf<V, M>` | A handler's context, for a function the handler calls. With several versions, checking `protocol` narrows `params` |
+| `RouteHandlerOf<V, M>` | A route handler that uses `ctx.client`, the connection, typed for `V`. Registered with a version, it fits a route for several versions. `RouterHandlerContext` names its context |
+| `OCPP16`, `OCPP201`, `OCPP21` | Each version's named request, response and enum types, such as `OCPP201.ChargingProfileType` |
+| `OCPP16Enums`, `OCPP201Enums`, `OCPP21Enums` (from `ocpp-ws-io/enums`) | Each named enum's values at runtime, such as `OCPP201Enums.MessageTriggerEnumType`. See [Enum values](#enum-values) |
+| `RPCErrorCode` | The CALLERROR codes, in both spellings. `createRPCError()` suggests them |
+| `createRouter(...).config({ protocols })` | A route in its own module, typed for the versions it accepts. The route negotiates only those, so its handlers never get another version |
+| `ServerListener<E, P>`, `ClientListener<E>` | An event listener in its own module |
+| `BrowserClientListener<E>` (from `ocpp-ws-io/browser`) | A `BrowserOCPPClient` event listener in its own module. `open` and `error` get the browser's `Event`, which has no error message |
+
+A module can export what the types infer, also when your project emits declarations (`declaration: true`). TypeScript names each payload through its version, such as `OCPP16.ResetResponse`.
+
+```typescript title="handlers/authorize.ts"
+import type { HandlerContextOf, HandlerOf } from 'ocpp-ws-io';
+
+declare function isAllowed(id: string): Promise<boolean>;
+
+// The shared part takes either version's context; protocol narrows params.
+function idOf(ctx: HandlerContextOf<'ocpp1.6' | 'ocpp2.0.1', 'Authorize'>): string {
+	return ctx.protocol === 'ocpp1.6' ? ctx.params.idTag : ctx.params.idToken.idToken;
+}
+
+// Each version answers in its own shape, so each has its own handler.
+export const onAuthorize16: HandlerOf<'ocpp1.6', 'Authorize'> = async (ctx) => ({
+	idTagInfo: { status: (await isAllowed(idOf(ctx))) ? 'Accepted' : 'Invalid' },
+});
+export const onAuthorize201: HandlerOf<'ocpp2.0.1', 'Authorize'> = async (ctx) => ({
+	idTokenInfo: { status: (await isAllowed(idOf(ctx))) ? 'Accepted' : 'Invalid' },
+});
+```
+
+```typescript title="routes/charging.ts"
+import { createRouter } from 'ocpp-ws-io';
+import { onAuthorize16, onAuthorize201 } from '../handlers/authorize.js';
+
+export const charging = createRouter('/ocpp/:identity')
+	.config({ protocols: ['ocpp1.6', 'ocpp2.0.1'] })
+	.handle('ocpp1.6', 'Authorize', onAuthorize16)
+	.handle('ocpp2.0.1', 'Authorize', onAuthorize201);
+```
+
+```typescript title="index.ts"
+import { OCPPServer, type ServerListener } from 'ocpp-ws-io';
+import { charging } from './routes/charging.js';
+
+const onClient: ServerListener<'client', 'ocpp1.6' | 'ocpp2.0.1'> = (client) => {
+	console.log(`${client.identity} connected over ${client.protocol}`);
+};
+
+const server = new OCPPServer({ protocols: ['ocpp1.6', 'ocpp2.0.1'] });
+server.attachRouters(charging);
+server.on('client', onClient);
+await server.listen(3000);
+```
+
+`OCPP16` names 1.6's nested objects and enums as OCPP 1.6 §7 does. The objects are `ChargingProfile`, `ChargingSchedule`, `ChargingSchedulePeriod`, `IdTagInfo`, `MeterValue`, `SampledValue`, `KeyValue` and `AuthorizationData`. The enums include `RegistrationStatus`, `AuthorizationStatus`, `ChargePointStatus`, `ChargePointErrorCode`, `Measurand`, `UnitOfMeasure` and `ChargingProfilePurposeType`. OCPP 2.0.1 and 2.1 add a `Type` or `EnumType` suffix, as in `OCPP201.ChargingProfileType` and `OCPP201.RegistrationStatusEnumType`.
+
+### Enum values
+
+The enum types hold no values. `ocpp-ws-io/enums` has them at runtime: `OCPP16Enums`, `OCPP201Enums` and `OCPP21Enums`, one list per named enum, in schema order. They come from the same OCA schemas as the types. Each list is frozen and typed by its enum, so it checks input before the input is used as that enum:
+
+```ts
+import { OCPP201Enums } from "ocpp-ws-io/enums";
+
+const trigger = OCPP201Enums.MessageTriggerEnumType.find(
+  (value) => value === body.message,
+);
+if (!trigger) throw new Error(`Unknown message: ${body.message}`);
+await client.call("TriggerMessage", { requestedMessage: trigger });
+```
+
+The subpath has no Node.js imports, so a front end can load it too. Neither `ocpp-ws-io` nor `ocpp-ws-io/browser` grows.
 
 ## Exact payloads
 
@@ -223,6 +320,8 @@ const answer = await server.sendToClient(
 answer?.status; // "Accepted" | "Rejected" | "Scheduled", or undefined if not connected
 ```
 
+`client.protocol` is typed `P | undefined`, as on `OCPPClient`, which has no version until it connects. A server that declares `protocols` closes a connection with no shared version (1002) before `client` fires, so there it is always set. Check it to narrow the type: `if (!client.protocol) throw new Error("no version")`.
+
 A route may narrow the server's protocols; its connections and handlers are typed by the route's list:
 
 ```typescript
@@ -281,7 +380,7 @@ server.on('client', client => {
 
 Session values are JSON, a `Date` or `undefined`, at any depth (`SessionValue`). The cluster adapter stores them as JSON: a `Date` as its ISO string, which another node reads back as a string. A function or a class instance is a type error, also under a key you do not declare (such keys take any `SessionValue`). Keep other per-connection data in a `Map` keyed by `client.identity`.
 
-A key may hold `undefined`, for a value one charger has and another does not: `ctx.state.company = company` with a `string | undefined` compiles, and the cluster adapter stores the session without that key. Each step is spread over the one before, so a later `undefined` replaces an earlier value: `ctx.accept({ session: { company: undefined } })` clears what middleware set. A key may be declared optional (`company?: string`), and a key you do not declare reads as `SessionValue`. Declare a nested object with `type`, not `interface`: a declared key must fit the session's JSON index signature, which TypeScript does not give an interface.
+A key may hold `undefined`, for a value one charger has and another does not: `ctx.state.company = company` with a `string | undefined` compiles, and the cluster adapter stores the session without that key. Each step is spread over the one before, so a later `undefined` replaces an earlier value: `ctx.accept({ session: { company: undefined } })` clears what middleware set. A key may be declared optional (`company?: string`), and a key you do not declare reads as `SessionValue`. Declare a nested object with `type`, not `interface`: a declared key must fit the session's JSON index signature, which TypeScript does not give an interface. The OCPP payload types are `type` aliases, so a payload fits: `lastBoot?: OCPP201.BootNotificationRequest`.
 
 ### Without declaring `OCPPSession`
 

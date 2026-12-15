@@ -43,4 +43,6 @@ export interface BoardEnvironment {
 
 export interface BoardIncomingMessage extends IncomingMessage {
   body?: JsonValue;
+  /** Set by Express to the path the handler is mounted at. */
+  baseUrl?: string;
 }

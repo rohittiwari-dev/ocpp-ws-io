@@ -166,10 +166,10 @@ describe("getClientIp", () => {
     expect(getClientIp(req("203.0.113.9"), false)).toBe("10.0.0.1");
   });
 
-  test("uses the leftmost forwarded entry when trusted", () => {
+  test("uses the right-most forwarded entry when one proxy is trusted", () => {
     expect(getClientIp(req("203.0.113.9"), true)).toBe("203.0.113.9");
     expect(getClientIp(req("203.0.113.9, 70.41.3.18, 10.0.0.5"), true)).toBe(
-      "203.0.113.9",
+      "10.0.0.5",
     );
   });
 

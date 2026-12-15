@@ -1,6 +1,10 @@
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
-import { abortHandshake, getClientIp } from "../../core/ws-util.js";
+import {
+  abortHandshake,
+  getClientIp,
+  trustsAnyProxy,
+} from "../../core/ws-util.js";
 import type { UpgradeContext } from "./context.js";
 
 /**
@@ -61,7 +65,7 @@ export function refuseOverConnectionRate(
     // proxy collapses onto one bucket and the per-IP limit is really a
     // fleet-wide cap. Say so once rather than failing silently.
     if (
-      trustProxy !== true &&
+      !trustsAnyProxy(trustProxy) &&
       !server.warnedUntrustedProxy &&
       req.headers["x-forwarded-for"] !== undefined
     ) {

@@ -8,11 +8,33 @@
  * OCPP Charging Profile differences by version:
  *   - 1.6:   `chargingProfileId`, `ChargePointMaxProfile`, single `chargingSchedule` object
  *   - 2.0.1: `id`, `ChargingStationMaxProfile`, `chargingSchedule` is an ARRAY,
- *             transactionId is a string, new `salesTariff` and `powerTolerance` fields
+ *             transactionId is a string, new `salesTariff` field
  *   - 2.1:   extends 2.0.1 with ISO 15118-20 V2G discharge profiles (`dischargeLimit`)
+ *             and `powerTolerance` on the schedule
  */
 
+import { floorToPlaces } from "./rounding.js";
 import type { SessionProfile } from "./types.js";
+
+/** 1.6 has `multipleOf: 0.1` on these, and 2.0.1 "accepts at most one digit fraction". */
+const SCHEMA_DECIMALS = 1;
+
+/**
+ * Round a 1.6 or 2.0.1 limit or minChargingRate down to one decimal (report
+ * M11). Down for the limit keeps the sessions under the grid cap. Down for
+ * minChargingRate too: a session the engine gave exactly its minimum keeps
+ * limit >= minChargingRate, which a charger may otherwise treat as a rate
+ * too low to charge at.
+ */
+function floorToTenth(value: number): number {
+  return floorToPlaces(value, SCHEMA_DECIMALS);
+}
+
+function floorToTenthOrUndefined(
+  value: number | undefined,
+): number | undefined {
+  return value === undefined ? undefined : floorToTenth(value);
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Shared helper types
@@ -86,7 +108,9 @@ export interface Ocpp16ProfileOptions {
 /**
  * Build an OCPP **1.6** `CsChargingProfiles` object from a `SessionProfile`.
  *
- * Pass the result as `csChargingProfiles` inside `SetChargingProfile`.
+ * Pass the result as `csChargingProfiles` inside `SetChargingProfile`. The
+ * `limit` and `minChargingRate` it computes are rounded down to one decimal,
+ * as the 1.6 schema requires (`multipleOf: 0.1`); `periods` are sent as given.
  *
  * @example
  * ```typescript
@@ -115,18 +139,20 @@ export function buildOcpp16Profile(
   // explicitly overridden — `allocatedAmpsPerPhase` was derived from
   // `sessionProfile.phases`, so the period must declare the same count.
   const numberPhases = options.numberPhases ?? sessionProfile.phases;
-  const limit =
+  const limit = floorToTenth(
     rateUnit === "W"
       ? sessionProfile.allocatedW
-      : sessionProfile.allocatedAmpsPerPhase;
+      : sessionProfile.allocatedAmpsPerPhase,
+  );
 
-  const minChargingRate =
+  const minChargingRate = floorToTenthOrUndefined(
     sessionProfile.minChargeRateKw > 0
       ? rateUnit === "W"
         ? sessionProfile.minChargeRateKw * 1000
         : (sessionProfile.minChargeRateKw * 1000) /
           (numberPhases * (sessionProfile.voltageV || 230))
-      : undefined;
+      : undefined,
+  );
 
   const periods: Ocpp16ChargingSchedulePeriod[] = options.periods
     ? options.periods.map((p) => ({ ...p }))
@@ -177,8 +203,6 @@ export interface Ocpp201ChargingSchedule {
   chargingRateUnit: "W" | "A";
   chargingSchedulePeriod: Ocpp201ChargingSchedulePeriod[];
   minChargingRate?: number;
-  /** Optional: power tolerance ±% around the limit */
-  powerTolerance?: number;
 }
 
 export interface Ocpp201ChargingSchedulePeriod {
@@ -212,7 +236,9 @@ export interface Ocpp201ProfileOptions {
 /**
  * Build an OCPP **2.0.1** `ChargingProfile` object from a `SessionProfile`.
  *
- * Pass the result as `chargingProfile` inside `SetChargingProfile`.
+ * Pass the result as `chargingProfile` inside `SetChargingProfile`. The
+ * `limit` and `minChargingRate` it computes are rounded down to one decimal,
+ * as 2.0.1 accepts at most one digit fraction; `periods` are sent as given.
  * The `evseId` in OCPP 2.0.1 replaces `connectorId` from 1.6.
  *
  * @example
@@ -234,18 +260,20 @@ export function buildOcpp201Profile(
 ): Ocpp201ChargingProfile {
   const rateUnit = options.rateUnit ?? "W";
   const numberPhases = options.numberPhases ?? sessionProfile.phases;
-  const limit =
+  const limit = floorToTenth(
     rateUnit === "W"
       ? sessionProfile.allocatedW
-      : sessionProfile.allocatedAmpsPerPhase;
+      : sessionProfile.allocatedAmpsPerPhase,
+  );
 
-  const minChargingRate =
+  const minChargingRate = floorToTenthOrUndefined(
     sessionProfile.minChargeRateKw > 0
       ? rateUnit === "W"
         ? sessionProfile.minChargeRateKw * 1000
         : (sessionProfile.minChargeRateKw * 1000) /
           (numberPhases * (sessionProfile.voltageV || 230))
-      : undefined;
+      : undefined,
+  );
 
   const periods: Ocpp201ChargingSchedulePeriod[] = options.periods
     ? options.periods.map((p) => ({ ...p }))
@@ -288,6 +316,8 @@ export interface Ocpp21ChargingSchedulePeriod
 export interface Ocpp21ChargingSchedule
   extends Omit<Ocpp201ChargingSchedule, "chargingSchedulePeriod"> {
   chargingSchedulePeriod: Ocpp21ChargingSchedulePeriod[];
+  /** Optional: power tolerance ±% around the limit. 2.1 only. */
+  powerTolerance?: number;
 }
 
 export interface Ocpp21ChargingProfile

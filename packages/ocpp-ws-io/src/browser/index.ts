@@ -6,11 +6,21 @@ export type {
   Validator,
   ValidatorSchema,
 } from "../core/validation/validator.js";
+// The named payload and enum types of each version, one namespace each.
+export type { OCPP16 } from "../generated/ocpp16.js";
+export type { OCPP21 } from "../generated/ocpp21.js";
+export type { OCPP201 } from "../generated/ocpp201.js";
 // Only export browser-safe helpers (server-only: defineMiddleware, createPlugin, defineAuth, combineAuth)
 export {
   createLoggingMiddleware,
   defineRpcMiddleware,
 } from "../helpers/middleware.js";
+// Re-exported as themselves, not as aliases, so a consumer's declarations can
+// name the type of a middleware it exports.
+export type {
+  MiddlewareContext,
+  RpcMiddleware,
+} from "../types/middleware.js";
 export { type AnyBrowserOCPPClient, BrowserOCPPClient } from "./client.js";
 // ─── Errors ──────────────────────────────────────────────────────
 export {
@@ -36,12 +46,15 @@ export {
   type AllMethodNames,
   type AnyOCPPProtocol,
   type BrowserClientEvents,
+  type BrowserClientListener,
   type BrowserClientOptions,
   type CallHandler,
   type CallOptions,
   type CloseOptions,
   ConnectionState,
   type HandlerContext,
+  type HandlerContextOf,
+  type HandlerOf,
   type JsonObject,
   type KnownProtocol,
   type LoggerLike,
@@ -61,6 +74,8 @@ export {
   type OCPPResponseType,
   type OCPPSend,
   type OCPPSendRequestType,
+  type RPCErrorCode,
+  type SendHandlerOf,
   type SendMethodNames,
   type UncheckedAction,
   type UncheckedHandler,

@@ -5,6 +5,8 @@ description: Configuring OCPP Security Profiles (0-3).
 
 `ocpp-ws-io` supports all OCPP security profiles out of the box.
 
+The sample backend checks profile 1 Basic Auth: [`auth.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/csms/auth.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 The client checks its `securityProfile` when it is created and on `reconfigure()`, and throws rather than connect insecurely: profiles 2 and 3 need a `wss://` endpoint, profiles 1 and 2 a `password`, and profile 3 `tls.cert` and `tls.key`.
 
 ## Profile 0 — No Security (Development)
@@ -164,21 +166,30 @@ const server = new OCPPServer({
     cert: fs.readFileSync("./certs/server.crt"),
     key: fs.readFileSync("./certs/server.key"),
     ca: fs.readFileSync("./certs/ca.pem"), // profile 3 requests the client certificate itself
+    crl: fs.readFileSync("./certs/ca.crl"), // optional: revoked certificates fail the handshake
     rejectUnauthorized: true, // Reject clients without valid certs
   },
-});
-
-server.auth((ctx) => {
-  const cert = ctx.handshake.clientCertificate;
-
-  // Verify the certificate CN matches the identity (OCPP requirement)
-  if (!cert || cert.subject?.CN !== ctx.handshake.identity) {
-    return ctx.reject(401, "Certificate identity mismatch");
-  }
-
-  ctx.accept();
+  // The certificate's CN or a DNS SAN must equal the identity, else HTTP 401.
+  verifyClientCertIdentity: true,
 });
 ```
+
+Profile 3 checks the certificate chain against `tls.ca`.
+
+- **Identity.** OCPP 2.0.1 puts the station's serial number in the certificate's commonName (A00.FR.405). `verifyClientCertIdentity: true` refuses with 401 a connection whose certificate names another charger: neither the CN nor a DNS subjectAltName equals the identity in the URL. It suits a fleet whose identities are their serial numbers. It is off by default. Where the identity is not the serial number, compare in the auth callback against what you store:
+
+  ```typescript
+  server.auth(async (ctx) => {
+    const cert = ctx.handshake.clientCertificate;
+    const station = await db.findStation(ctx.handshake.identity);
+    if (!cert || !station || cert.subject?.CN !== station.serialNumber) {
+      return ctx.reject(401, "Certificate identity mismatch");
+    }
+    ctx.accept();
+  });
+  ```
+
+- **Revocation.** `tls.crl` takes certificate revocation lists. A client certificate they list fails the TLS handshake. Node then checks the whole chain, so give a current CRL for each CA in it, and replace them before they expire (`server.updateTLS()` reloads them). OCSP is not built in; check it in the auth callback if you need it.
 
 ## Charging Station Identity
 
@@ -203,7 +214,7 @@ const server = new OCPPServer({
 });
 ```
 
-**Duplicate connection.** OCPP does not say what to do when a charger connects while it is already connected. By default the new connection replaces the old one, which is usually a dead link the charger has not noticed yet after a network change (`onEviction` plugin hook). The old connection is closed with code 4000 and the reason "Evicted by new connection". A peer that does not answer the close frame is cut off after `ws`'s `closeTimeout` (30 s; set it in `wssOptions`), or at once by `server.close()`. The new connection is the one that arrived last, whichever finished auth first: a handshake whose auth settles after a newer connection for the same identity is already up is refused with HTTP 409 and "Superseded by a newer connection". Set `duplicateConnection: "reject"` to keep the old connection and refuse the new one with HTTP 409 instead. Both apply to connections on this server instance.
+**Duplicate connection.** OCPP does not say what to do when a charger connects while it is already connected. By default the new connection replaces the old one, which is usually a dead link the charger has not noticed yet after a network change (`onEviction` plugin hook). The old connection is closed with code 4000 and the reason "Evicted by new connection". A peer that does not answer the close frame is cut off after `ws`'s `closeTimeout` (30 s; set it in `wssOptions`), or at once by `server.close()`. The new connection is the one that arrived last, whichever finished auth first: a handshake whose auth settles after a newer connection for the same identity is already up is refused with HTTP 409 and "Superseded by a newer connection". Set `duplicateConnection: "reject"` to keep the old connection and refuse the new one with HTTP 409 instead. Both apply to connections on this server instance. Across a cluster, a node cannot see another node's connections at the handshake. Under `"replace"`, the node left with the old socket closes it with 4000 at its next presence heartbeat; see [Clustering](/docs/ocpp-ws-io/clustering).
 
 ## Payload Size Limit
 
@@ -248,6 +259,45 @@ server.updateTLS({
   Not needed if you terminate TLS at a reverse proxy (Nginx, AWS ALB, Traefik,
   etc.). In that case just reload the proxy — Node.js never sees the TLS layer.
 </Callout>
+
+## Behind a reverse proxy
+
+Behind a load balancer, the socket address is the proxy's. Set `trustProxy` so
+`allowedIPs`, `allowedSchemes` and `connectionRateLimit` see the charger:
+
+```typescript
+server.cors({
+  allowedIPs: ["203.0.113.0/24"],
+  allowedSchemes: ["wss"],
+  trustProxy: true, // one proxy, such as nginx or an AWS ALB
+});
+
+// Rate limiting can trust the proxy without CORS rules:
+new OCPPServer({
+  connectionRateLimit: { limit: 20, windowMs: 10_000, trustProxy: true },
+});
+```
+
+- **`true` trusts one proxy; a number trusts that many.** Use `2` for a CDN in
+  front of a load balancer.
+- **Headers are read from the right.** Each proxy appends what it saw, so a
+  client can write entries only on the left. With one proxy, the client IP is
+  the right-most `X-Forwarded-For` entry, and the scheme the right-most
+  `X-Forwarded-Proto` value. A client cannot choose its IP or scheme.
+- **`X-Forwarded-Proto` is compared without case.** `HTTPS` and `https` both
+  mean `wss`.
+- **Count the proxies exactly.** Too high a count reads entries the client
+  wrote. Too low a count reads a proxy's address.
+- **Or list the proxies' addresses.** `trustProxy: ["10.0.0.0/8", "fd00::/8"]`
+  takes IP addresses and CIDR ranges. Starting from the socket's peer, each
+  address in the list is a proxy, and the first one that is not is the client.
+  The number of proxies can then change, such as a sidecar on some paths only.
+  A peer outside the list is the client, and its headers are not read.
+- **Only behind the proxies.** If clients can reach the server directly, they
+  can write both headers. Leave `trustProxy` off then.
+
+A `trustProxy` that is not `true`, `false`, a whole number of proxies, or a
+list of IP addresses and CIDR ranges throws when it is set.
 
 ## Security Event Monitoring
 

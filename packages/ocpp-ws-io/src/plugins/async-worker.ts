@@ -101,13 +101,33 @@ export function asyncWorkerPlugin(
   let dropped = 0;
   let accepting = true;
   let drainResolve: (() => void) | null = null;
+  let drainTimer: ReturnType<typeof setTimeout> | null = null;
+
+  /**
+   * End a drain: clear its timeout, so a later restart's queue is not emptied
+   * by a timer left from this close (report X12).
+   */
+  function endDrain(): void {
+    if (drainTimer !== null) clearTimeout(drainTimer);
+    drainTimer = null;
+    drainResolve = null;
+  }
+
+  /** Start a task; one that throws before returning a promise rejects instead. */
+  function start(entry: QueueEntry): Promise<void> {
+    try {
+      return Promise.resolve(entry.fn());
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }
 
   function tryFlush(): void {
     while (active < concurrency && queue.length > 0) {
       const entry = queue.shift()!;
       active++;
-      entry
-        .fn()
+      // A task that threw synchronously held its slot for good (report L2).
+      start(entry)
         .catch((err) => {
           if (options?.onError) {
             try {
@@ -129,8 +149,9 @@ export function asyncWorkerPlugin(
             queue.length === 0 &&
             drainResolve
           ) {
-            drainResolve();
-            drainResolve = null;
+            const resolve = drainResolve;
+            endDrain();
+            resolve();
           }
           // Continue processing queue
           tryFlush();
@@ -184,6 +205,12 @@ export function asyncWorkerPlugin(
       ];
     },
 
+    // close() stops the worker; listen() on the closed server calls onInit
+    // again, so the worker accepts tasks after a restart (report M7).
+    onInit() {
+      accepting = true;
+    },
+
     onClosing() {
       accepting = false;
 
@@ -197,19 +224,19 @@ export function asyncWorkerPlugin(
         drainResolve = resolve;
 
         // Force-resolve after timeout
-        const timer = setTimeout(() => {
+        drainTimer = setTimeout(() => {
           options?.logger?.warn?.(
             `[async-worker] Drain timeout (${drainTimeoutMs}ms), ${active} tasks still active, ${queue.length} queued`,
           );
           // Clear remaining queue
           queue.length = 0;
-          drainResolve = null;
+          endDrain();
           resolve();
         }, drainTimeoutMs);
 
         // Don't block process exit
-        if (timer && typeof timer === "object" && "unref" in timer) {
-          timer.unref();
+        if (typeof drainTimer === "object" && "unref" in drainTimer) {
+          drainTimer.unref();
         }
       });
     },
@@ -217,7 +244,7 @@ export function asyncWorkerPlugin(
     onClose() {
       accepting = false;
       queue.length = 0;
-      drainResolve = null;
+      endDrain();
     },
   };
 

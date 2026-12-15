@@ -30,8 +30,9 @@ export interface HandshakeInfo {
   /**
    * The TCP peer's IP address, as the socket reports it: behind a reverse
    * proxy, the proxy's address. A forwarded client address, if you trust the
-   * proxy, is in `headers["x-forwarded-for"]`. Empty when the socket has
-   * already closed.
+   * proxy, is in `headers["x-forwarded-for"]`: the right-most entry is the
+   * one your proxy added; entries to its left were written by the client.
+   * Empty when the socket has already closed.
    */
   remoteAddress: string;
   /**

@@ -28,6 +28,28 @@ export type HealthRequestHandler = (
   res: ServerResponse,
 ) => void;
 
+const UPGRADE_REQUIRED = 426;
+
+/**
+ * The "request" listener of a server listen() created with healthEndpoint
+ * off. It serves WebSocket upgrades only, so a plain request (a load
+ * balancer probe, a browser) is told so and closed, instead of holding its
+ * socket until requestTimeout (report L5). RFC 9110 §15.5.22: a 426 names the
+ * protocol in Upgrade.
+ */
+export function answerUpgradeRequired(
+  _req: IncomingMessage,
+  res: ServerResponse,
+): void {
+  if (res.headersSent || res.writableEnded) return;
+  res.writeHead(UPGRADE_REQUIRED, {
+    "Content-Type": "text/plain",
+    Upgrade: "websocket",
+    Connection: "Upgrade, close",
+  });
+  res.end("Upgrade Required: this endpoint accepts OCPP WebSocket connections");
+}
+
 /**
  * The "request" listener serving /health and /metrics. On a server listen()
  * created (`ownsServer`) it answers 404 to anything else; on the

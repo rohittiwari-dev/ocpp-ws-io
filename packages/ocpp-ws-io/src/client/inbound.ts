@@ -6,11 +6,22 @@ import {
   RPCNotImplementedError,
   TimeoutError,
 } from "../core/errors.js";
+import {
+  type BadMessageReply,
+  frameFormatError,
+  frameworkErrorCode,
+  isKnownMessageType,
+  normalizeFrame,
+  replyTo,
+  resultPayload,
+  UNREADABLE_ID_REPLY,
+  unknownTypeReply,
+} from "../core/frame-rules.js";
 import { runHandler } from "../core/handler-run.js";
 import { createRPCError } from "../core/util.js";
 import { isEmptyFrame } from "../core/ws-util.js";
 import type { CallHandler, HandlerContext } from "../types/handlers.js";
-import type { JsonValue } from "../types/json.js";
+import type { JsonObject, JsonValue } from "../types/json.js";
 import type { MiddlewareContext } from "../types/middleware.js";
 import {
   ConnectionState,
@@ -20,22 +31,14 @@ import {
   type OCPPCallError,
   type OCPPCallResult,
   type OCPPCallResultError,
-  type OCPPMessage,
   type OCPPSend,
 } from "../types/protocol.js";
 import type { InboundContext } from "./context.js";
 import {
-  type BadMessageReply,
   callErrorFor,
   errorCodeForProtocol,
   fitErrorDescription,
-  frameworkErrorCode,
-  isKnownMessageType,
-  MIN_FRAME_LENGTH,
   messageIdError,
-  PAYLOAD_INDEX,
-  replyTo,
-  UNREADABLE_ID_REPLY,
 } from "./frames.js";
 
 const { OPEN } = ConnectionState;
@@ -62,14 +65,14 @@ export function handleMessage(
 
   // Until the message ID has been read, a bad frame is answered under ID
   // "-1" (2.0.1 / 2.1 §4.2.3: "When also the MessageId cannot be read").
-  let message: OCPPMessage;
+  let message: JsonValue;
   try {
     message =
       preParsed !== undefined
         ? // Worker pool already parsed — skip JSON.parse entirely
-          (preParsed as OCPPMessage)
+          (preParsed as JsonValue)
         : // JSON.parse accepts a Buffer directly (implicit utf8 toString).
-          (JSON.parse(rawData as unknown as string) as OCPPMessage);
+          (JSON.parse(rawData as unknown as string) as JsonValue);
   } catch {
     onBadMessage(
       client,
@@ -96,8 +99,8 @@ export function handleMessage(
   }
 
   // Typed as parsed JSON: the frame is untrusted until checked below.
-  const messageType: JsonValue = message[0];
-  const messageId: JsonValue = message[1];
+  const messageType: JsonValue | undefined = message[0];
+  const messageId: JsonValue | undefined = message[1];
 
   if (typeof messageType !== "number") {
     onBadMessage(
@@ -112,9 +115,8 @@ export function handleMessage(
     return;
   }
 
-  // A type number this protocol does not define is a bad message, answered
-  // with MessageTypeNotSupported (2.0.1 §4.4) under ID "-1": the frame's own
-  // ID is not read for a type the protocol does not define.
+  // A type number this protocol does not define is a bad message. Whether it
+  // is answered depends on the version (unknownTypeReply).
   if (!isKnownMessageType(client.protocol, messageType)) {
     onBadMessage(
       client,
@@ -122,7 +124,7 @@ export function handleMessage(
       new RPCMessageTypeNotSupportedError(
         `Unknown message type: ${messageType}`,
       ),
-      UNREADABLE_ID_REPLY,
+      unknownTypeReply(client.protocol),
     );
     return;
   }
@@ -155,48 +157,13 @@ export function handleMessage(
     }
   }
 
-  if (message.length < MIN_FRAME_LENGTH[messageType]) {
+  normalizeFrame(message, messageType);
+  const formatError = frameFormatError(message, messageType);
+  if (formatError) {
     onBadMessage(
       client,
       JSON.stringify(message),
-      new RPCFormatViolationError(
-        `Missing payload elements for message type ${messageType}`,
-      ),
-      replyTo(client.protocol, messageType, messageId),
-    );
-    return;
-  }
-
-  // Payload MUST be a JSON object (not array or primitive)
-  const payloadIndex = PAYLOAD_INDEX[messageType];
-  // Every OCPP-J version allows an absent payload to be sent as null
-  // (1.6J §4.2.1, 2.0.1/2.1 §4.1.5); it means the same as {}.
-  if (
-    (messageType === MessageType.CALL || messageType === MessageType.SEND) &&
-    message[3] === null
-  ) {
-    (message as OCPPCall)[3] = {};
-  } else if (messageType === MessageType.CALLRESULT && message[2] === null) {
-    (message as OCPPCallResult)[2] = {};
-  }
-  const payload = message[payloadIndex];
-  if (
-    typeof payload !== "object" ||
-    payload === null ||
-    Array.isArray(payload)
-  ) {
-    onBadMessage(
-      client,
-      JSON.stringify(message),
-      new RPCFormatViolationError(
-        `Payload must be a JSON object, got ${
-          payload === null
-            ? "null"
-            : Array.isArray(payload)
-              ? "array"
-              : typeof payload
-        }`,
-      ),
+      new RPCFormatViolationError(formatError),
       replyTo(client.protocol, messageType, messageId),
     );
     return;
@@ -208,14 +175,18 @@ export function handleMessage(
     case MessageType.CALL: {
       // Tracked until answered, so close() with awaitPending lets the answer
       // out. handleIncomingCall settles every error itself and never rejects.
-      const answering = handleIncomingCall(client, message as OCPPCall);
+      // frameFormatError checked above that the payload is a JSON object.
+      const answering = handleIncomingCall(
+        client,
+        message as OCPPCall<JsonObject>,
+      );
       client.answering.add(answering);
       const forget = () => client.answering.delete(answering);
       answering.then(forget, forget);
       break;
     }
     case MessageType.SEND:
-      handleIncomingSend(client, message as OCPPSend);
+      handleIncomingSend(client, message as OCPPSend<JsonObject>);
       break;
     case MessageType.CALLRESULTERROR:
       handleCallResultError(client, message as OCPPCallResultError);
@@ -224,12 +195,14 @@ export function handleMessage(
       // Async with no await: an error escaping it (a throwing middleware or
       // response listener) became an unhandled rejection and took the
       // process down. The message is already dispatched, so log and carry on.
-      handleCallResult(client, message as OCPPCallResult).catch((err) => {
-        client.logger?.error?.("Error handling CALLRESULT", {
-          identity: client.identity,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
+      handleCallResult(client, message as OCPPCallResult<JsonObject>).catch(
+        (err) => {
+          client.logger?.error?.("Error handling CALLRESULT", {
+            identity: client.identity,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        },
+      );
       break;
     case MessageType.CALLERROR:
       handleCallError(client, message as OCPPCallError).catch((err) => {
@@ -260,7 +233,7 @@ function findHandler(
  */
 async function handleIncomingSend(
   client: InboundContext,
-  message: OCPPSend,
+  message: OCPPSend<JsonObject>,
 ): Promise<void> {
   const [, msgId, method, params] = message;
   const ctx: MiddlewareContext = {
@@ -315,7 +288,7 @@ async function handleIncomingSend(
           client.handlerTimeoutMs,
           () => handlerTimeoutError(client, ctxvals.method),
           (signal) => {
-            const context: HandlerContext = {
+            const context: HandlerContext<JsonObject> = {
               messageId: ctxvals.messageId,
               method: ctxvals.method,
               protocol: client.protocol,
@@ -413,7 +386,7 @@ function logLateHandler(
 
 async function handleIncomingCall(
   client: InboundContext,
-  message: OCPPCall,
+  message: OCPPCall<JsonObject>,
 ): Promise<void> {
   const [, msgId, method, params] = message;
   // The socket this call came in on: its answer goes there or nowhere.
@@ -438,7 +411,7 @@ async function handleIncomingCall(
         { type: "incoming_call" }
       >;
 
-      const modifiedMessage: OCPPCall = [
+      const modifiedMessage: OCPPCall<JsonObject> = [
         MessageType.CALL,
         ctxvals.messageId,
         ctxvals.method,
@@ -495,12 +468,12 @@ async function handleIncomingCall(
           client.validateInbound(ctxvals.method, ctxvals.params, "req");
         }
 
-        const result: unknown = await runHandler(
+        const returned: unknown = await runHandler(
           client.runningHandlers,
           client.handlerTimeoutMs,
           () => handlerTimeoutError(client, ctxvals.method),
           (signal) => {
-            const context: HandlerContext = {
+            const context: HandlerContext<JsonObject> = {
               messageId: ctxvals.messageId,
               method: ctxvals.method,
               protocol: client.protocol,
@@ -516,7 +489,16 @@ async function handleIncomingCall(
         client.pendingResponses.delete(ctxvals.messageId);
         registered = false;
 
-        if (result === NOREPLY) return;
+        if (returned === NOREPLY) return;
+        const answer = resultPayload(returned);
+        if ("wrongKind" in answer) {
+          // A string or an array is a frame the peer drops, and its call
+          // then times out (report M14).
+          throw new Error(
+            `The answer to ${ctxvals.method} must be a JSON object, got ${answer.wrongKind}`,
+          );
+        }
+        const result = answer.payload;
 
         if (client.strictMode && client.protocol) {
           try {
@@ -549,7 +531,7 @@ async function handleIncomingCall(
         // Validation above deliberately stays ahead of this: a handler's
         // result is checked against the current schema, and only then adapted
         // for whatever the peer speaks.
-        let payload = result;
+        let payload: JsonObject = result;
         try {
           const outCtx: MiddlewareContext = {
             type: "outgoing_result",
@@ -572,7 +554,7 @@ async function handleIncomingCall(
           // An envelope (a signature) goes around the reply every
           // middleware has finished with. If it fails, the reply goes
           // without it, like a failed middleware's.
-          if (wrap) payload = await wrap(payload as JsonValue);
+          if (wrap) payload = await wrap(payload);
         } catch (err) {
           // Fail open with what the handler produced. A middleware that
           // throws must not cost the charge point its response — it would
@@ -735,7 +717,7 @@ async function handleIncomingCall(
 
 async function handleCallResult(
   client: InboundContext,
-  message: OCPPCallResult,
+  message: OCPPCallResult<JsonObject>,
 ): Promise<void> {
   const [, msgId, payload] = message;
 

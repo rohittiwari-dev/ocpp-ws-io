@@ -14,6 +14,28 @@ export interface VersionConfig {
   sendMapName: string;
   /** The subprotocol, such as "vendor-proto". */
   protocol: string;
+  /**
+   * Names for objects and string enums the schemas define inline, by the
+   * property that holds them, such as `{ idTagInfo: "IdTagInfo" }`, or by
+   * the type and property, such as `{ "IdTagInfo.status": "AuthorizationStatus" }`.
+   * Each becomes a shared type of that name; an array property names its items.
+   */
+  inlineNames?: Readonly<Record<string, string>>;
+  /**
+   * Declares the types inside `export declare namespace <name>`, with the two
+   * maps also exported by their own names. A bundled `.d.ts` keeps a real
+   * namespace, so a consumer that emits declarations can name its types; a
+   * module re-exported as a namespace (`export * as`) becomes aliases it cannot.
+   */
+  namespace?: string;
+  /**
+   * Declares object types as `type X = { ... }` aliases, not interfaces.
+   * TypeScript assigns an alias to an index signature such as JsonValue's,
+   * never an interface, so a payload goes where JSON is expected. An open
+   * object whose fields are all required then takes `[key: string]:
+   * JsonValue`, without `undefined`, so it fits too.
+   */
+  typeAliases?: boolean;
 }
 
 /** A value a schema can list in `enum`. */
@@ -211,12 +233,99 @@ export function jsonSchemaToTS(
   return "JsonValue";
 }
 
+// ── Named inline objects ───────────────────────────────────────
+
+/**
+ * Moves each inline object or string enum held by a property in `names`
+ * into a shared definition of that name, so schemas that define their types
+ * inline, as OCPP 1.6's do, still give them names. `owner` is the name of
+ * the type that holds `schema`'s properties. The property's type is
+ * unchanged.
+ */
+function nameInlineObjects(
+  schema: SchemaEntry,
+  names: Readonly<Record<string, string>>,
+  definitions: Map<string, SchemaEntry>,
+  owner: string,
+): SchemaEntry {
+  if (schema.type === "array" && schema.items) {
+    return {
+      ...schema,
+      items: nameInlineObjects(schema.items, names, definitions, owner),
+    };
+  }
+  if (!schema.properties) return schema;
+  const properties: Record<string, SchemaEntry> = {};
+  for (const [prop, propSchema] of Object.entries(schema.properties)) {
+    const name = names[`${owner}.${prop}`] ?? names[prop];
+    const inner = nameInlineObjects(
+      propSchema,
+      names,
+      definitions,
+      name ?? owner,
+    );
+    properties[prop] =
+      name === undefined ? inner : defineNamed(name, inner, definitions);
+  }
+  return { ...schema, properties };
+}
+
+/** The object or enum, or an array's items, as a reference to `name`. */
+function defineNamed(
+  name: string,
+  schema: SchemaEntry,
+  definitions: Map<string, SchemaEntry>,
+): SchemaEntry {
+  if (schema.type === "array" && schema.items) {
+    return { ...schema, items: defineNamed(name, schema.items, definitions) };
+  }
+  const isObject = schema.type === "object" && schema.properties;
+  if (!isObject && !schema.enum) return schema;
+  const existing = definitions.get(name);
+  if (!existing) {
+    definitions.set(name, schema);
+  } else if (
+    jsonSchemaToTS(existing, definitions) !==
+    jsonSchemaToTS(schema, definitions)
+  ) {
+    throw new Error(`${name} would name two different types`);
+  }
+  return { $ref: `#/definitions/${name}` };
+}
+
+function nameMethodObjects(
+  method: string,
+  schemas: MethodSchemas,
+  names: Readonly<Record<string, string>>,
+  definitions: Map<string, SchemaEntry>,
+): MethodSchemas {
+  const named: MethodSchemas = {};
+  if (schemas.request) {
+    named.request = nameInlineObjects(
+      schemas.request,
+      names,
+      definitions,
+      `${method}Request`,
+    );
+  }
+  if (schemas.response) {
+    named.response = nameInlineObjects(
+      schemas.response,
+      names,
+      definitions,
+      `${method}Response`,
+    );
+  }
+  return named;
+}
+
 // ── Generate Named Type ────────────────────────────────────────
 
 function generateNamedType(
   name: string,
   schema: SchemaEntry,
   definitions: Map<string, SchemaEntry>,
+  asAlias: boolean,
 ): string[] {
   if (schema.type === "string" && schema.enum) {
     return [
@@ -224,7 +333,7 @@ function generateNamedType(
     ];
   }
   if (schema.type === "object") {
-    return generateInterface(name, schema, definitions);
+    return generateInterface(name, schema, definitions, asAlias);
   }
   return [`export type ${name} = ${jsonSchemaToTS(schema, definitions)};`];
 }
@@ -235,16 +344,22 @@ function generateInterface(
   name: string,
   schema: SchemaEntry,
   definitions: Map<string, SchemaEntry>,
+  asAlias = false,
 ): string[] {
   const lines: string[] = [];
   // As in jsonSchemaToTS: a closed interface with no fields takes only `{}`.
   const emptyClosed =
     !isOpen(schema) && Object.keys(schema.properties || {}).length === 0;
+  if (asAlias && emptyClosed) {
+    return [`export type ${name} = Record<string, never>;`];
+  }
   const base = emptyClosed ? " extends Record<string, never>" : "";
-  lines.push(`export interface ${name}${base} {`);
+  lines.push(
+    asAlias ? `export type ${name} = {` : `export interface ${name}${base} {`,
+  );
 
+  const required = new Set(schema.required || []);
   if (schema.properties) {
-    const required = new Set(schema.required || []);
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
       const opt = required.has(propName) ? "" : "?";
       const tsType = jsonSchemaToTS(propSchema, definitions);
@@ -254,10 +369,104 @@ function generateInterface(
       lines.push(`  ${safeName}${opt}: ${tsType};`);
     }
   }
-  if (isOpen(schema)) lines.push(`  [key: string]: ${OPEN_VALUE};`);
+  if (isOpen(schema)) {
+    // `undefined` is there for optional fields (TS2411); without any, an
+    // alias leaves it out so the object is a JsonValue.
+    const allRequired = Object.keys(schema.properties || {}).every((key) =>
+      required.has(key),
+    );
+    const value = asAlias && allRequired ? "JsonValue" : OPEN_VALUE;
+    lines.push(`  [key: string]: ${value};`);
+  }
 
-  lines.push("}");
+  lines.push(asAlias ? "};" : "}");
   return lines;
+}
+
+// ── Named Definitions ──────────────────────────────────────────
+
+/**
+ * Every named type of one protocol: the definitions its schemas share, then
+ * the inline objects and enums `inlineNames` names. Also gives the methods,
+ * with those inline types as references to their names.
+ */
+function namedDefinitions(
+  version: VersionConfig,
+  schemaMethods: Map<string, MethodSchemas>,
+  sendMethods: Map<string, SchemaEntry>,
+): {
+  definitions: Map<string, SchemaEntry>;
+  methods: Map<string, MethodSchemas>;
+} {
+  const definitions = new Map<string, SchemaEntry>();
+  const entryGroups = [
+    ...[...schemaMethods.values()].map((s) => [s.request, s.response]),
+    ...[...sendMethods.values()].map((entry) => [entry]),
+  ];
+  for (const entries of entryGroups) {
+    for (const entry of entries) {
+      if (!entry?.definitions) continue;
+      for (const [defName, defSchema] of Object.entries(entry.definitions)) {
+        // Use first occurrence (schemas often duplicate definitions)
+        if (!definitions.has(defName)) {
+          definitions.set(defName, defSchema);
+        }
+      }
+    }
+  }
+
+  const { inlineNames } = version;
+  const methods = inlineNames
+    ? new Map(
+        [...schemaMethods].map(([name, schemas]) => [
+          name,
+          nameMethodObjects(name, schemas, inlineNames, definitions),
+        ]),
+      )
+    : schemaMethods;
+  return { definitions, methods };
+}
+
+// ── Generate Enum Values ───────────────────────────────────────
+
+/**
+ * The values of each named string enum of one protocol, as the frozen object
+ * `<namespace>Enums` of frozen lists, in schema order. Each list is typed by
+ * its enum through the version's namespace, so code can check input against
+ * it before using the input as that enum.
+ */
+export function generateEnumsFile(
+  version: VersionConfig,
+  schemaMethods: Map<string, MethodSchemas>,
+  sendMethods: Map<string, SchemaEntry> = new Map(),
+): string {
+  const ns = version.namespace;
+  if (!ns) throw new Error(`${version.key}: enum values need a namespace`);
+  const { definitions } = namedDefinitions(version, schemaMethods, sendMethods);
+  const entries = [...definitions].flatMap(([name, schema]) =>
+    schema.type === "string" && schema.enum
+      ? [
+          `  ${name}: Object.freeze<${ns}.${name}[]>([${schema.enum
+            .map((value) => JSON.stringify(value))
+            .join(", ")}]),`,
+        ]
+      : [],
+  );
+  return [
+    `// Auto-generated from ${version.file} — DO NOT EDIT`,
+    "/* eslint-disable */",
+    "",
+    `import type { ${ns} } from "./${version.key}.js";`,
+    "",
+    "/**",
+    ` * The values of each named enum of ${version.protocol}, in schema order.`,
+    " * Each list is frozen and typed by its enum.",
+    " */",
+    `export const ${ns}Enums = Object.freeze({`,
+    ...entries,
+    "});",
+    "",
+  ].join("\n");
 }
 
 // ── Generate Version File ──────────────────────────────────────
@@ -268,7 +477,7 @@ function generateInterface(
  */
 export function generateVersionFile(
   version: VersionConfig,
-  methods: Map<string, MethodSchemas>,
+  schemaMethods: Map<string, MethodSchemas>,
   sendMethods: Map<string, SchemaEntry> = new Map(),
   options: GenerateOptions = {},
 ): string {
@@ -279,29 +488,21 @@ export function generateVersionFile(
     "",
   );
 
-  // Collect all definitions across all schema entries
-  const allDefinitions = new Map<string, SchemaEntry>();
-  const entryGroups = [
-    ...[...methods.values()].map((s) => [s.request, s.response]),
-    ...[...sendMethods.values()].map((entry) => [entry]),
-  ];
-  for (const entries of entryGroups) {
-    for (const entry of entries) {
-      if (!entry?.definitions) continue;
-      for (const [defName, defSchema] of Object.entries(entry.definitions)) {
-        // Use first occurrence (schemas often duplicate definitions)
-        if (!allDefinitions.has(defName)) {
-          allDefinitions.set(defName, defSchema);
-        }
-      }
-    }
-  }
+  const { definitions: allDefinitions, methods } = namedDefinitions(
+    version,
+    schemaMethods,
+    sendMethods,
+  );
+  const asAlias = version.typeAliases === true;
 
   // Shared types
   if (allDefinitions.size > 0) {
     lines.push("// ═══ Shared Types ═══", "");
     for (const [defName, defSchema] of allDefinitions) {
-      lines.push(...generateNamedType(defName, defSchema, allDefinitions), "");
+      lines.push(
+        ...generateNamedType(defName, defSchema, allDefinitions, asAlias),
+        "",
+      );
     }
   }
 
@@ -314,6 +515,7 @@ export function generateVersionFile(
           `${methodName}Request`,
           schemas.request,
           allDefinitions,
+          asAlias,
         ),
         "",
       );
@@ -324,43 +526,61 @@ export function generateVersionFile(
           `${methodName}Response`,
           schemas.response,
           allDefinitions,
+          asAlias,
         ),
         "",
       );
     }
   }
 
-  // Method map
-  lines.push("// ═══ Method Map ═══", "");
-  lines.push(`export interface ${version.mapName} {`);
-  for (const [methodName, schemas] of methods) {
-    const req = schemas.request
-      ? `${methodName}Request`
-      : "Record<string, never>";
-    const res = schemas.response
-      ? `${methodName}Response`
-      : "Record<string, never>";
-    lines.push(`  ${methodName}: { request: ${req}; response: ${res} };`);
-  }
-  lines.push("}", "");
+  // The two maps. With a namespace they stay top-level interfaces that reach
+  // the types through it, so module augmentation (`interface OCPP16Methods
+  // { VendorPing: ... }`) still merges into them.
+  const q = version.namespace ? `${version.namespace}.` : "";
+  const methodMap = [
+    "// ═══ Method Map ═══",
+    "",
+    `export interface ${version.mapName} {`,
+    ...[...methods].map(([methodName, schemas]) => {
+      const req = schemas.request
+        ? `${q}${methodName}Request`
+        : "Record<string, never>";
+      const res = schemas.response
+        ? `${q}${methodName}Response`
+        : "Record<string, never>";
+      return `  ${methodName}: { request: ${req}; response: ${res} };`;
+    }),
+    "}",
+    "",
+  ];
 
   // Unconfirmed (SEND) messages get their own map so call() cannot send them
   // as a CALL and send() cannot send a CALL action.
-  lines.push("// ═══ SEND Message Map (unconfirmed, no response) ═══", "");
-  if (sendMethods.size === 0) {
-    lines.push(
-      `export type ${version.sendMapName} = Record<never, never>;`,
-      "",
-    );
+  const sendHeading = [
+    "// ═══ SEND Message Map (unconfirmed, no response) ═══",
+    "",
+  ];
+  const sendTypes = [...sendMethods].flatMap(([name, entry]) => [
+    ...generateInterface(name, entry, allDefinitions, asAlias),
+    "",
+  ]);
+  const sendMap =
+    sendMethods.size === 0
+      ? [`export type ${version.sendMapName} = Record<never, never>;`, ""]
+      : [
+          `export interface ${version.sendMapName} {`,
+          ...[...sendMethods.keys()].map(
+            (name) => `  ${name}: { request: ${q}${name} };`,
+          ),
+          "}",
+          "",
+        ];
+
+  if (version.namespace) {
+    wrapInNamespace(lines, sendTypes, version);
+    lines.push(...methodMap, ...sendHeading, ...sendMap);
   } else {
-    for (const [name, entry] of sendMethods) {
-      lines.push(...generateInterface(name, entry, allDefinitions), "");
-    }
-    lines.push(`export interface ${version.sendMapName} {`);
-    for (const [name] of sendMethods) {
-      lines.push(`  ${name}: { request: ${name} };`);
-    }
-    lines.push("}", "");
+    lines.push(...methodMap, ...sendHeading, ...sendTypes, ...sendMap);
   }
 
   // Open objects and untyped fields use JsonValue from the library's types.
@@ -374,4 +594,32 @@ export function generateVersionFile(
     `import type { JsonValue } from "${typesModule}";`,
     ...rest,
   ].join("\n");
+}
+
+/**
+ * Moves the types after the file header (the "DO NOT EDIT" note, the lint
+ * comment, a blank line) into `export declare namespace`. The namespace
+ * also names the two maps, as `export type * as` did, through aliases at
+ * the top level: inside it, `OCPP16Methods` would name itself.
+ */
+function wrapInNamespace(
+  lines: string[],
+  sendTypes: string[],
+  version: VersionConfig,
+): void {
+  const { namespace: name, mapName, sendMapName } = version;
+  const body = [...lines.splice(3), ...sendTypes];
+  while (body.at(-1) === "") body.pop();
+  lines.push(
+    `export declare namespace ${name} {`,
+    ...body.map((line) => (line === "" ? line : `  ${line}`)),
+    "",
+    `  export type ${mapName} = ${mapName}Map;`,
+    `  export type ${sendMapName} = ${sendMapName}Map;`,
+    "}",
+    "",
+    `type ${mapName}Map = ${mapName};`,
+    `type ${sendMapName}Map = ${sendMapName};`,
+    "",
+  );
 }

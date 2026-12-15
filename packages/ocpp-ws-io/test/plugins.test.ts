@@ -575,8 +575,8 @@ describe("messageDedupPlugin replay (M11)", () => {
     const plugin = messageDedupPlugin({ redis: fakeRedis() });
     const client = makeClient();
     const callResult = JSON.stringify([3, "m1", { ok: 1 }]);
-    expect(await plugin.onBeforeReceive!(client, callResult)).toBeUndefined();
-    expect(await plugin.onBeforeReceive!(client, callResult)).toBeUndefined();
+    expect(await plugin.onBeforeReceive!(client, Buffer.from(callResult))).toBeUndefined();
+    expect(await plugin.onBeforeReceive!(client, Buffer.from(callResult))).toBeUndefined();
   });
 
   it("duplicate CALL replays the cached response", async () => {
@@ -585,11 +585,11 @@ describe("messageDedupPlugin replay (M11)", () => {
     const call = JSON.stringify([2, "m2", "Heartbeat", {}]);
     const response: any = [3, "m2", { currentTime: "t" }];
 
-    expect(await plugin.onBeforeReceive!(client, call)).toBeUndefined();
+    expect(await plugin.onBeforeReceive!(client, Buffer.from(call))).toBeUndefined();
     plugin.onBeforeSend!(client, response); // server responds -> cached
     await new Promise((r) => setTimeout(r, 10));
 
-    const second = await plugin.onBeforeReceive!(client, call);
+    const second = await plugin.onBeforeReceive!(client, Buffer.from(call));
     expect(second).toBe(false); // dropped
     expect(client.sendRaw).toHaveBeenCalledWith(JSON.stringify(response));
   });

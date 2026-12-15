@@ -1,5 +1,24 @@
 # docs
 
+## 2.5.0
+
+### Minor Changes
+
+- **Runnable examples**: a new page for the sample backend: a CSMS for 1.6, 2.0.1 and 2.1 with simulated chargers, a REST API and the board, and standalone examples for routing, clustering and the proxy. The routing, middleware, security, plugins, clustering, type safety, smart charge and proxy pages link to the file that runs each feature.
+- **Upgrading to 3.2**: a new page for the changes from 3.1.x that can affect your code or peers, with what to do for each, and the new opt-in options. Node.js 22.12 or later is required (was 20), on the home page too.
+- **ocpp-ws-io reference**: an unknown message type is not answered on OCPP 1.6; `close({ timeoutMs })`; `stableConnectionMs` and `outboundBufferMax`; `broadcastBatch()` and its `BroadcastBatchResult`; `trustProxy` as a number or a list of addresses and CIDR ranges; `verifyClientCertIdentity` and `tls.crl`; `onClientNotFound`.
+- **Browser client**: `offlineQueue` and `offlineQueueMaxSize`; close code 4002 after too many bad messages; an unknown message type unanswered on 1.6; codes a browser refuses close with 1000.
+- **Middleware**: what an `outgoing_call` chain returns resolves `call()`, and a call on a closed connection still runs the chain; `params` and `payload` as `JsonObject`; `RpcMiddleware` and `MiddlewareContext` for a middleware in its own module.
+- **Routing and type safety**: a route's `protocols` must be among the server's; a router is typed by `config({ protocols })`; `HandlerOf`, `HandlerContextOf`, `RouteHandlerOf` for a route handler that uses `ctx.client`, the `OCPP16`, `OCPP201` and `OCPP21` namespaces (also when your project emits declarations, and their payload types are JSON values), 1.6's named nested types and enums, and the listener types; a handler registered without a version narrows `params` by `protocol`, and takes an enum member as its action; a route handler registered with a version gets `ctx.client` typed for that version; `ocpp-ws-io/enums` for each named enum's values at runtime; how to narrow a server connection's `protocol`.
+- **Security**: `trustProxy` read from the right, and as a list; the profile 3 identity check, revocation lists, and OCSP not being built in; duplicate connections across nodes.
+- **Clustering**: delivery is at most once, and `broadcastBatch()` reaches other nodes over Redis Streams; how a call to a node that died fails; a charger that moves to another node is evicted from the old one; `streamOverruns`.
+- **Plugins**: the types of what `onBeforeReceive`, `onValidationFailure` and `onRateLimitExceeded` get; `replayBufferPlugin` queues for offline chargers; identities percent-encoded in MQTT topics and AMQP routing keys.
+- **Protocol proxy**: your own `OCPPServer` for the charger port, with a warning that the adapter's own server has no auth; `sessionTtlMs`; `seqNo`; 1013 on CSMS loss; EVSE N to connector N, and 1.6 connector N reported as EVSE N, connector 1; refused resets; answers from call mappers; `validateTranslations` and `invalidTranslation`; the 1.6 to 2.1 value mappings; a secured CSMS through `upstream` (credentials per charger, TLS, logging) and `upstreamError`.
+- **Smart charge engine**: limits in amps rounded down to one decimal; `NaN` and `Infinity` refused; `metadata` as a `JsonObject`.
+- **CLI**: `--yes` for CI; `ocpp test` exit code and subprotocol checks; `ocpp load-test` stops on Ctrl+C.
+- **Board integration**: `basePath` in the Express examples and the options table, without which the page loads but its data calls miss; the handler on a plain `node:http` server.
+- **Fastify**: the OCPP server closes in `preClose`, so `fastify.close()` returns while chargers are connected.
+
 ## 2.4.1
 
 ### Patch Changes

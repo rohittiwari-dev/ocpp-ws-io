@@ -2,6 +2,7 @@ import * as readline from "node:readline";
 import * as p from "@clack/prompts";
 import logUpdate from "log-update";
 import pc from "picocolors";
+import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
 import { SimulatorEngine } from "../simulator/Engine.js";
 
@@ -26,7 +27,7 @@ export async function runSimulate(
   if (options.endpoint) {
     endpoint = options.endpoint;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Server WebSocket endpoint",
       initialValue: "ws://localhost:5000/ocpp",
       validate: (val) => {
@@ -47,7 +48,7 @@ export async function runSimulate(
   if (options.identity) {
     identity = options.identity;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Charge point identity (URL path suffix)",
       initialValue: "Simulator001",
       validate: (val) => {
@@ -66,7 +67,7 @@ export async function runSimulate(
   if (options.protocol) {
     protocol = options.protocol;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "OCPP subprotocol to use for this simulation",
       initialValue: "ocpp1.6",
       validate: (val) => {
@@ -85,7 +86,7 @@ export async function runSimulate(
   if (options.idTag) {
     idTag = options.idTag;
   } else {
-    const result = await p.text({
+    const result = await ask.text({
       message: "Default ID Tag to use for authorization",
       initialValue: "SIM-USER-001",
       validate: (val) => {
@@ -102,7 +103,7 @@ export async function runSimulate(
 
   let reportFormat = options.report;
   if (!reportFormat) {
-    const wantsReport = await p.confirm({
+    const wantsReport = await ask.confirm({
       message: "Do you want to save a report file?",
       initialValue: false,
     });
@@ -112,7 +113,7 @@ export async function runSimulate(
     }
 
     if (wantsReport) {
-      const formatResult = await p.select({
+      const formatResult = await ask.select({
         message: "Select report format",
         options: [
           { value: "json", label: "JSON" },
@@ -334,7 +335,7 @@ ${logs
           await engine.updateConnectorState(nextState);
         } else if (lower === "i") {
           pauseDashboard();
-          const pTag = await p.text({
+          const pTag = await ask.text({
             message: "Enter new ID Tag to use for Auth and Transactions",
             initialValue: engine.activeIdTag || idTag,
           });
@@ -345,7 +346,7 @@ ${logs
           resumeDashboard();
         } else if (lower === "u") {
           pauseDashboard();
-          const pStatus = await p.select({
+          const pStatus = await ask.select({
             message: "Select new Connector Status",
             options: [
               { value: "Available", label: "Available" },
@@ -365,15 +366,15 @@ ${logs
           resumeDashboard();
         } else if (lower === "d") {
           pauseDashboard();
-          const pVendorId = await p.text({
+          const pVendorId = await ask.text({
             message: "VendorId",
             initialValue: "OCPP-WS-IO",
           });
           if (!p.isCancel(pVendorId)) {
-            const pMessageId = await p.text({
+            const pMessageId = await ask.text({
               message: "MessageId (Optional)",
             });
-            const pData = await p.text({
+            const pData = await ask.text({
               message: "Data Payload (Optional String JSON)",
             });
             if (!p.isCancel(pMessageId) && !p.isCancel(pData)) {
@@ -418,14 +419,14 @@ ${logs
             });
           }
 
-          const eventType = await p.select({
+          const eventType = await ask.select({
             message: "Select an Extended Event to dispatch globally",
             options: extendedOptions,
           });
 
           if (!p.isCancel(eventType)) {
             if (eventType === "FirmwareStatusNotification") {
-              const fStatus = await p.select({
+              const fStatus = await ask.select({
                 message: "Select Firmware Status",
                 options: [
                   { value: "Downloaded", label: "Downloaded" },
@@ -441,7 +442,7 @@ ${logs
                 await engine.sendFirmwareStatusNotification(fStatus);
               }
             } else if (eventType === "DiagnosticsStatusNotification") {
-              const dStatus = await p.select({
+              const dStatus = await ask.select({
                 message: "Select Diagnostics Status",
                 options: [
                   { value: "Idle", label: "Idle" },
@@ -454,11 +455,11 @@ ${logs
                 await engine.sendDiagnosticsStatusNotification(dStatus);
               }
             } else if (eventType === "CustomMeterValues") {
-              const pValW = await p.text({
+              const pValW = await ask.text({
                 message: "Enter Custom Active Power (W) to emit",
                 initialValue: "5000",
               });
-              const pValWh = await p.text({
+              const pValWh = await ask.text({
                 message: "Enter Custom Energy (Wh) to emit",
                 initialValue: engine.meterWh.toString(),
               });

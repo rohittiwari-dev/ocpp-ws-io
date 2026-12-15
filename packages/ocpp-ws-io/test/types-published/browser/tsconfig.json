@@ -10,6 +10,7 @@
     "types": [],
     "strict": true,
     "noEmit": true,
+    "declaration": true,
     "skipLibCheck": false
   },
   "include": ["."]

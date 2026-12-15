@@ -41,6 +41,8 @@ import { createBoard } from "./board.js";
 export default createBoard;
 
 export type {
+  BoardEnvironment,
+  BoardIncomingMessage,
   BoardPluginInstance,
   CommandRecord,
   CommandRequest,

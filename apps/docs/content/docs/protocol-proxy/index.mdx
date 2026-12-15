@@ -13,6 +13,8 @@ import { Mermaid } from "@/components/mermaid";
 
 **The protocol proxy** (`ocpp-ws-io/proxy`) translates OCPP messages between any two protocol versions — 1.6, 2.0.1, and 2.1 — in both directions. It sits between your charging station (EVSE) and central system (CSMS), rewriting message payloads, action names, and data types on the fly.
 
+A 1.6 charger, the proxy and a 2.1 CSMS run in one process: [`proxy.ts`](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/apps/backend/src/examples/proxy.ts). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
+
 <Callout type="info">
   **Now part of `ocpp-ws-io`.** The proxy ships in `ocpp-ws-io` from 3.1.0,
   as `ocpp-ws-io/proxy`, `ocpp-ws-io/proxy/presets` and
@@ -121,9 +123,68 @@ The `OCPPProtocolProxy` is an `EventEmitter`. It manages the lifecycle of connec
 | Option | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `upstreamEndpoint` | `string` | ✅ | WebSocket URL of the target CSMS |
-| `upstreamProtocol` | `string` | ✅ | OCPP version the CSMS expects (e.g., `"ocpp2.1"`) |
+| `upstreamProtocol` | `OCPPProtocol` | ✅ | OCPP version the CSMS expects (e.g., `"ocpp2.1"`). A misspelled version is a type error |
 | `sessionStore` | `ISessionStore` | ❌ | Custom session store (defaults to `InMemorySessionStore`) |
+| `sessionTtlMs` | `number` | ❌ | How long a charger's session is kept after it disconnects (default `604800000`, a week). `0` clears it at once; `Infinity` never clears it. See [Across reconnects](#across-reconnects) |
 | `middlewares` | `ProxyMiddleware[]` | ❌ | Array of middleware functions |
+| `upstream` | `ProxyUpstreamOptions \| (charger) => ProxyUpstreamOptions` | ❌ | Options for the connection to the CSMS, opened per charger: `password`, `securityProfile`, `tls`, `headers`, `logging`. A function gets the charger's `identity`, `protocol` and own Basic Auth `password`. See [A secured CSMS](#a-secured-csms) |
+| `validateTranslations` | `"warn" \| "refuse"` | ❌ | Check each translated call and answer against the schema of the version it is sent in. A mismatch emits `invalidTranslation`. `"warn"` sends it anyway; `"refuse"` answers its sender `InternalError` instead. Off by default |
+
+</Step>
+
+<Step>
+
+### A secured CSMS
+
+The proxy opens one connection to the CSMS per charger, under the charger's
+identity. A CSMS under security profile 1 or 2 checks that identity as the
+Basic Auth username, with the password it set for that charger. Profile 2 also
+needs `wss://`, and profile 3 a client certificate in `tls`. Pass these in
+`upstream`:
+
+```typescript title="proxy.ts"
+import { SecurityProfile } from "ocpp-ws-io";
+import { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
+
+// The password the CSMS set for each charger, loaded before the proxy starts.
+const credentials = new Map(await db.loadStationPasswords());
+
+const proxy = new OCPPProtocolProxy({
+  upstreamEndpoint: "wss://csms.example.com/ocpp",
+  upstreamProtocol: "ocpp2.1",
+  upstream: ({ identity }) => ({
+    securityProfile: SecurityProfile.TLS_BASIC_AUTH,
+    password: credentials.get(identity),
+    logging: false,
+  }),
+});
+
+proxy.on("upstreamError", (err, identity) => {
+  console.error(`[proxy] CSMS refused ${identity}: ${err.message}`);
+});
+```
+
+- **The function runs once per charger connection**, before the proxy connects
+  upstream. It is synchronous: load credentials from a database before the
+  proxy starts, or keep them in memory.
+- **To pass on the password the charger sent the proxy**, return the
+  function's `password`:
+  `upstream: ({ password }) => ({ securityProfile: SecurityProfile.TLS_BASIC_AUTH, password })`.
+  This works when the charger and the CSMS share it. The CSMS then checks it,
+  and the proxy sees it in clear, as it sees every message. A charger that
+  sends none gets `upstreamError` and 1013: profiles 1 and 2 need a password.
+- **When the connection cannot open**, the proxy emits `upstreamError` and
+  closes the charger with 1013 (Try Again Later), so the charger retries later.
+  The error says why, such as `Unexpected HTTP response: 401`, without the
+  password.
+- **TLS.** `tls` takes the same options as on `OCPPClient`. Certificate checks
+  stay on: a CSMS certificate from a private CA needs `tls: { ca }`, and one the
+  proxy does not trust is an `upstreamError`. Under profile 3, `tls: { cert, key }`
+  is the certificate the CSMS checks. A CSMS that ties the certificate to the
+  identity (as `verifyClientCertIdentity` does) needs one per charger: return it
+  from the function.
+- **Logging.** Each connection to the CSMS logs as an `OCPPClient` does.
+  `logging: false` turns that off.
 
 </Step>
 
@@ -163,6 +224,42 @@ await proxy.listenOnAdapter(adapter);
 console.log("Proxy listening on port 9001");
 // 1.6 chargers connect to ws://proxy-host:9001
 // Proxy translates and forwards to CSMS at ws://your-csms:9000
+```
+
+<Callout type="warn">
+  The adapter's own server has no authentication, TLS or limits, and it logs to stdout. For
+  chargers on a network you do not control, pass your own `OCPPServer` as `server`
+  instead of `protocols`. Configure it as any other server: the
+  [security profiles](/docs/ocpp-ws-io/security), `server.auth()`, `rateLimit`, logging
+  and plugins. Its `protocols` are the versions chargers may connect with, and the adapter
+  closes it with `proxy.close()`.
+</Callout>
+
+```typescript title="proxy.ts"
+import { createHash, timingSafeEqual } from "node:crypto";
+import { OCPPServer, SecurityProfile } from "ocpp-ws-io";
+import { OcppWsIoAdapter } from "ocpp-ws-io/proxy";
+
+const sha256 = (value: Buffer) => createHash("sha256").update(value).digest();
+
+// Basic Auth, with the identity as the username.
+const chargers = new OCPPServer({
+  protocols: ["ocpp1.6"],
+  securityProfile: SecurityProfile.BASIC_AUTH,
+});
+chargers.auth(async (ctx) => {
+  const station = await db.findStation(ctx.handshake.identity);
+  if (!station) return ctx.reject(404, "Unknown charging station");
+  if (
+    !ctx.handshake.password ||
+    !timingSafeEqual(sha256(ctx.handshake.password), sha256(Buffer.from(station.password)))
+  ) {
+    return ctx.reject(401, "Invalid credentials");
+  }
+  ctx.accept();
+});
+
+await proxy.listenOnAdapter(new OcppWsIoAdapter({ port: 9001, server: chargers }));
 ```
 
 </Step>
@@ -334,7 +431,7 @@ A key names a protocol and an action the types know, such as `"ocpp1.6:StartTran
 | Argument | Type | Description |
 | :--- | :--- | :--- |
 | `params` | the request of the action the key names | The source message payload, typed: `OCPPRequestType<"ocpp1.6", "StartTransaction">` for `"ocpp1.6:StartTransaction"`; a response mapper gets the answer its key names: `"ocpp2.1:TransactionEventResponse"` the CSMS's answer to an upstream call, `"ocpp1.6:SetChargingProfileResponse"` a charger's answer to a downstream call (its protocol and the action it was sent) |
-| `ctx` | `TranslationContext` | Context with `identity`, `sourceProtocol`, `targetProtocol`, and `session` |
+| `ctx` | `TranslationContext` | Context with `identity`, `sourceProtocol`, `targetProtocol`, and `session`. A response mapper also gets `call`, the call its answer replies to: `original` holds the sender's action and payload, `translated` the action and payload sent on. StartTransaction, StopTransaction and MeterValues all become `TransactionEvent`, so `ctx.call.original.action` tells their answers apart |
 
 And returns a `TranslationResult`:
 
@@ -344,6 +441,22 @@ type TranslationResult = {
   payload: object; // Translated payload, sent as JSON
 };
 ```
+
+Or, to answer the call itself, a `TranslationReply`. Nothing is sent on, and the sender gets `reply` as its answer. The reply is typed as the response of the action the key names, so `"ocpp2.1:Reset"` can only reply with a 2.1 ResetResponse:
+
+```typescript
+proxy.translate({
+  downstream: {
+    // 1.6 resets only the whole station.
+    "ocpp2.1:Reset": (params) =>
+      params.evseId !== undefined
+        ? { reply: { status: "Rejected" } }
+        : { action: "Reset", payload: { type: "Hard" } },
+  },
+});
+```
+
+A reply passes through the `response` `post` middleware, like any answer.
 
 Mappers can be **synchronous** or **async** — use async when you need to look up state from the session store.
 
@@ -461,7 +574,7 @@ const proxy = new OCPPProtocolProxy({
 
 The proxy uses an `ISessionStore` to maintain state across correlated messages. This is critical for:
 
-- **Transaction ID mapping** — OCPP 1.6 uses auto-incrementing integers, OCPP 2.1 uses UUID strings
+- **Transaction ID mapping** — OCPP 1.6 uses integers, OCPP 2.1 uses UUID strings
 - **Pending call correlation** — Linking `StartTransaction` to its `TransactionEventResponse`
 - **Custom state** — Store anything you need for your translation logic
 
@@ -473,10 +586,30 @@ interface ISessionStore {
   get<T extends ProxyValue = ProxyValue>(identity: string, key: string): Promise<T | undefined>;
   delete(identity: string, key: string): Promise<void>;
   clear(identity: string): Promise<void>;
+  nextTransactionId?(identity: string): Promise<number>;
 }
 ```
 
 `ProxyValue` is a JSON value, or `undefined` for a field left out.
+
+### Transaction IDs
+
+The core preset gives each 1.6 StartTransaction an integer transaction ID. Only the charger and the proxy see it; the CSMS sees the 2.1 UUID. A charger may still hold messages for an old transaction ID, so a restarted proxy must not give it that ID again.
+
+- **Default.** IDs count up from the seconds since 2020-01-01 when the proxy started. A restart gives higher IDs than before, unless the proxy gave out more than one ID a second on average. The IDs fit a 32-bit integer until 2088.
+- **`nextTransactionId(identity)`.** A session store that has this method supplies the IDs instead, such as from Redis `INCR` or a database sequence. It survives restarts and is shared by several proxy instances.
+
+### Across reconnects
+
+A charger keeps charging when its connection drops. It queues its transaction messages and sends them once it is back (OCPP 1.6 queues StartTransaction, MeterValues and StopTransaction). The proxy keeps what those messages need:
+
+- **The session outlives the connection.** When a charger disconnects, the proxy keeps its session for `sessionTtlMs` (a week by default). A charger that reconnects within that time carries on: its MeterValues and StopTransaction reach the CSMS under the transaction ID the CSMS saw start, and Reset `OnIdle` is still refused while the transaction is open. After `sessionTtlMs` without a reconnect, the proxy clears the session.
+- **A transaction's keys go when it ends.** Once the CSMS answers a StopTransaction, the proxy deletes that transaction's ID mapping and counter.
+- **A resent StartTransaction stays one transaction.** A charger that lost the answer to a StartTransaction sends it again. A start with the same connector, `idTag`, `meterStart` and `timestamp` as the last start on that connector is a resend: the CSMS gets it under the same 2.x transaction ID, and, if the CSMS answered the first one, the charger gets the same 1.6 transaction ID. SteVe matches a repeated start on the same four values.
+- **`seqNo` counts up per transaction.** `Started` is 0, and each event after it takes the next number. The number moves on only when the CSMS answers, so an event the charger resends keeps its number, and the CSMS can tell it is the same event.
+- **The CSMS connection follows OCPP 2.0.1 Part 4 §6.3.** When the proxy's connection to the CSMS drops, or cannot be opened, the proxy closes the charger's connection with code `1013` and reason `CSMS connection lost`. Calls in progress get no answer, so the charger keeps them queued, as it would if it lost the CSMS itself. The charger reconnects, and the proxy opens a new CSMS connection for it.
+- **Sessions the proxy cannot keep.** The default `InMemorySessionStore` loses every session when the proxy restarts. A StopTransaction for a transaction the proxy no longer knows ends a transaction with a new ID, which the CSMS does not recognise. Use a store that outlives the proxy, such as Redis, to keep transactions across restarts.
+- **Several proxies, one store.** A proxy clears only the sessions of chargers that left it. Where chargers move between proxy instances that share a store, set `sessionTtlMs: Infinity` and expire the keys in the store.
 
 ### Default: InMemorySessionStore
 
@@ -525,6 +658,11 @@ class RedisSessionStore implements ISessionStore {
     const keys = await this.redis.keys(`ocpp-proxy:${identity}:*`);
     if (keys.length) await this.redis.del(...keys);
   }
+
+  // Outside the session's keys, so clear() keeps the count.
+  async nextTransactionId(identity: string): Promise<number> {
+    return this.redis.incr(`ocpp-proxy-txid:${identity}`);
+  }
 }
 ```
 
@@ -554,6 +692,11 @@ class MyCustomAdapter implements ITransportAdapter {
       onClose(handler) {
         // Register the handler for disconnections
       },
+      // Optional: the proxy calls it when its CSMS connection is lost, so the
+      // charger queues its messages and reconnects.
+      async close(code, reason) {
+        // Close the client's connection with this code and reason
+      },
     });
   }
 
@@ -575,6 +718,8 @@ class MyCustomAdapter implements ITransportAdapter {
 | `disconnect` | `(identity: string) => void` | EVSE disconnects |
 | `translationError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Translation mapper threw |
 | `middlewareError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Middleware threw |
+| `upstreamError` | `(error: Error, identity: string) => void` | The connection to the CSMS for a charger could not open: the CSMS refused it (such as HTTP 401), it failed, or `upstream` threw or gave options the client refuses. The proxy closes the charger with 1013 |
+| `invalidTranslation` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | With `validateTranslations`, a translated message does not match its version's schema. `error.message` names the action, the version and the field |
 
 <Callout type="warn">
   Unlike generic Node.js `EventEmitter`, the proxy uses **specific event
@@ -602,7 +747,7 @@ process.on("SIGTERM", async () => {
 The `close()` method:
 1. Disconnects all connected EVSE clients
 2. Closes all registered transport adapters
-3. Releases session store resources
+3. Stops the timers that clear departed chargers' sessions. The sessions stay in the store, so a store that outlives the proxy keeps them for its next start
 
 ---
 
@@ -645,8 +790,8 @@ Understanding what the proxy translates:
 | Concept | OCPP 1.6 | OCPP 2.1 | Proxy Handles? |
 | :--- | :--- | :--- | :--- |
 | Transaction start | `StartTransaction` (CP→CS) | `TransactionEvent` (`eventType: "Started"`) | ✅ |
-| Transaction stop | `StopTransaction` (CP→CS) | `TransactionEvent` (`eventType: "Ended"`) | ✅ |
-| Meter readings | `MeterValues` (CP→CS) | `TransactionEvent` (`eventType: "Updated"`) | ✅ |
+| Transaction stop | `StopTransaction` (CP→CS) | `TransactionEvent` (`eventType: "Ended"`), with `triggerReason` and `stoppedReason` from the 1.6 `reason` | ✅ |
+| Meter readings | `MeterValues` (CP→CS) | `TransactionEvent` (`eventType: "Updated"`) for a transaction the proxy knows; `MeterValues` otherwise | ✅ |
 | Transaction ID | Integer (assigned by CSMS) | UUID string (assigned by CP) | ✅ Bidirectional mapping |
 | Connector model | Flat `connectorId` | Hierarchical `evseId` + `connectorId` | ✅ |
 | Status values | 9 values (Available, Charging, etc.) | 5 values (Available, Occupied, etc.) | ✅ Enum mapping |
@@ -654,6 +799,29 @@ Understanding what the proxy translates:
 | Error codes | 10 codes | 7 codes (different names) | ✅ Full mapping |
 | Config management | Flat key-value | 3-tier Device Model | ❌ Not yet |
 | Security profiles | Basic | Certificate-based | ❌ Transport layer |
+
+### Values the core preset maps
+
+| 1.6 | 2.1 | Why |
+| :--- | :--- | :--- |
+| StopTransaction `reason` absent | `triggerReason: "StopAuthorized"`, `stoppedReason: "Local"` | 1.6 leaves the reason out only when it is Local |
+| `HardReset`, `SoftReset` | `triggerReason: "ResetCommand"`, `stoppedReason: "ImmediateReset"` | 2.1 has no SoftReset or HardReset stop reason |
+| `UnlockCommand` | `triggerReason: "UnlockCommand"`, `stoppedReason: "Other"` | 2.1 has UnlockCommand only as a trigger |
+| Other stop reasons | The same `stoppedReason`; `triggerReason` Remote → RemoteStop, DeAuthorized → Deauthorized, EVDisconnected → EVCommunicationLost, Reboot → ResetCommand, EmergencyStop, PowerLoss and Other → AbnormalCondition | As EVerest maps them |
+| `sampledValue.value` `"12.5"`, `unit` | `value: 12.5`, `unitOfMeasure: { unit }` | 2.1 reads a number |
+| A `SignedData` sample, a `Temperature` or `RPM` sample | Left out | 2.1 has no number for a signed sample and no such measurands |
+| `idTagInfo.status` | 2.1 `NoCredit`, `NotAllowedTypeEVSE`, `NotAtThisLocation`, `NotAtThisTime`, `Unknown` become `Invalid` | They all mean "not allowed to charge" |
+| Reset `Hard` | 2.1 `Immediate` and `ImmediateAndResume` become `Hard`, `OnIdle` becomes `Soft` | 1.6 has Hard and Soft only |
+| `connectorId` | The EVSE id (`evseId`, or `evse.id`) of UnlockConnector, ChangeAvailability and TriggerMessage. The 2.1 `connectorId` is used only by UnlockConnector, when `evseId` is 0 | A 1.6 connector is a 2.x EVSE. A 2.x `connectorId` counts from 1 within its EVSE |
+| `connectorId` N of StatusNotification, StartTransaction and MeterValues | EVSE N, `connectorId` 1 (StatusNotification `evseId` and `connectorId`, TransactionEvent `evse`). Connector 0, the whole charger, stays EVSE 0, `connectorId` 0 | A 1.6 connector is a 2.x EVSE with one connector, and 2.x counts connectors from 1 within each EVSE |
+| Not sent | Reset with an `evseId` is answered `Rejected` | 1.6 resets only the whole station |
+| Not sent | Reset `OnIdle` is answered `Rejected` while a transaction started through this connection is open | A 1.6 Soft reset stops running transactions; OnIdle must not |
+| TriggerMessage `MeterValues`, `DiagnosticsStatusNotification` | 2.1 `TransactionEvent` and `LogStatusNotification` | The charger's answer comes back as a TransactionEvent (inside a transaction) and, with the firmware preset, as a LogStatusNotification |
+| Not sent | Other 2.1-only TriggerMessage values are answered `NotImplemented` | 1.6 has no such message |
+| Not sent | `seqNo`: `Started` is 0, and each event after it takes the next number once the CSMS answered the one before | 2.x numbers a transaction's events so the CSMS can find gaps; 1.6 has no such number |
+| Not sent | TransactionEvent `offline` is never set, so it is `false`, also for an event the charger queued while offline | A 1.6 message does not say whether it was queued, and the proxy does not guess |
+
+StartTransaction.conf carries the transaction id. StopTransaction.conf carries `idTagInfo` when the CSMS sent `idTokenInfo`, and MeterValues.conf is empty.
 
 ---
 

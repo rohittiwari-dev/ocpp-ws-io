@@ -1,4 +1,5 @@
 import { assertUniqueProtocols } from "../core/protocol-list.js";
+import { assertTrustProxy } from "../core/ws-util.js";
 import type {
   AllMethodNames,
   OCPPRequestType,
@@ -11,6 +12,7 @@ import type {
   CheckedHandler,
   CORSOptions,
   ConnectionMiddleware,
+  ContextProtocol,
   HandleArgs,
   HandlerContext,
   HandlerResult,
@@ -20,6 +22,7 @@ import type {
   KnownProtocol,
   ResponseOf,
   RouteHandleArgs,
+  RouterAnyVersionContext,
   RouterConfig,
   RouterHandlerContext,
   RouterWildcardHandler,
@@ -198,6 +201,20 @@ export class OCPPRouter<
    */
   _onPatternAdded?: (pattern: string | RegExp) => void;
 
+  /**
+   * @internal Set by OCPPServer when the router is registered, so a route
+   * configured after registration is checked against the server's protocols.
+   */
+  _onConfig?: (protocols: readonly string[] | undefined) => void;
+
+  /**
+   * The handle() calls, applied in order by one `client` listener, so a
+   * route with many handlers stays under Node's listener warning (N1). Typed
+   * without P: a field typed by P would stop `OCPPServer<"ocpp1.6">` fitting
+   * the plain `OCPPServer`.
+   */
+  private readonly _handlers: Array<(client: AnyOCPPServerClient) => void> = [];
+
   constructor(
     patterns?: Array<string | RegExp>,
     middlewares?: ConnectionMiddleware[],
@@ -240,6 +257,7 @@ export class OCPPRouter<
    * Applies specific CORS rules to connections matching this router's paths.
    */
   cors(options: CORSOptions): this {
+    assertTrustProxy("cors trustProxy", options.trustProxy);
     this._routeCORS = options;
     return this;
   }
@@ -256,6 +274,7 @@ export class OCPPRouter<
   // The same router; only its type narrows to the route's protocols.
   config(options: RouterConfig<P>): object {
     assertUniqueProtocols(options.protocols);
+    this._onConfig?.(options.protocols);
     this._routeConfig = options;
     return this;
   }
@@ -284,7 +303,7 @@ export class OCPPRouter<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: RouterHandlerContext<OCPPRequestType<KnownProtocol<P>, M>, P>,
+      context: RouterAnyVersionContext<P, NoInfer<M>>,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): this;
 
@@ -297,13 +316,17 @@ export class OCPPRouter<
     handler: (
       context: RouterHandlerContext<
         OCPPSendRequestType<KnownProtocol<P>, M>,
-        P
+        P,
+        NoInfer<M>,
+        ContextProtocol<P>
       >,
     ) => void | Promise<void>,
   ): this;
 
   /**
    * Binds a version-specific OCPP message handler directly to all clients that match this route.
+   * It runs only on connections that negotiated that version, so `ctx.client`
+   * is typed for it (OCPP-J: one subprotocol per connection).
    *
    * @throws {Error} AT RUNTIME when a client connects, if a handler for this version and method is already registered for that client.
    */
@@ -315,19 +338,30 @@ export class OCPPRouter<
     version: V,
     method: CheckedHandler<M, ResponseOf<V, M>, R>,
     handler: (
-      context: RouterHandlerContext<OCPPRequestType<V, M>, P>,
+      context: RouterHandlerContext<
+        OCPPRequestType<V, M>,
+        NoInfer<V>,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => HandlerReturn<R, ResponseOf<V, M>>,
   ): this;
 
   /**
    * Binds a version-specific handler for an OCPP 2.1 SEND message. Nothing is
    * sent back: `ctx.unconfirmed` is true and the return value is ignored.
+   * `ctx.client` is typed for the version, as for a CALL.
    */
   handle<V extends KnownProtocol<P>, M extends SendMethodNames<V>>(
     version: V,
     method: M,
     handler: (
-      context: RouterHandlerContext<OCPPSendRequestType<V, M>, P>,
+      context: RouterHandlerContext<
+        OCPPSendRequestType<V, M>,
+        NoInfer<V>,
+        NoInfer<M>,
+        NoInfer<V>
+      >,
     ) => void | Promise<void>,
   ): this;
 
@@ -362,8 +396,17 @@ export class OCPPRouter<
   handle(handler: RouterWildcardHandler<P>): this;
 
   handle(...args: RouteHandleArgs<P>): this {
-    this.on("client", (client) => {
-      (client as HandlesByArgs).handle(...forConnection(args, client));
+    if (this._handlers.length === 0) {
+      this.on("client", (client) => {
+        this._handlers.forEach((apply) => {
+          apply(client);
+        });
+      });
+    }
+    this._handlers.push((client) => {
+      // Called only by the listener above, with this route's connection.
+      const connection = client as OCPPServerClient<P>;
+      (connection as HandlesByArgs).handle(...forConnection(args, connection));
     });
     return this;
   }
@@ -402,7 +445,10 @@ export type AnyOCPPRouter = Omit<OCPPRouter, ProtocolTypedMember>;
 
 /**
  * Creates a standalone, modular `OCPPRouter` instance that can be attached
- * to an `OCPPServer` later via `server.attachRouters()`.
+ * to an `OCPPServer` later via `server.attachRouters()`. It is typed for every
+ * version. A connection speaks the one version picked at the handshake from
+ * those its route accepts, so to type a route for some versions, limit what it
+ * accepts: `createRouter("/ocpp/:identity").config({ protocols: ["ocpp1.6"] })`.
  */
 export function createRouter(...patterns: Array<string | RegExp>): OCPPRouter {
   return new OCPPRouter(patterns);

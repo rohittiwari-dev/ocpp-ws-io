@@ -7,6 +7,13 @@
   "scripts": {
     "dev": "bun run --watch src/index.ts",
     "start": "bun run src/index.ts",
+    "demo": "STATIONS=1 bun run src/index.ts",
+    "stations": "bun run src/stations/index.ts",
+    "example:single": "bun run src/examples/single-usage.ts",
+    "example:modular": "bun run src/examples/modular-usage.ts",
+    "example:routing": "bun run src/examples/routing.ts",
+    "example:clustering": "bun run src/examples/clustering.ts",
+    "example:proxy": "bun run src/examples/proxy.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -15,7 +22,7 @@
   },
   "devDependencies": {
     "@types/bun": "latest",
-    "@types/node": "^20.19.43"
+    "@types/node": "^22.20.8"
   },
   "peerDependencies": {
     "typescript": "^6.0.3"

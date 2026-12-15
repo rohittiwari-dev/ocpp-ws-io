@@ -1,5 +1,6 @@
 import { getStandardValidator } from "../core/validation/standard-validators.js";
 import type { Validator } from "../core/validation/validator.js";
+import type { JsonObject } from "../types/json.js";
 import type { ClientContext } from "./context.js";
 import type { SchemaKind } from "./frames.js";
 
@@ -18,7 +19,7 @@ function schemaIdFor(method: string, kind: SchemaKind): string {
 export function validateMessage(
   client: ClientContext,
   method: string,
-  params: unknown,
+  params: JsonObject,
   suffix: SchemaKind,
 ): void {
   const validator = findValidator(client);

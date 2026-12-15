@@ -1,5 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type { LoggerLikeNotOptional, SessionData } from "../types/index.js";
+import type {
+  LoggerLikeNotOptional,
+  RPCErrorCode,
+  SessionData,
+} from "../types/index.js";
+import type { JsonObject } from "../types/json.js";
 import type { RPCError } from "./errors.js";
 import * as errors from "./errors.js";
 
@@ -15,10 +20,15 @@ export function createId(): string {
 
 // ─── RPC Error Factory ──────────────────────────────────────────
 
+/**
+ * The RPCError subclass for an error code. Editors suggest the known codes
+ * ({@link RPCErrorCode}); any other string, such as a code read from the
+ * wire, gives an `RPCGenericError`.
+ */
 export function createRPCError(
-  code: string,
+  code: RPCErrorCode | (string & {}),
   message?: string,
-  details: Record<string, unknown> = {},
+  details: JsonObject = {},
 ): RPCError {
   switch (code) {
     case "GenericError":
@@ -125,7 +135,7 @@ export function getErrorPlainObject(
 const PKG_NAME = "ocpp-ws-io";
 // Keep in sync with package.json — guarded by test/util.test.ts so a
 // version bump without updating this constant fails CI.
-const PKG_VERSION = "3.1.1";
+const PKG_VERSION = "3.2.0";
 
 /**
  * Get the package identifier string used in HTTP headers and logging.

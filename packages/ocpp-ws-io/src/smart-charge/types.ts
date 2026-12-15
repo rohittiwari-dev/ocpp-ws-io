@@ -1,8 +1,11 @@
 /**
  * ocpp-ws-io/smart-charge — Public Types
  *
- * Library-agnostic. No imports from ocpp-ws-io, ws, or any other OCPP library.
+ * Library-agnostic. No imports from ws or any OCPP library; only the
+ * package's JSON types.
  */
+
+import type { JsonObject } from "../types/json.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Dispatcher — the ONLY integration point with the user's chosen OCPP library.
@@ -175,9 +178,10 @@ export interface ChargingSession {
   /**
    * Optional: Arbitrary metadata you want attached to the session.
    * Useful for RFID tags, tariff IDs, fleet vehicle IDs, etc.
-   * The engine stores this but does not use it for calculations.
+   * The engine stores this but does not use it for calculations. It is JSON,
+   * as `getSnapshot()` is for `JSON.stringify` and `loadSnapshot()`.
    */
-  metadata?: Record<string, unknown>;
+  metadata?: JsonObject;
 }
 
 /**

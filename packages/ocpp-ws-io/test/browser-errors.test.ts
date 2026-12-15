@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import type { JsonObject } from "../src/types/json.js";
 import {
   TimeoutError,
   RPCGenericError,
@@ -56,7 +57,7 @@ describe("Browser Error Classes", () => {
     name: string;
     Ctor: new (
       msg?: string,
-      details?: Record<string, unknown>,
+      details?: JsonObject,
     ) => RPCGenericError;
     expectedCode: string;
     expectedName: string;

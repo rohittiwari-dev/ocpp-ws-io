@@ -45,12 +45,7 @@ import type { CorrelatedExchange, StoredMessage } from "@/types";
 
 type ViewMode = "all" | "exchanges" | "errors" | "chargers";
 type PresetFilter =
-  | "all"
-  | "calls"
-  | "errors"
-  | "transactions"
-  | "heartbeats"
-  | "slow";
+  "all" | "calls" | "errors" | "transactions" | "heartbeats" | "slow";
 
 const DIRECTION_OPTIONS: Record<string, string> = {
   all: "Both directions",
