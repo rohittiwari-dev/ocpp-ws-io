@@ -4,6 +4,7 @@ import type { EventEmitter } from "node:events";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { OCPPServerClient } from "../server/server-client.js";
+import type { JsonObject, JsonValue } from "./json.js";
 import type { MiddlewareContext } from "./middleware.js";
 import type {
   AnyOCPPProtocol,
@@ -122,10 +123,12 @@ export interface ClientEvents {
   handlerError: [{ method: string; error: Error }];
   pongTimeout: [{ identity: string }];
   backpressure: [{ identity: string; bufferedAmount: number }];
-  rateLimitExceeded: [{ rawData: unknown }];
+  /** `rawData` is the frame's text, or the parsed frame when per-method limits parsed it. */
+  rateLimitExceeded: [{ rawData: JsonValue }];
   ping: [];
   pong: [];
-  strictValidationFailure: [{ message: unknown; error: Error }];
+  /** `message` is the payload that failed its schema. */
+  strictValidationFailure: [{ message: JsonObject; error: Error }];
 }
 /**
  * I3: Structured security event for SIEM integration.
@@ -214,21 +217,21 @@ export interface ServerEvents<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
  * reports back. `remotePublished` therefore means "handed to the adapter",
  * never "delivered".
  */
-export interface BroadcastResult {
+export type BroadcastResult = {
   /** Clients on this node whose call completed successfully. */
   localDelivered: number;
   /** Clients on this node whose call failed, with the reason. */
   localFailed: Array<{ identity: string; error: string }>;
   /** True once the message was handed to the adapter. NOT proof of delivery. */
   remotePublished: boolean;
-}
+};
 
 /**
  * Outcome of a `broadcastBatch`, by identity: each identity given lands in
  * one list. A call to a charger on another node goes over pub/sub and is not
  * answered, so `published` means handed to the adapter, never delivered.
  */
-export interface BroadcastBatchResult {
+export type BroadcastBatchResult = {
   /** On this node, and the call was answered. */
   delivered: string[];
   /** On this node, and the call failed, with the reason. */
@@ -237,4 +240,4 @@ export interface BroadcastBatchResult {
   published: string[];
   /** On no node: not on this one, and no presence entry, or no adapter. */
   notFound: string[];
-}
+};

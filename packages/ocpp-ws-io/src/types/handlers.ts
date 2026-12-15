@@ -2,6 +2,7 @@
 import type { AllMethodNames, SendMethodNames } from "../generated/index.js";
 import type { CallOptions } from "./calls.js";
 import type { HandlerResult } from "./exact-keys.js";
+import type { JsonObject } from "./json.js";
 import type {
   AnyOCPPProtocol,
   KnownProtocol,
@@ -110,9 +111,15 @@ export type SendHandlerOf<
 > = (
   context: HandlerContext<SendRequestOf<V, M>, M, V>,
 ) => void | Promise<void>;
+/**
+ * A handler for every action without one of its own. It gets the payload as
+ * a JSON object and answers with an object, sent as JSON. `undefined` or
+ * `null` is sent as `{}`; `NOREPLY` sends nothing.
+ */
 export type WildcardHandler = (
-  context: HandlerContext,
-) => unknown | Promise<unknown>;
+  context: HandlerContext<JsonObject>,
+  // biome-ignore lint/suspicious/noConfusingVoidType: a declared handler that returns nothing is typed void
+) => HandlerResult<object | null | undefined | void>;
 /**
  * `handle()`'s arguments as its implementation reads them, whichever overload
  * was called: a wildcard handler, an action and its handler, or a version, an

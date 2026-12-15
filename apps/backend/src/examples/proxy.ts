@@ -44,11 +44,17 @@ proxy.on("connection", (identity, protocol) =>
 proxy.on("translationError", (err, _msg, ctx) =>
   console.error(`[proxy] ${ctx.identity}: ${err.message}`),
 );
-const adapter = new OcppWsIoAdapter({
-  port: PROXY_PORT,
-  protocols: ["ocpp1.6"],
+// The chargers' side is an OCPPServer of your own, so it takes the options
+// any server does. Here it admits one known charger; a real one checks the
+// password as on https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/security.
+const chargers = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+chargers.auth((ctx) => {
+  if (ctx.handshake.identity !== "CP-LEGACY") ctx.reject(404, "Unknown");
+  ctx.accept();
 });
-await proxy.listenOnAdapter(adapter);
+await proxy.listenOnAdapter(
+  new OcppWsIoAdapter({ port: PROXY_PORT, server: chargers }),
+);
 
 // 3. A 1.6 charger that only knows the proxy.
 const charger = new OCPPClient({

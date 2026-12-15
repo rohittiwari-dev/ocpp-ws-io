@@ -36,7 +36,11 @@ export interface CallErrorParts {
  * none.
  */
 export function callErrorFor(err: Error, detailed: boolean): CallErrorParts {
-  const fallbackDetails = detailed ? getErrorPlainObject(err, false) : {};
+  // getErrorPlainObject keeps only values JSON.stringify accepts, and the
+  // frame is sent with JSON.stringify.
+  const fallbackDetails: OCPPCallError[4] = detailed
+    ? (getErrorPlainObject(err, false) as OCPPCallError[4])
+    : {};
   if (
     err instanceof RPCGenericError ||
     (err as Partial<RPCError>).rpcErrorCode

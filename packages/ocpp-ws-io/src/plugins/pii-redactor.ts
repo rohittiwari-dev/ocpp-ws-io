@@ -1,5 +1,10 @@
 import type { MiddlewareFunction } from "../core/middleware.js";
-import type { MiddlewareContext, OCPPPlugin } from "../types/index.js";
+import type {
+  JsonObject,
+  JsonValue,
+  MiddlewareContext,
+  OCPPPlugin,
+} from "../types/index.js";
 
 export interface PiiRedactorOptions {
   /**
@@ -114,22 +119,15 @@ export function piiRedactorPlugin(options: PiiRedactorOptions): OCPPPlugin {
    * Uses deep cloning so original objects (if any) are protected,
    * but the middleware context will use this new redacted object.
    */
-  function redact(obj: unknown): unknown {
-    if (!obj || typeof obj !== "object") return obj;
+  function redact(value: JsonValue): JsonValue {
+    if (value === null || typeof value !== "object") return value;
+    return Array.isArray(value) ? value.map(redact) : redactObject(value);
+  }
 
-    if (Array.isArray(obj)) {
-      return obj.map(redact);
-    }
-
-    const redactedOutput: Record<string, unknown> = {};
+  function redactObject(obj: JsonObject): JsonObject {
+    const redactedOutput: JsonObject = {};
     for (const [k, v] of Object.entries(obj)) {
-      if (keys.has(k)) {
-        redactedOutput[k] = replacement;
-      } else if (v && typeof v === "object") {
-        redactedOutput[k] = redact(v);
-      } else {
-        redactedOutput[k] = v;
-      }
+      redactedOutput[k] = keys.has(k) ? replacement : redact(v);
     }
     return redactedOutput;
   }
@@ -141,27 +139,21 @@ export function piiRedactorPlugin(options: PiiRedactorOptions): OCPPPlugin {
     // 1. Redact Incoming Before Processing
     if (incoming) {
       if (ctx.type === "incoming_call" && ctx.params) {
-        ctx.params = redact(ctx.params);
+        ctx.params = redactObject(ctx.params);
       } else if (ctx.type === "incoming_result" && ctx.payload) {
-        ctx.payload = redact(ctx.payload);
+        ctx.payload = redactObject(ctx.payload);
       } else if (ctx.type === "incoming_error" && ctx.error) {
         // A CALLERROR carries its detail object in the last slot, which is
         // where a peer would echo back whatever it objected to.
         const [kind, id, code, description, details] = ctx.error;
-        ctx.error = [
-          kind,
-          id,
-          code,
-          description,
-          redact(details) as Record<string, unknown>,
-        ];
+        ctx.error = [kind, id, code, description, redactObject(details)];
       }
     }
 
     // 2. Redact Outgoing Before Processing
     if (outgoing) {
       if (ctx.type === "outgoing_call" && ctx.params) {
-        ctx.params = redact(ctx.params);
+        ctx.params = redactObject(ctx.params);
       } else if (ctx.type === "outgoing_result" && ctx.payload) {
         // Reached since outgoing_result was wired into the chain. Like the
         // outbound CALL above, this redacts the response *on the wire*, not a
@@ -171,7 +163,7 @@ export function piiRedactorPlugin(options: PiiRedactorOptions): OCPPPlugin {
         // errorCode and errorDescription, both protocol-defined strings with
         // nothing to redact. The `details` object, which could carry PII, is
         // not part of the context.
-        ctx.payload = redact(ctx.payload);
+        ctx.payload = redactObject(ctx.payload);
       }
     }
 

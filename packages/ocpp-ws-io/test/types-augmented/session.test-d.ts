@@ -1,5 +1,10 @@
 import { expectTypeOf } from "vitest";
-import { defineAuth, OCPPServer, type SessionValue } from "ocpp-ws-io";
+import {
+  defineAuth,
+  type OCPP201,
+  OCPPServer,
+  type SessionValue,
+} from "ocpp-ws-io";
 
 /**
  * T5e (D14): keys declared once on OCPPSession type every place a session is
@@ -12,6 +17,9 @@ declare module "ocpp-ws-io" {
     role: "admin" | "charger";
     // B26: an optional key was refused (TS2411).
     company?: string;
+    // BX3: a payload type was refused (TS2411): it was an interface, which no
+    // index signature accepts.
+    lastBoot?: OCPP201.BootNotificationRequest;
   }
 }
 
@@ -56,5 +64,18 @@ export function declaredKeysTakeUndefined(company: string | undefined) {
   });
   server.auth((ctx) => {
     ctx.accept({ session: { company, role: "charger" } });
+  });
+}
+
+export function payloadInSession() {
+  const server = new OCPPServer({ protocols: ["ocpp2.0.1"] });
+  server.on("client", (client) => {
+    client.handle("BootNotification", ({ params }) => {
+      client.session.lastBoot = params;
+      return { status: "Accepted", currentTime: "", interval: 300 };
+    });
+    expectTypeOf(client.session.lastBoot).toEqualTypeOf<
+      OCPP201.BootNotificationRequest | undefined
+    >();
   });
 }

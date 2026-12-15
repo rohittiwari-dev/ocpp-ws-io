@@ -16,6 +16,8 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP16Methods",
     sendMapName: "OCPP16SendMethods",
     protocol: "ocpp1.6",
+    namespace: "OCPP16",
+    typeAliases: true,
     // OCPP 1.6 §7's type names, which its schemas leave inline.
     inlineNames: {
       chargingProfile: "ChargingProfile",
@@ -72,6 +74,8 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP201Methods",
     sendMapName: "OCPP201SendMethods",
     protocol: "ocpp2.0.1",
+    namespace: "OCPP201",
+    typeAliases: true,
   },
   {
     key: "ocpp21",
@@ -79,6 +83,8 @@ export const LIBRARY_VERSIONS: VersionConfig[] = [
     mapName: "OCPP21Methods",
     sendMapName: "OCPP21SendMethods",
     protocol: "ocpp2.1",
+    namespace: "OCPP21",
+    typeAliases: true,
   },
 ];
 

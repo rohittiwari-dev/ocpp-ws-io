@@ -123,7 +123,7 @@ The `OCPPProtocolProxy` is an `EventEmitter`. It manages the lifecycle of connec
 | Option | Type | Required | Description |
 | :--- | :--- | :--- | :--- |
 | `upstreamEndpoint` | `string` | ✅ | WebSocket URL of the target CSMS |
-| `upstreamProtocol` | `string` | ✅ | OCPP version the CSMS expects (e.g., `"ocpp2.1"`) |
+| `upstreamProtocol` | `OCPPProtocol` | ✅ | OCPP version the CSMS expects (e.g., `"ocpp2.1"`). A misspelled version is a type error |
 | `sessionStore` | `ISessionStore` | ❌ | Custom session store (defaults to `InMemorySessionStore`) |
 | `sessionTtlMs` | `number` | ❌ | How long a charger's session is kept after it disconnects (default `604800000`, a week). `0` clears it at once; `Infinity` never clears it. See [Across reconnects](#across-reconnects) |
 | `middlewares` | `ProxyMiddleware[]` | ❌ | Array of middleware functions |
@@ -167,6 +167,42 @@ await proxy.listenOnAdapter(adapter);
 console.log("Proxy listening on port 9001");
 // 1.6 chargers connect to ws://proxy-host:9001
 // Proxy translates and forwards to CSMS at ws://your-csms:9000
+```
+
+<Callout type="warn">
+  The adapter's own server has no authentication, TLS or limits, and it logs to stdout. For
+  chargers on a network you do not control, pass your own `OCPPServer` as `server`
+  instead of `protocols`. Configure it as any other server: the
+  [security profiles](/docs/ocpp-ws-io/security), `server.auth()`, `rateLimit`, logging
+  and plugins. Its `protocols` are the versions chargers may connect with, and the adapter
+  closes it with `proxy.close()`.
+</Callout>
+
+```typescript title="proxy.ts"
+import { createHash, timingSafeEqual } from "node:crypto";
+import { OCPPServer, SecurityProfile } from "ocpp-ws-io";
+import { OcppWsIoAdapter } from "ocpp-ws-io/proxy";
+
+const sha256 = (value: Buffer) => createHash("sha256").update(value).digest();
+
+// Basic Auth, with the identity as the username.
+const chargers = new OCPPServer({
+  protocols: ["ocpp1.6"],
+  securityProfile: SecurityProfile.BASIC_AUTH,
+});
+chargers.auth(async (ctx) => {
+  const station = await db.findStation(ctx.handshake.identity);
+  if (!station) return ctx.reject(404, "Unknown charging station");
+  if (
+    !ctx.handshake.password ||
+    !timingSafeEqual(sha256(ctx.handshake.password), sha256(Buffer.from(station.password)))
+  ) {
+    return ctx.reject(401, "Invalid credentials");
+  }
+  ctx.accept();
+});
+
+await proxy.listenOnAdapter(new OcppWsIoAdapter({ port: 9001, server: chargers }));
 ```
 
 </Step>

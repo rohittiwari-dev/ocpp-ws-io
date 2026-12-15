@@ -8,8 +8,9 @@
  * OCPP Charging Profile differences by version:
  *   - 1.6:   `chargingProfileId`, `ChargePointMaxProfile`, single `chargingSchedule` object
  *   - 2.0.1: `id`, `ChargingStationMaxProfile`, `chargingSchedule` is an ARRAY,
- *             transactionId is a string, new `salesTariff` and `powerTolerance` fields
+ *             transactionId is a string, new `salesTariff` field
  *   - 2.1:   extends 2.0.1 with ISO 15118-20 V2G discharge profiles (`dischargeLimit`)
+ *             and `powerTolerance` on the schedule
  */
 
 import { floorToPlaces } from "./rounding.js";
@@ -202,8 +203,6 @@ export interface Ocpp201ChargingSchedule {
   chargingRateUnit: "W" | "A";
   chargingSchedulePeriod: Ocpp201ChargingSchedulePeriod[];
   minChargingRate?: number;
-  /** Optional: power tolerance ±% around the limit */
-  powerTolerance?: number;
 }
 
 export interface Ocpp201ChargingSchedulePeriod {
@@ -317,6 +316,8 @@ export interface Ocpp21ChargingSchedulePeriod
 export interface Ocpp21ChargingSchedule
   extends Omit<Ocpp201ChargingSchedule, "chargingSchedulePeriod"> {
   chargingSchedulePeriod: Ocpp21ChargingSchedulePeriod[];
+  /** Optional: power tolerance ±% around the limit. 2.1 only. */
+  powerTolerance?: number;
 }
 
 export interface Ocpp21ChargingProfile

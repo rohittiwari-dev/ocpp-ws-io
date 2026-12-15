@@ -109,7 +109,7 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 ### 2. Message Interception & Observability
 | Hook | Signature | Description |
 | :--- | :--- | :--- |
-| `onBeforeReceive` | `(client, rawData)` | Intercept raw incoming buffer *before* parsing. Return `false` to drop. |
+| `onBeforeReceive` | `(client, rawData)` | Intercept the frame *before* parsing. `rawData` is the socket's `RawData` (a `Buffer` for a text frame). Return `false` to drop. |
 | `onBeforeSend` | `(client, message)` | Intercept outgoing tuple *before* serialization. Return `false` to block. |
 | `onMessage` | `(client, payload)` | Unified observability event for both sent (`OUT`) and received (`IN`) message tuples. |
 
@@ -117,7 +117,7 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 | Hook | Signature | Description |
 | :--- | :--- | :--- |
 | `onBadMessage` | `(client, raw, err)` | Malformed or non-JSON message received. |
-| `onValidationFailure`| `(client, msg, err)` | Message failed JSON Schema validation (strict mode). |
+| `onValidationFailure`| `(client, msg, err)` | A payload failed JSON Schema validation (strict mode). `msg` is that payload, a `JsonObject`. |
 | `onHandlerError` | `(client, method, err)` | User-provided CALL handler threw an exception. |
 | `onError` | `(client, err)` | Core WebSocket transport error. |
 
@@ -126,7 +126,7 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 | :--- | :--- | :--- |
 | `onSecurityEvent` | `(evt)` | Audit-ready security events (e.g. rate limit hit, auth failed, anomalies). |
 | `onAuthFailed` | `(handshake, code, msg)` | Connection rejected during the handshake/authorization phase. |
-| `onRateLimitExceeded`| `(client, raw)` | Message dropped because internal rate limit thresholds were exceeded. |
+| `onRateLimitExceeded`| `(client, raw)` | Message dropped because internal rate limit thresholds were exceeded. `raw` is the frame's text, or the parsed frame (a `JsonValue`) when `rateLimit.methods` parsed it. |
 | `onTLSUpdate` | `(tlsOpts)` | TLS certificates are hot-reloaded by the server. |
 
 ### 5. Telemetry & Infrastructure

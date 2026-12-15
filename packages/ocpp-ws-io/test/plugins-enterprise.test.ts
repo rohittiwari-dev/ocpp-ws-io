@@ -29,7 +29,7 @@ describe("messageDedupPlugin", () => {
     const client = { identity: "CP-1" } as any;
     const rawData = JSON.stringify([2, "msg-001", "Heartbeat", {}]);
 
-    const result = await plugin.onBeforeReceive!(client, rawData);
+    const result = await plugin.onBeforeReceive!(client, Buffer.from(rawData));
     expect(result).toBeUndefined(); // undefined = continue
 
     // Verify ioredis-style positional args
@@ -53,7 +53,7 @@ describe("messageDedupPlugin", () => {
     const client = { identity: "CP-1" } as any;
     const rawData = JSON.stringify([2, "msg-dup", "StatusNotification", {}]);
 
-    const result = await plugin.onBeforeReceive!(client, rawData);
+    const result = await plugin.onBeforeReceive!(client, Buffer.from(rawData));
     expect(result).toBe(false); // false = drop
     expect(warnSpy).toHaveBeenCalledWith(
       expect.stringContaining("Dropping duplicate"),
@@ -71,7 +71,7 @@ describe("messageDedupPlugin", () => {
     const client = { identity: "CP-2" } as any;
     const rawData = JSON.stringify([2, "msg-002", "BootNotification", {}]);
 
-    const result = await plugin.onBeforeReceive!(client, rawData);
+    const result = await plugin.onBeforeReceive!(client, Buffer.from(rawData));
     expect(result).toBeUndefined();
 
     // Verify node-redis v4 options-style call
@@ -92,7 +92,7 @@ describe("messageDedupPlugin", () => {
     const client = { identity: "CP-FAIL" } as any;
     const rawData = JSON.stringify([2, "msg-003", "Heartbeat", {}]);
 
-    const result = await plugin.onBeforeReceive!(client, rawData);
+    const result = await plugin.onBeforeReceive!(client, Buffer.from(rawData));
     expect(result).toBeUndefined(); // fail-open = continue
     expect(errorSpy).toHaveBeenCalled();
   });
@@ -103,7 +103,7 @@ describe("messageDedupPlugin", () => {
 
     const result = await plugin.onBeforeReceive!(
       { identity: "CP-X" } as any,
-      "not-json{{{",
+      Buffer.from("not-json{{{"),
     );
     expect(result).toBeUndefined();
     expect(redis.set).not.toHaveBeenCalled();

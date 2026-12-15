@@ -94,21 +94,9 @@ export type MessageType = (typeof MessageType)[keyof typeof MessageType];
 
 export type OCPPCall<T = unknown> = [2, string, string, T];
 export type OCPPCallResult<T = unknown> = [3, string, T];
-export type OCPPCallError = [
-  4,
-  string,
-  string,
-  string,
-  Record<string, unknown>,
-];
+export type OCPPCallError = [4, string, string, string, JsonObject];
 /** OCPP 2.1: sent back when a received CALLRESULT could not be processed. */
-export type OCPPCallResultError = [
-  5,
-  string,
-  string,
-  string,
-  Record<string, unknown>,
-];
+export type OCPPCallResultError = [5, string, string, string, JsonObject];
 /** OCPP 2.1: an unconfirmed message that is never answered. */
 export type OCPPSend<T = unknown> = [6, string, string, T];
 export type OCPPMessage<T = unknown> =

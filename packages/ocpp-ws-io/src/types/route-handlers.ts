@@ -4,12 +4,15 @@
  * Node's types, and the browser entry's declarations use `handlers.ts`.
  */
 import type { AllMethodNames } from "../generated/index.js";
+import type { HandlerResult } from "./exact-keys.js";
 import type { HandleArgs, HandlerContext } from "./handlers.js";
+import type { JsonObject } from "./json.js";
 import type {
   AnyOCPPProtocol,
   KnownProtocol,
   OCPPProtocol,
   RequestOf,
+  ResponseOf,
 } from "./protocol.js";
 
 export interface RouterHandlerContext<
@@ -55,9 +58,30 @@ type PerVersionRouterContext<
     ? RouterHandlerContext<RequestOf<V, M>, P, M, V>
     : never
   : never;
-/** A route's wildcard handler: its context has the connection, typed for P. */
+/**
+ * A route handler for action M on version V: HandlerOf with the connection.
+ * P is the route's protocols and types `client`; it defaults to V. A handler
+ * for one version on a route for several names the route's protocols:
+ * `RouteHandlerOf<"ocpp1.6", "StartTransaction", "ocpp1.6" | "ocpp2.0.1">`.
+ * With several versions as V, it registers without a version, and checking
+ * `protocol` narrows `params`.
+ */
+export type RouteHandlerOf<
+  V extends OCPPProtocol,
+  M extends AllMethodNames<V>,
+  P extends AnyOCPPProtocol = V,
+> = (
+  context: PerVersionRouterContext<V, P, M>,
+) => HandlerResult<ResponseOf<V, M>>;
+/**
+ * A route's wildcard handler: its context has the connection, typed for P.
+ * It answers as a client's wildcard handler does (`WildcardHandler`).
+ */
 export type RouterWildcardHandler<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
-  (context: RouterHandlerContext<unknown, P>) => unknown | Promise<unknown>;
+  (
+    context: RouterHandlerContext<JsonObject, P>,
+    // biome-ignore lint/suspicious/noConfusingVoidType: a declared handler that returns nothing is typed void
+  ) => HandlerResult<object | null | undefined | void>;
 /**
  * A route's `handle()` arguments: its handlers' contexts have the connection.
  * An action's handler takes `never` params, as in HandleArgs.

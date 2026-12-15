@@ -9,6 +9,7 @@ import type {
   SendToClientArgs,
   VersionNamedSendArgs,
 } from "../types/handlers.js";
+import type { JsonObject } from "../types/json.js";
 import type { LoggerLike } from "../types/logger.js";
 import type { OCPPPlugin, UnroutableCall } from "../types/plugins.js";
 import type { AnyOCPPProtocol, KnownProtocol } from "../types/protocol.js";
@@ -521,7 +522,7 @@ export function handleUnicastMessage<P extends AnyOCPPProtocol>(
         code?: string;
         name?: string;
         message?: string;
-        details?: Record<string, unknown>;
+        details?: JsonObject;
       };
     };
     if (asResponse.__type === "callResult" && asResponse.correlationId) {
@@ -691,7 +692,7 @@ export async function publishRemoteResult<P extends AnyOCPPProtocol>(
       code?: string;
       name?: string;
       message?: string;
-      details?: Record<string, unknown>;
+      details?: JsonObject;
     };
   },
 ): Promise<void> {

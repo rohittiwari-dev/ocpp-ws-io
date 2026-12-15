@@ -60,18 +60,18 @@ export type {
 } from "./generated/index.js";
 // The named payload and enum types of each version. Names repeat across
 // versions with different members, so each version is its own namespace.
-export type * as OCPP16 from "./generated/ocpp16.js";
 export type {
+  OCPP16,
   OCPP16Methods,
   OCPP16SendMethods,
 } from "./generated/ocpp16.js";
-export type * as OCPP21 from "./generated/ocpp21.js";
 export type {
+  OCPP21,
   OCPP21Methods,
   OCPP21SendMethods,
 } from "./generated/ocpp21.js";
-export type * as OCPP201 from "./generated/ocpp201.js";
 export type {
+  OCPP201,
   OCPP201Methods,
   OCPP201SendMethods,
 } from "./generated/ocpp201.js";
@@ -140,6 +140,7 @@ export {
   type MessageIdGenerator,
   type MessageIdValidator,
   MessageType,
+  type MiddlewareContext,
   NOREPLY,
   type NoReplyCallOptions,
   type OCPPCall,
@@ -154,8 +155,11 @@ export {
   type OCPPSession,
   type PersistedSession,
   type RateLimitOptions,
+  type RouteHandlerOf,
   type RouterConfig,
+  type RouterHandlerContext,
   type RPCErrorCode,
+  type RpcMiddleware,
   type SecurityEvent,
   SecurityProfile,
   type SendHandlerOf,

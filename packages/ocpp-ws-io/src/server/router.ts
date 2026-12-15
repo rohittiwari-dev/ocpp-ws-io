@@ -207,6 +207,14 @@ export class OCPPRouter<
    */
   _onConfig?: (protocols: readonly string[] | undefined) => void;
 
+  /**
+   * The handle() calls, applied in order by one `client` listener, so a
+   * route with many handlers stays under Node's listener warning (N1). Typed
+   * without P: a field typed by P would stop `OCPPServer<"ocpp1.6">` fitting
+   * the plain `OCPPServer`.
+   */
+  private readonly _handlers: Array<(client: AnyOCPPServerClient) => void> = [];
+
   constructor(
     patterns?: Array<string | RegExp>,
     middlewares?: ConnectionMiddleware[],
@@ -385,8 +393,17 @@ export class OCPPRouter<
   handle(handler: RouterWildcardHandler<P>): this;
 
   handle(...args: RouteHandleArgs<P>): this {
-    this.on("client", (client) => {
-      (client as HandlesByArgs).handle(...forConnection(args, client));
+    if (this._handlers.length === 0) {
+      this.on("client", (client) => {
+        this._handlers.forEach((apply) => {
+          apply(client);
+        });
+      });
+    }
+    this._handlers.push((client) => {
+      // Called only by the listener above, with this route's connection.
+      const connection = client as OCPPServerClient<P>;
+      (connection as HandlesByArgs).handle(...forConnection(args, connection));
     });
     return this;
   }

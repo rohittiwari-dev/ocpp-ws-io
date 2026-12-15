@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { cpus } from "node:os";
 import { resolve } from "node:path";
 import { Worker } from "node:worker_threads";
+import type { JsonValue } from "../types/json.js";
 
 // ─── Worker Pool for Off-Thread JSON Parsing ────────────────────
 //
@@ -36,7 +37,7 @@ interface PendingTask {
 }
 
 export interface ParseResult {
-  message: unknown;
+  message: JsonValue;
 }
 
 export class WorkerPool {
@@ -87,7 +88,7 @@ export class WorkerPool {
 
     worker.on(
       "message",
-      (response: { id: number; message?: unknown; error?: string }) => {
+      (response: { id: number; message?: JsonValue; error?: string }) => {
         const task = this._pending.get(response.id);
         if (!task) return;
         if (task.timer) clearTimeout(task.timer);

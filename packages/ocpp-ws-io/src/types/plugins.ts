@@ -1,7 +1,9 @@
 /** Plugins and their hooks. */
+import type { RawData } from "ws";
 import type { CallOptions } from "./calls.js";
 import type { MessageEventPayload, SecurityEvent } from "./events.js";
 import type { HandshakeInfo } from "./handshake.js";
+import type { JsonObject, JsonValue } from "./json.js";
 import type { AnyOCPPProtocol, OCPPMessage } from "./protocol.js";
 import type { OCPPServerStats, ServerOptions } from "./server.js";
 import type { TLSOptions } from "./transport.js";
@@ -132,7 +134,8 @@ export interface OCPPPlugin<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    */
   onBeforeReceive?(
     client: import("../server/server-client.js").OCPPServerClient<P>,
-    rawData: unknown,
+    /** The frame as the socket received it, before it is parsed. */
+    rawData: RawData,
   ): undefined | boolean | Promise<undefined | boolean>;
   /**
    * Called before a message is transmitted on the wire.
@@ -159,13 +162,15 @@ export interface OCPPPlugin<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   /** Schema validation failure (strictMode) */
   onValidationFailure?(
     client: import("../server/server-client.js").OCPPServerClient<P>,
-    message: unknown,
+    /** The payload that failed its schema. */
+    message: JsonObject,
     error: Error,
   ): void | Promise<void>;
   /** Message dropped or client disconnected due to rate limiting */
   onRateLimitExceeded?(
     client: import("../server/server-client.js").OCPPServerClient<P>,
-    rawData: unknown,
+    /** The frame's text, or the parsed frame when per-method limits parsed it. */
+    rawData: JsonValue,
   ): void | Promise<void>;
   /** User handler threw an error during CALL processing */
   onHandlerError?(

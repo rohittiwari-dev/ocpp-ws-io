@@ -9,6 +9,7 @@ import {
   type SessionData,
   type StrictModeMethodsFor,
 } from "../types/index.js";
+import type { JsonValue } from "../types/json.js";
 import type { WorkerPool } from "./worker-pool.js";
 
 /**
@@ -342,7 +343,8 @@ export class OCPPServerClient<
     // `rateLimit.methods` alongside `workerThreads` left the pool allocated
     // and permanently idle while every frame parsed on the event loop.
     const needsMethod = !!limits?.methods;
-    let parsed: unknown;
+    // Read only when didParse is set.
+    let parsed: JsonValue = null;
     let didParse = false;
 
     if (this._workerPool) {
@@ -386,7 +388,10 @@ export class OCPPServerClient<
     if (needsMethod) {
       let method: string | undefined;
       if (didParse && Array.isArray(parsed) && parsed[0] === 2) {
-        method = parsed[2];
+        // The key the lookup has always used: the action's string form. A
+        // frame whose action is not a string is refused after this check.
+        const action = parsed[2];
+        method = action ? String(action) : undefined;
       }
       if (!this._checkRateLimit(method)) {
         this._handleRateLimitExceeded(didParse ? parsed : data.toString());
@@ -402,7 +407,7 @@ export class OCPPServerClient<
     this._onMessage(data);
   }
 
-  private _handleRateLimitExceeded(rawData: unknown): void {
+  private _handleRateLimitExceeded(rawData: JsonValue): void {
     const limits = this._options.rateLimit!;
     const action = limits.onLimitExceeded || "ignore";
 

@@ -19,8 +19,6 @@ const SERVER_CLOSE_MS = 5_000;
 const http = createServer(async (req, res) => {
   try {
     if (req.url === "/board" || req.url?.startsWith("/board/")) {
-      // The handler expects the URL as Express passes it to a mounted app: without /board.
-      req.url = req.url.slice("/board".length) || "/";
       return void (await board.handler(req, res));
     }
     if (await handleRest(req, res, csms)) return;

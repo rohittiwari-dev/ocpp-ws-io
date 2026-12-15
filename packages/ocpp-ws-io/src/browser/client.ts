@@ -131,7 +131,11 @@ function callErrorFor(
   err: Error,
   detailed: boolean,
 ): { code: string; description: string; details: OCPPCallError[4] } {
-  const fallbackDetails = detailed ? getErrorPlainObject(err, false) : {};
+  // getErrorPlainObject keeps only values JSON.stringify accepts, and the
+  // frame is sent with JSON.stringify.
+  const fallbackDetails: OCPPCallError[4] = detailed
+    ? (getErrorPlainObject(err, false) as OCPPCallError[4])
+    : {};
   if (
     err instanceof RPCGenericError ||
     (err as Partial<RPCError>).rpcErrorCode
@@ -157,7 +161,7 @@ function callErrorFor(
 /** A call held by `offlineQueue` until the connection opens. */
 interface OfflineCall {
   method: string;
-  params: unknown;
+  params: JsonObject;
   options: CallOptions | NoReplyCallOptions;
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;
@@ -712,21 +716,6 @@ export class BrowserOCPPClient<
   ): Promise<void>;
 
   /**
-   * Call a version-specific typed method — `call("ocpp1.6", "BootNotification", {...})`.
-   * Provides full type inference for params and response based on the OCPP version.
-   */
-  async call<
-    V extends KnownProtocol<P>,
-    M extends AllMethodNames<V>,
-    T extends RequestOf<V, M>,
-  >(
-    version: V,
-    method: CheckedAction<M, RequestOf<V, M>, T>,
-    params: T,
-    options?: CallOptions,
-  ): Promise<OCPPResponseType<V, M>>;
-
-  /**
    * Send a CALL without waiting for its answer — `{ noReply: true }`. Resolves
    * with `undefined` once the frame is handed to the socket; see
    * {@link NoReplyCallOptions}.
@@ -783,9 +772,25 @@ export class BrowserOCPPClient<
     options?: CallOptions,
   ): Promise<TResult>;
 
+  /**
+   * Call a version-specific typed method — `call("ocpp1.6", "BootNotification", {...})`.
+   * Provides full type inference for params and response based on the OCPP version.
+   */
+  async call<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M>>;
+
   async call(...args: unknown[]): Promise<unknown> {
     let method: string;
-    let params: unknown;
+    // call()'s overloads take the payload as an object, which is sent as JSON.
+    let params: JsonObject;
     let options: CallOptions | NoReplyCallOptions;
 
     // A version-named call has its action, a string, where the other form has
@@ -793,12 +798,12 @@ export class BrowserOCPPClient<
     if (typeof args[0] === "string" && typeof args[1] === "string") {
       // call(version, method, params?, options?)
       method = args[1] as string;
-      params = args[2] ?? {};
+      params = (args[2] ?? {}) as JsonObject;
       options = (args[3] as CallOptions | NoReplyCallOptions) ?? {};
     } else {
       // call(method, params?, options?)
       method = args[0] as string;
-      params = args[1] ?? {};
+      params = (args[1] ?? {}) as JsonObject;
       options = (args[2] as CallOptions | NoReplyCallOptions) ?? {};
     }
 
@@ -865,7 +870,7 @@ export class BrowserOCPPClient<
 
   private async _sendCall(
     method: string,
-    params: unknown,
+    params: JsonObject,
     options: CallOptions | NoReplyCallOptions,
   ): Promise<unknown> {
     const msgId = options.idempotencyKey ?? this._generateMessageId();
@@ -1033,7 +1038,8 @@ export class BrowserOCPPClient<
       type: "outgoing_call",
       messageId,
       method,
-      params,
+      // send() takes the payload as an object, which is sent as JSON.
+      params: params as JsonObject,
       options: {},
       unconfirmed: true,
     };
@@ -1061,11 +1067,7 @@ export class BrowserOCPPClient<
   private _wrapOutgoing(
     ctx: Extract<MiddlewareContext, { type: "outgoing_call" }>,
   ): WireCall | Promise<WireCall> {
-    // Sent as JSON, so it is JSON whatever the middleware typed it as.
-    const call: WireCall = {
-      method: ctx.method,
-      params: ctx.params as JsonValue,
-    };
+    const call: WireCall = { method: ctx.method, params: ctx.params };
     // Without a wrap, nothing is awaited, so the send is not delayed.
     return ctx.wrap ? ctx.wrap(call) : call;
   }
@@ -1218,20 +1220,23 @@ export class BrowserOCPPClient<
       case MessageType.CALL: {
         // Tracked until answered, so close() with awaitPending lets the
         // answer out. _handleIncomingCall settles every error itself.
-        const answering = this._handleIncomingCall(message as OCPPCall);
+        // frameFormatError checked above that the payload is a JSON object.
+        const answering = this._handleIncomingCall(
+          message as OCPPCall<JsonObject>,
+        );
         this._answering.add(answering);
         const forget = () => this._answering.delete(answering);
         answering.then(forget, forget);
         break;
       }
       case MessageType.SEND:
-        this._handleIncomingSend(message as OCPPSend);
+        this._handleIncomingSend(message as OCPPSend<JsonObject>);
         break;
       case MessageType.CALLRESULTERROR:
         this._handleCallResultError(message as OCPPCallResultError);
         break;
       case MessageType.CALLRESULT:
-        this._handleCallResult(message as OCPPCallResult);
+        this._handleCallResult(message as OCPPCallResult<JsonObject>);
         break;
       case MessageType.CALLERROR:
         this._handleCallError(message as OCPPCallError);
@@ -1251,7 +1256,9 @@ export class BrowserOCPPClient<
    * OCPP 2.1 SEND: routed to the action's handler like a CALL, but nothing is
    * ever sent back, neither a result nor an error (Part 4 §4.2.4).
    */
-  private async _handleIncomingSend(message: OCPPSend): Promise<void> {
+  private async _handleIncomingSend(
+    message: OCPPSend<JsonObject>,
+  ): Promise<void> {
     const [, msgId, method, params] = message;
     const ctx: MiddlewareContext = {
       type: "incoming_call",
@@ -1283,7 +1290,7 @@ export class BrowserOCPPClient<
             ctxvals.method,
             ctxvals.messageId,
             (signal) => {
-              const context: HandlerContext = {
+              const context: HandlerContext<JsonObject> = {
                 messageId: ctxvals.messageId,
                 method: ctxvals.method,
                 protocol: this._protocol,
@@ -1322,7 +1329,9 @@ export class BrowserOCPPClient<
     this.emit("callResultError", message);
   }
 
-  private async _handleIncomingCall(message: OCPPCall): Promise<void> {
+  private async _handleIncomingCall(
+    message: OCPPCall<JsonObject>,
+  ): Promise<void> {
     const [, msgId, method, params] = message;
     // The socket this call came in on: its answer goes there or nowhere.
     const ws = this._ws;
@@ -1385,7 +1394,7 @@ export class BrowserOCPPClient<
           ctxvals.method,
           ctxvals.messageId,
           (signal) => {
-            const context: HandlerContext = {
+            const context: HandlerContext<JsonObject> = {
               messageId: ctxvals.messageId,
               method: ctxvals.method,
               protocol: this._protocol,
@@ -1498,7 +1507,9 @@ export class BrowserOCPPClient<
     pending.reject(err);
   }
 
-  private async _handleCallResult(message: OCPPCallResult): Promise<void> {
+  private async _handleCallResult(
+    message: OCPPCallResult<JsonObject>,
+  ): Promise<void> {
     const [, msgId, result] = message;
 
     if (!this._pendingCalls.has(msgId)) {

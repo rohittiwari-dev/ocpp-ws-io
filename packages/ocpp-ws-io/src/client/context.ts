@@ -15,6 +15,7 @@ import type {
   TypedEventEmitter,
 } from "../types/events.js";
 import type { CallHandler, WildcardHandler } from "../types/handlers.js";
+import type { JsonObject } from "../types/json.js";
 import type { LoggerLike } from "../types/logger.js";
 import type { MiddlewareContext } from "../types/middleware.js";
 import type {
@@ -74,8 +75,8 @@ export interface InboundContext extends MessageIdRules {
   recordActivity(): void;
   /** Wait out the startup window for a handler to be registered. */
   awaitHandlerGrace(): Promise<void>;
-  validateInbound(method: string, params: unknown, kind: SchemaKind): void;
-  validateOutbound(method: string, params: unknown, kind: SchemaKind): void;
+  validateInbound(method: string, params: JsonObject, kind: SchemaKind): void;
+  validateOutbound(method: string, params: JsonObject, kind: SchemaKind): void;
   /** The onBeforeSend veto; false keeps the frame from being sent. */
   invokeBeforeSend(message: OCPPMessage): boolean | Promise<boolean>;
   safeSend(
@@ -119,7 +120,7 @@ export type ResolvedClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
 /** A call made while offline, sent once the client connects. */
 export interface OfflineCall {
   method: string;
-  params: unknown;
+  params: JsonObject;
   options: CallOptions | NoReplyCallOptions;
   resolve: (value: unknown) => void;
   reject: (reason: unknown) => void;

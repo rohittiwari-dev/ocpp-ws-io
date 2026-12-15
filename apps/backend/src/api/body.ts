@@ -38,13 +38,18 @@ export function stringField(
   return typeof value === "string" ? value : fallback;
 }
 
-/** A whole-number field, or the fallback. */
+/**
+ * A whole-number field, given as a number or as a string that holds one
+ * (/api/transactions lists every id as a string), or the fallback.
+ */
 export function intField(
   body: JsonObject,
   key: string,
   fallback: number,
 ): number {
-  const value = body[key];
+  const raw = body[key];
+  const value =
+    typeof raw === "string" && raw.trim() !== "" ? Number(raw) : raw;
   return typeof value === "number" && Number.isInteger(value)
     ? value
     : fallback;
@@ -61,8 +66,11 @@ export function oneOf<const T extends string>(
   return allowed.find((item) => item === value) ?? fallback;
 }
 
-// BX3: OCPP payloads and the library's result types are interfaces, which JsonValue
-// does not accept, so this takes any value JSON.stringify can write.
+/**
+ * Answers with a JSON body. Not every reply is a JsonValue: OCPPServerStats
+ * holds Node's MemoryUsage, and a connection's `protocol` can be undefined
+ * (BX4). So this takes any value JSON.stringify writes.
+ */
 export function sendJson<T>(
   res: ServerResponse,
   status: number,

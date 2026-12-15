@@ -4,6 +4,7 @@ import type {
   RPCErrorCode,
   SessionData,
 } from "../types/index.js";
+import type { JsonObject } from "../types/json.js";
 import type { RPCError } from "./errors.js";
 import * as errors from "./errors.js";
 
@@ -27,7 +28,7 @@ export function createId(): string {
 export function createRPCError(
   code: RPCErrorCode | (string & {}),
   message?: string,
-  details: Record<string, unknown> = {},
+  details: JsonObject = {},
 ): RPCError {
   switch (code) {
     case "GenericError":

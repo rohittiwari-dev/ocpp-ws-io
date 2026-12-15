@@ -63,6 +63,10 @@ two error phases. Every phase carries `messageId`, `method` and the fields below
 | `incoming_error`   | `error` (`OCPPCallError`)        | A CALLERROR answers a call you made                     |
 | `outgoing_error`   | `errorCode`, `errorDescription`  | Your handler threw, before the CALLERROR is written     |
 
+`params` and `payload` are `JsonObject`s. An incoming frame is checked to be one before
+middleware runs, and what goes out is sent as JSON, so a middleware that assigns them
+assigns a JSON object.
+
 `method` on the two incoming response phases is correlated from the pending call — the
 wire message does not carry it. The same is true outbound: a CALLRESULT is
 `[3, messageId, payload]` and a CALLERROR is `[4, id, code, description, details]`, so
@@ -144,6 +148,21 @@ const validationMiddleware = defineRpcMiddleware(async (ctx, next) => {
 });
 
 client.use(validationMiddleware);
+```
+
+To type a middleware by name, in a module of its own, use `RpcMiddleware`; `MiddlewareContext` is its context. Both are exported from `ocpp-ws-io` and `ocpp-ws-io/browser`:
+
+```typescript title="middleware/slow-call.ts"
+import type { RpcMiddleware } from "ocpp-ws-io";
+
+export const slowCallWarning: RpcMiddleware = async (ctx, next) => {
+  const started = Date.now();
+  const result = await next();
+  if (ctx.type === "incoming_call" && Date.now() - started > 1000) {
+    console.warn(`${ctx.method} took ${Date.now() - started} ms`);
+  }
+  return result;
+};
 ```
 
 ### What a call's middleware returns

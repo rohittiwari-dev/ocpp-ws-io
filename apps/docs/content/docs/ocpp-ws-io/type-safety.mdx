@@ -162,7 +162,7 @@ server.route('/ocpp/:identity').handle(Action.StatusNotification, (ctx) => {
 
 To answer each version in its own shape, register one handler per version with its version: `client.handle('ocpp1.6', 'Reset', onReset)`. There, `ctx.protocol` is that one version.
 
-A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action.
+A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
 
 ## Modular apps
 
@@ -173,11 +173,14 @@ The types are the same in one file and across modules. Each helper takes the ver
 | `HandlerOf<V, M>` | A handler for action `M` on version `V`. With several versions, it registers without a version, and checking `protocol` narrows `params` |
 | `SendHandlerOf<V, M>` | A handler for a SEND message, such as OCPP 2.1's `NotifyPeriodicEventStream` |
 | `HandlerContextOf<V, M>` | A handler's context, for a function the handler calls. With several versions, checking `protocol` narrows `params` |
+| `RouteHandlerOf<V, M, P>` | A route handler that uses `ctx.client`, the connection. `P` is the route's protocols and types `client`; it defaults to `V`. `RouterHandlerContext` names its context |
 | `OCPP16`, `OCPP201`, `OCPP21` | Each version's named request, response and enum types, such as `OCPP201.ChargingProfileType` |
 | `RPCErrorCode` | The CALLERROR codes, in both spellings. `createRPCError()` suggests them |
 | `createRouter(...).config({ protocols })` | A route in its own module, typed for the versions it accepts. The route negotiates only those, so its handlers never get another version |
 | `ServerListener<E, P>`, `ClientListener<E>` | An event listener in its own module |
 | `BrowserClientListener<E>` (from `ocpp-ws-io/browser`) | A `BrowserOCPPClient` event listener in its own module. `open` and `error` get the browser's `Event`, which has no error message |
+
+A module can export what the types infer, also when your project emits declarations (`declaration: true`). TypeScript names each payload through its version, such as `OCPP16.ResetResponse`.
 
 ```typescript title="handlers/authorize.ts"
 import type { HandlerContextOf, HandlerOf } from 'ocpp-ws-io';
@@ -358,7 +361,7 @@ server.on('client', client => {
 
 Session values are JSON, a `Date` or `undefined`, at any depth (`SessionValue`). The cluster adapter stores them as JSON: a `Date` as its ISO string, which another node reads back as a string. A function or a class instance is a type error, also under a key you do not declare (such keys take any `SessionValue`). Keep other per-connection data in a `Map` keyed by `client.identity`.
 
-A key may hold `undefined`, for a value one charger has and another does not: `ctx.state.company = company` with a `string | undefined` compiles, and the cluster adapter stores the session without that key. Each step is spread over the one before, so a later `undefined` replaces an earlier value: `ctx.accept({ session: { company: undefined } })` clears what middleware set. A key may be declared optional (`company?: string`), and a key you do not declare reads as `SessionValue`. Declare a nested object with `type`, not `interface`: a declared key must fit the session's JSON index signature, which TypeScript does not give an interface.
+A key may hold `undefined`, for a value one charger has and another does not: `ctx.state.company = company` with a `string | undefined` compiles, and the cluster adapter stores the session without that key. Each step is spread over the one before, so a later `undefined` replaces an earlier value: `ctx.accept({ session: { company: undefined } })` clears what middleware set. A key may be declared optional (`company?: string`), and a key you do not declare reads as `SessionValue`. Declare a nested object with `type`, not `interface`: a declared key must fit the session's JSON index signature, which TypeScript does not give an interface. The OCPP payload types are `type` aliases, so a payload fits: `lastBoot?: OCPP201.BootNotificationRequest`.
 
 ### Without declaring `OCPPSession`
 

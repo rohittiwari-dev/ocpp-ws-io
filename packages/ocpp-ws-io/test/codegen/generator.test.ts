@@ -35,11 +35,11 @@ describe("type generator", () => {
     const v16 = LIBRARY_VERSIONS[0]!;
     const schema = readSchema(v16.file);
     const code = generateVersionFile(v16, extractMethods(schema));
-    expect(code).toContain("export interface IdTagInfo {");
+    expect(code).toContain("export type IdTagInfo = {");
     expect(code).toContain("  idTagInfo: IdTagInfo;");
     expect(code).toContain("  meterValue: MeterValue[];");
     expect(code).toContain("  transactionData?: MeterValue[];");
-    expect(code.match(/export interface MeterValue \{/g)).toHaveLength(1);
+    expect(code.match(/export type MeterValue = \{/g)).toHaveLength(1);
   });
 
   it("names inline enums as OCPP 1.6 §7 does (TY14)", () => {
@@ -122,6 +122,93 @@ describe("type generator", () => {
       "utf8",
     ).replace(/\r\n/g, "\n");
     expect(code).toBe(committed);
+  });
+
+  it("declares the types in a namespace; the maps stay top-level interfaces (BX6)", () => {
+    const schema: SchemaEntry[] = [
+      { $id: "urn:Ping.req", type: "object", properties: {} },
+      { $id: "urn:Ping.conf", type: "object", properties: {}, additionalProperties: false },
+    ];
+    const code = generateVersionFile({ ...vendor, namespace: "Vendor" }, extractMethods(schema));
+    expect(code).toContain("export declare namespace Vendor {\n");
+    expect(code).toContain("  export interface PingResponse extends Record<string, never> {");
+    // Imports stay at the top level, outside the namespace.
+    expect(code.indexOf("import type { JsonValue }")).toBeLessThan(code.indexOf("export declare namespace"));
+    // Real interfaces, so module augmentation still merges into them.
+    expect(code).toContain(
+      "\nexport interface VendorMethods {\n  Ping: { request: Vendor.PingRequest; response: Vendor.PingResponse };\n}",
+    );
+    expect(code).toContain("\nexport type VendorSendMethods = Record<never, never>;");
+    // The namespace names the maps too, as export type * as did.
+    expect(code).toContain("  export type VendorMethods = VendorMethodsMap;");
+    expect(code).toContain("\ntype VendorMethodsMap = VendorMethods;");
+    // Without the setting, ocpp generate writes the types at the top level.
+    expect(generateVersionFile(vendor, extractMethods(schema))).not.toContain("namespace");
+  });
+
+  it("writes aliases, which TypeScript assigns to JsonValue (BX3)", () => {
+    const schema: SchemaEntry[] = [
+      {
+        $id: "urn:Tag.req",
+        type: "object",
+        additionalProperties: false,
+        properties: {
+          extra: {
+            type: "object",
+            properties: { vendorId: { type: "string" } },
+            required: ["vendorId"],
+          },
+          notes: {
+            type: "object",
+            properties: { text: { type: "string" } },
+          },
+        },
+        required: ["extra"],
+      },
+      { $id: "urn:Tag.conf", type: "object", properties: {}, additionalProperties: false },
+    ];
+    const aliases = { ...vendor, typeAliases: true };
+    const code = generateVersionFile(aliases, extractMethods(schema));
+    expect(code).toContain("export type TagRequest = {\n");
+    expect(code).toContain("export type TagResponse = Record<string, never>;");
+    // The map stays an interface, so augmentation still merges into it.
+    expect(code).toContain("export interface VendorMethods {");
+    // Without the setting, ocpp generate writes interfaces.
+    const plain = generateVersionFile(vendor, extractMethods(schema));
+    expect(plain).toContain("export interface TagRequest {");
+    expect(plain).not.toContain("export type TagRequest");
+  });
+
+  it("drops undefined from an open alias with no optional fields (BX3)", () => {
+    const schema: SchemaEntry[] = [
+      {
+        $id: "urn:Custom.req",
+        type: "object",
+        properties: {},
+        definitions: {
+          CustomDataType: {
+            type: "object",
+            properties: { vendorId: { type: "string" } },
+            required: ["vendorId"],
+          },
+          LooseType: {
+            type: "object",
+            properties: { label: { type: "string" } },
+          },
+        },
+      },
+    ];
+    const code = generateVersionFile(
+      { ...vendor, typeAliases: true },
+      extractMethods(schema),
+    );
+    expect(code).toContain(
+      "export type CustomDataType = {\n  vendorId: string;\n  [key: string]: JsonValue;\n};",
+    );
+    // An optional field needs undefined in the index signature (TS2411).
+    expect(code).toContain(
+      "export type LooseType = {\n  label?: string;\n  [key: string]: JsonValue | undefined;\n};",
+    );
   });
 
   it("src/generated holds the index it writes", () => {

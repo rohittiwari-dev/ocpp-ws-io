@@ -1985,8 +1985,12 @@ export class OCPPServer<
    */
   // Params are checked for keys the schema does not define on the action
   // name, as on the clients. Order: the method-only form without options
-  // first, then the version-named form, then options, so editors suggest the
-  // right fields while a call is being written.
+  // first, then the version-named form with options, then the method-only
+  // form with options, so editors suggest the right fields while a call is
+  // being written: an editor fills it from the first overload with enough
+  // parameters. The version-named form with optional options comes last: when
+  // no overload fits, TypeScript reports the last one that takes as many
+  // arguments, and that is the typed one, not the unchecked one (BX11).
   async sendToClient<
     M extends AllMethodNames<KnownProtocol<P>>,
     T extends RequestOf<KnownProtocol<P>, M>,
@@ -2005,7 +2009,7 @@ export class OCPPServer<
     version: V,
     method: CheckedAction<M, RequestOf<V, M>, T>,
     params: T,
-    options?: CallOptions,
+    options: CallOptions,
   ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async sendToClient<
@@ -2035,6 +2039,18 @@ export class OCPPServer<
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
+  async sendToClient<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    identity: string,
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M> | undefined>;
+
   async sendToClient(...args: SendToClientArgs): Promise<unknown> {
     return await routeCall(this._messaging, args);
   }
@@ -2060,7 +2076,7 @@ export class OCPPServer<
     version: V,
     method: CheckedAction<M, RequestOf<V, M>, T>,
     params: T,
-    options?: CallOptions,
+    options: CallOptions,
   ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async safeSendToClient<
@@ -2087,6 +2103,18 @@ export class OCPPServer<
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
+
+  async safeSendToClient<
+    V extends KnownProtocol<P>,
+    M extends AllMethodNames<V>,
+    T extends RequestOf<V, M>,
+  >(
+    identity: string,
+    version: V,
+    method: CheckedAction<M, RequestOf<V, M>, T>,
+    params: T,
+    options?: CallOptions,
+  ): Promise<OCPPResponseType<V, M> | undefined>;
 
   async safeSendToClient(...args: SendToClientArgs): Promise<unknown> {
     return await safeRouteCall(this._messaging, args);

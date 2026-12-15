@@ -8,7 +8,7 @@ import type {
   SendMethodNames,
 } from "../generated/index.js";
 import type { CallOptions, NoReplyCallOptions } from "../types/calls.js";
-import type { JsonValue } from "../types/json.js";
+import type { JsonObject } from "../types/json.js";
 import type { MiddlewareContext, WireCall } from "../types/middleware.js";
 import {
   type AnyOCPPProtocol,
@@ -37,7 +37,8 @@ export async function queueCall(
   args: unknown[],
 ): Promise<unknown> {
   let method: string;
-  let params: unknown;
+  // call()'s overloads take the payload as an object, which is sent as JSON.
+  let params: JsonObject;
   let options: CallOptions | NoReplyCallOptions;
 
   // A version-named call has its action, a string, where the other form has
@@ -46,12 +47,12 @@ export async function queueCall(
     // call(version, method, params?, options?) — version-specific
     // version is type-level only, not sent on the wire
     method = args[1] as string;
-    params = args[2] ?? {};
+    params = (args[2] ?? {}) as JsonObject;
     options = (args[3] as CallOptions | NoReplyCallOptions) ?? {};
   } else {
     // call(method, params?, options?)
     method = args[0] as string;
-    params = args[1] ?? {};
+    params = (args[1] ?? {}) as JsonObject;
     options = (args[2] as CallOptions | NoReplyCallOptions) ?? {};
   }
 
@@ -157,7 +158,8 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
     type: "outgoing_call",
     messageId,
     method,
-    params,
+    // send() takes the payload as an object, which is sent as JSON.
+    params: params as JsonObject,
     options: {},
     unconfirmed: true,
   };
@@ -197,11 +199,7 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
 function wrapOutgoing(
   ctx: Extract<MiddlewareContext, { type: "outgoing_call" }>,
 ): WireCall | Promise<WireCall> {
-  // Sent as JSON, so it is JSON whatever the middleware typed it as.
-  const call: WireCall = {
-    method: ctx.method,
-    params: ctx.params as JsonValue,
-  };
+  const call: WireCall = { method: ctx.method, params: ctx.params };
   // Without a wrap, nothing is awaited, so the send is not delayed.
   return ctx.wrap ? ctx.wrap(call) : call;
 }
@@ -214,7 +212,7 @@ function wrapOutgoing(
 export async function sendCall(
   client: ClientContext,
   method: string,
-  params: unknown,
+  params: JsonObject,
   options: CallOptions | NoReplyCallOptions,
 ): Promise<unknown> {
   const msgId = options.idempotencyKey ?? newMessageId(client);
@@ -478,7 +476,7 @@ export function flushOfflineQueue(client: ClientContext): void {
 async function callWithRetry(
   client: ClientContext,
   method: string,
-  params: unknown,
+  params: JsonObject,
   options: CallOptions,
   maxRetries: number,
 ): Promise<unknown> {

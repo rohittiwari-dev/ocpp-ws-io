@@ -30,22 +30,12 @@ export function createSmartCharging(server: OCPPServer<CsmsProtocol>) {
             csChargingProfiles: buildOcpp16Profile(sessionProfile),
           });
           break;
-        case "ocpp2.0.1": {
-          // BX5: the 2.0.1 builder's type has 2.1's powerTolerance, which a
-          // typed 2.0.1 call refuses; the builder never sets it.
-          const { chargingSchedule, ...profile } =
-            buildOcpp201Profile(sessionProfile);
+        case "ocpp2.0.1":
           await client.call("ocpp2.0.1", "SetChargingProfile", {
             evseId: connectorId,
-            chargingProfile: {
-              ...profile,
-              chargingSchedule: chargingSchedule.map(
-                ({ powerTolerance: _, ...schedule }) => schedule,
-              ),
-            },
+            chargingProfile: buildOcpp201Profile(sessionProfile),
           });
           break;
-        }
         case "ocpp2.1":
           await client.call("ocpp2.1", "SetChargingProfile", {
             evseId: connectorId,

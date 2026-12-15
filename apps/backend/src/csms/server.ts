@@ -43,8 +43,6 @@ export function createCsms() {
   const transactions = new TransactionStore();
   const smartCharging = createSmartCharging(server);
   const route = server.route("/ocpp/:identity");
-  // N1: each handle() adds a listener to the route; more than 10 is not a leak.
-  route.setMaxListeners(0);
   registerHandlers(route, { transactions, smartCharging });
 
   return { server, transactions, smartCharging };

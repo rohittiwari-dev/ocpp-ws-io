@@ -3,6 +3,7 @@ import { OCPPClient } from "../client/client.js";
 import { RPCGenericError, RPCInternalError } from "../core/errors.js";
 import { unchecked } from "../core/unchecked.js";
 import { getStandardValidator } from "../core/validation/standard-validators.js";
+import type { OCPPProtocol } from "../types/protocol.js";
 import { callErrorMessage, ProxiedCallError } from "./core/errors.js";
 import type { ISessionStore } from "./core/session.js";
 import { InMemorySessionStore } from "./core/session.js";
@@ -15,7 +16,6 @@ import {
   type MiddlewarePhase,
   type OCPPMessage,
   type ProxyMiddleware,
-  type ProxyPayload,
   type TranslationContext,
   type TranslationMap,
 } from "./core/types.js";
@@ -33,7 +33,8 @@ const CSMS_LOST_CODE = 1013;
 
 export interface OCPPProtocolProxyOptions {
   upstreamEndpoint: string;
-  upstreamProtocol: string;
+  /** The version the proxy speaks to the CSMS, such as `"ocpp2.1"`. */
+  upstreamProtocol: OCPPProtocol;
   sessionStore?: ISessionStore;
   /**
    * How long a charger's session (its open transactions and their ids) is
@@ -307,8 +308,7 @@ export class OCPPProtocolProxy extends EventEmitter {
         type: MessageType.CALL,
         messageId: ctx.messageId || `csms-${Date.now()}`,
         action: ctx.method,
-        // The library hands every handler a JSON object (OCPP-J §4.2).
-        payload: ctx.params as ProxyPayload,
+        payload: ctx.params,
       };
 
       let chargerError: ErrorMessage | undefined;

@@ -78,7 +78,11 @@ export type {
   LoggerLikeNotOptional,
   LoggingConfig,
 } from "./logger.js";
-export type { MiddlewareContext, WireCall } from "./middleware.js";
+export type {
+  MiddlewareContext,
+  RpcMiddleware,
+  WireCall,
+} from "./middleware.js";
 export type {
   OCPPPlugin,
   PluginHookResult,
@@ -116,6 +120,7 @@ export {
 } from "./protocol.js";
 export type {
   RouteHandleArgs,
+  RouteHandlerOf,
   RouterAnyVersionContext,
   RouterHandlerContext,
   RouterWildcardHandler,

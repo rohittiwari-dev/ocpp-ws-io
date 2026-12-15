@@ -1,6 +1,10 @@
 import type { RPCError } from "./errors.js";
 import * as errors from "./errors.js";
-import type { LoggerLikeNotOptional, RPCErrorCode } from "./types.js";
+import type {
+  JsonObject,
+  LoggerLikeNotOptional,
+  RPCErrorCode,
+} from "./types.js";
 
 /**
  * No-op logger for when logging is disabled.
@@ -24,7 +28,7 @@ export const NOOP_LOGGER: LoggerLikeNotOptional = {
 export function createRPCError(
   code: RPCErrorCode | (string & {}),
   message?: string,
-  details: Record<string, unknown> = {},
+  details: JsonObject = {},
 ): RPCError {
   switch (code) {
     case "GenericError":

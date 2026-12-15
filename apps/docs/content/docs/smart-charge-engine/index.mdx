@@ -498,7 +498,7 @@ buildOcpp21Profile(sessionProfile, {
 | `minChargeRateKw` | `number` | `0` | Minimum power floor |
 | `priority` | `number` | `1` | Priority (PRIORITY strategy) |
 | `phases` | `1 \| 2 \| 3` | site default | Phase count for connector (2 = split-phase) |
-| `metadata` | `object` | — | Arbitrary data (stored, not used) |
+| `metadata` | `JsonObject` | — | Arbitrary JSON data (stored, not used). JSON, so `getSnapshot()` and `loadSnapshot()` keep it as it was |
 
 <Callout type="info">
   Numeric fields are validated: caps must be a positive number or `Infinity`;

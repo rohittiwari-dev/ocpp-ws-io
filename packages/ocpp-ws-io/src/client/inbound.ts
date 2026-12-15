@@ -20,7 +20,7 @@ import { runHandler } from "../core/handler-run.js";
 import { createRPCError } from "../core/util.js";
 import { isEmptyFrame } from "../core/ws-util.js";
 import type { CallHandler, HandlerContext } from "../types/handlers.js";
-import type { JsonValue } from "../types/json.js";
+import type { JsonObject, JsonValue } from "../types/json.js";
 import type { MiddlewareContext } from "../types/middleware.js";
 import {
   ConnectionState,
@@ -175,14 +175,18 @@ export function handleMessage(
     case MessageType.CALL: {
       // Tracked until answered, so close() with awaitPending lets the answer
       // out. handleIncomingCall settles every error itself and never rejects.
-      const answering = handleIncomingCall(client, message as OCPPCall);
+      // frameFormatError checked above that the payload is a JSON object.
+      const answering = handleIncomingCall(
+        client,
+        message as OCPPCall<JsonObject>,
+      );
       client.answering.add(answering);
       const forget = () => client.answering.delete(answering);
       answering.then(forget, forget);
       break;
     }
     case MessageType.SEND:
-      handleIncomingSend(client, message as OCPPSend);
+      handleIncomingSend(client, message as OCPPSend<JsonObject>);
       break;
     case MessageType.CALLRESULTERROR:
       handleCallResultError(client, message as OCPPCallResultError);
@@ -191,12 +195,14 @@ export function handleMessage(
       // Async with no await: an error escaping it (a throwing middleware or
       // response listener) became an unhandled rejection and took the
       // process down. The message is already dispatched, so log and carry on.
-      handleCallResult(client, message as OCPPCallResult).catch((err) => {
-        client.logger?.error?.("Error handling CALLRESULT", {
-          identity: client.identity,
-          error: err instanceof Error ? err.message : String(err),
-        });
-      });
+      handleCallResult(client, message as OCPPCallResult<JsonObject>).catch(
+        (err) => {
+          client.logger?.error?.("Error handling CALLRESULT", {
+            identity: client.identity,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        },
+      );
       break;
     case MessageType.CALLERROR:
       handleCallError(client, message as OCPPCallError).catch((err) => {
@@ -227,7 +233,7 @@ function findHandler(
  */
 async function handleIncomingSend(
   client: InboundContext,
-  message: OCPPSend,
+  message: OCPPSend<JsonObject>,
 ): Promise<void> {
   const [, msgId, method, params] = message;
   const ctx: MiddlewareContext = {
@@ -282,7 +288,7 @@ async function handleIncomingSend(
           client.handlerTimeoutMs,
           () => handlerTimeoutError(client, ctxvals.method),
           (signal) => {
-            const context: HandlerContext = {
+            const context: HandlerContext<JsonObject> = {
               messageId: ctxvals.messageId,
               method: ctxvals.method,
               protocol: client.protocol,
@@ -380,7 +386,7 @@ function logLateHandler(
 
 async function handleIncomingCall(
   client: InboundContext,
-  message: OCPPCall,
+  message: OCPPCall<JsonObject>,
 ): Promise<void> {
   const [, msgId, method, params] = message;
   // The socket this call came in on: its answer goes there or nowhere.
@@ -405,7 +411,7 @@ async function handleIncomingCall(
         { type: "incoming_call" }
       >;
 
-      const modifiedMessage: OCPPCall = [
+      const modifiedMessage: OCPPCall<JsonObject> = [
         MessageType.CALL,
         ctxvals.messageId,
         ctxvals.method,
@@ -467,7 +473,7 @@ async function handleIncomingCall(
           client.handlerTimeoutMs,
           () => handlerTimeoutError(client, ctxvals.method),
           (signal) => {
-            const context: HandlerContext = {
+            const context: HandlerContext<JsonObject> = {
               messageId: ctxvals.messageId,
               method: ctxvals.method,
               protocol: client.protocol,
@@ -525,7 +531,7 @@ async function handleIncomingCall(
         // Validation above deliberately stays ahead of this: a handler's
         // result is checked against the current schema, and only then adapted
         // for whatever the peer speaks.
-        let payload: OCPPCallResult[2] = result;
+        let payload: JsonObject = result;
         try {
           const outCtx: MiddlewareContext = {
             type: "outgoing_result",
@@ -548,7 +554,7 @@ async function handleIncomingCall(
           // An envelope (a signature) goes around the reply every
           // middleware has finished with. If it fails, the reply goes
           // without it, like a failed middleware's.
-          if (wrap) payload = await wrap(payload as JsonValue);
+          if (wrap) payload = await wrap(payload);
         } catch (err) {
           // Fail open with what the handler produced. A middleware that
           // throws must not cost the charge point its response — it would
@@ -711,7 +717,7 @@ async function handleIncomingCall(
 
 async function handleCallResult(
   client: InboundContext,
-  message: OCPPCallResult,
+  message: OCPPCallResult<JsonObject>,
 ): Promise<void> {
   const [, msgId, payload] = message;
 

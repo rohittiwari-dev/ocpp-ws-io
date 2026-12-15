@@ -2349,7 +2349,8 @@ describe("M14: a handler result that is not a JSON object is not sent", () => {
     servers.push(server);
     const errors: Array<{ method: string; message: string }> = [];
     server.on("client", (c) => {
-      c.handle(({ params }) => WRONG_RESULTS[String((params as JsonObject).vendorId)]);
+      // Typed as an object: the runtime check is for JavaScript callers.
+      c.handle(({ params }) => WRONG_RESULTS[String(params.vendorId)] as object);
       c.on("handlerError", ({ method, error }) =>
         errors.push({ method, message: error.message }),
       );
@@ -2385,7 +2386,7 @@ describe("M14: a handler result that is not a JSON object is not sent", () => {
       });
       browser.on("error", () => {});
       browser.handle(
-        ({ params }) => WRONG_RESULTS[String((params as JsonObject).vendorId)],
+        ({ params }) => WRONG_RESULTS[String(params.vendorId)] as object,
       );
       browserClosers.push(() => browser.close({ force: true }));
       await browser.connect();

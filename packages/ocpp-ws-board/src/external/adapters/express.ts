@@ -1,12 +1,34 @@
 import { once } from "node:events";
 import type { ServerResponse } from "node:http";
 import type { BoardIncomingMessage } from "../../types/operations.js";
-import { createBoard } from "../board.js";
+import { createBoard, normalizeBasePath } from "../board.js";
 import type { BoardOptions } from "../types.js";
 
-/** Node/Express middleware; mount at options.basePath when using a URL prefix. */
+/**
+ * The URL as the board's routes see it, without `basePath`. Express removes
+ * the path a handler is mounted at and keeps it in `req.baseUrl`, so only the
+ * part of `basePath` after that is removed here. A `node:http` server passes
+ * the whole URL.
+ */
+function boardUrl(req: BoardIncomingMessage, basePath: string): string {
+  const url = req.url ?? "/";
+  const mount = req.baseUrl ?? "";
+  const prefix = basePath.startsWith(mount) ? basePath.slice(mount.length) : "";
+  if (!prefix.startsWith("/") || !url.startsWith(prefix)) return url;
+  const rest = url.slice(prefix.length);
+  // "/board", "/board?x" and "/board/x" are under "/board"; "/boardroom" is not.
+  if (rest === "" || rest.startsWith("?")) return `/${rest}`;
+  return rest.startsWith("/") ? rest : url;
+}
+
+/**
+ * Express middleware, or a `node:http` request handler. Set `basePath` to
+ * the path the board is served under; the handler works whether Express
+ * mounts it there (`app.use(basePath, handler)`) or it gets the whole URL.
+ */
 export function expressAdapter(options: BoardOptions) {
   const board = createBoard(options);
+  const basePath = normalizeBasePath(options.basePath);
   const handler = async (req: BoardIncomingMessage, res: ServerResponse) => {
     try {
       const headers = new Headers();
@@ -44,7 +66,7 @@ export function expressAdapter(options: BoardOptions) {
           body = Buffer.concat(chunks).toString("utf-8");
         }
       }
-      const request = new Request(new URL(req.url ?? "/", origin), {
+      const request = new Request(new URL(boardUrl(req, basePath), origin), {
         method: req.method,
         headers,
         body,

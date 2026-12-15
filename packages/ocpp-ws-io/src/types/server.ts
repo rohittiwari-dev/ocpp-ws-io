@@ -1,6 +1,7 @@
 /** Server, route, rate-limit, health and listen options. */
 import type { Validator } from "../core/validation/validator.js";
 import type { DuplicateConnectionPolicy, IdentityLookup } from "./handshake.js";
+import type { JsonValue } from "./json.js";
 import type { LoggingConfig } from "./logger.js";
 import type {
   AnyOCPPProtocol,
@@ -35,7 +36,7 @@ export interface RateLimitOptions {
     | "ignore"
     | ((
         client: import("../server/server-client.js").OCPPServerClient,
-        rawData: unknown,
+        rawData: JsonValue,
       ) => void | Promise<void>);
   /**
    * Specific limits applied purely to individual methods (e.g. Heartbeat, BootNotification).

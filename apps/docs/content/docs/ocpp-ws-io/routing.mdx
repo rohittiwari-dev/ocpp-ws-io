@@ -90,6 +90,21 @@ v2Router.handle("Heartbeat", () => ({
 }));
 ```
 
+A route handler in a module of its own is typed with `RouteHandlerOf`: the version, the action and the route's protocols. The protocols type `ctx.client`, and default to the version.
+
+```typescript title="handlers/boot.ts"
+import type { RouteHandlerOf } from "ocpp-ws-io";
+
+export const onBoot: RouteHandlerOf<
+  "ocpp2.0.1",
+  "BootNotification",
+  "ocpp1.6" | "ocpp2.0.1"
+> = async ({ params, client }) => {
+  console.log(`${client.identity}: ${params.chargingStation.model}`);
+  return { currentTime: new Date().toISOString(), interval: 300, status: "Accepted" };
+};
+```
+
 ---
 
 ## Router-level Middleware
