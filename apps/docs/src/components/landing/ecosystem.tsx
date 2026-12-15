@@ -2,9 +2,9 @@
 
 import { motion } from "framer-motion";
 import {
-  BookOpen,
   Box,
   ChevronRight,
+  LayoutDashboard,
   Monitor,
   Shuffle,
   Terminal,
@@ -18,25 +18,41 @@ const ITEMS = [
     label: "Core Library",
     name: "ocpp-ws-io",
     description:
-      "Type-safe OCPP WebSocket RPC for Node.js. Unified client & server across OCPP 1.6, 2.0.1, and 2.1 with schema validation and Redis clustering.",
+      "A typed client and server for OCPP 1.6, 2.0.1 and 2.1, with schema validation, security profiles 0 to 3 and Redis clustering.",
     icon: Box,
     badge: "npm",
     badgeColor: "bg-red-500/10 text-red-400 border-red-500/20",
     accentColor: "#7c3aed",
     glow: "from-violet-500/20 to-purple-600/5",
     border: "border-violet-500/20 hover:border-violet-500/40",
-    href: "/docs",
-    cta: "Read the docs",
+    href: "/docs/ocpp-ws-io/quick-start",
+    cta: "Quick start",
     tags: ["OCPP 1.6", "2.0.1", "2.1", "TypeScript", "Node.js"],
   },
   {
-    key: "proxy",
-    label: "Version Translation",
-    name: "Protocol Proxy",
+    key: "board",
+    label: "Monitoring",
+    name: "ocpp-ws-board",
     description:
-      "Transport-agnostic OCPP version translation proxy. Translate any OCPP version (1.6 ↔ 2.1) dynamically with pluggable middleware and stateful sessions.",
+      "A dashboard that plugs into your OCPPServer. Live connections, a message inspector, telemetry and security events, and commands you can send to a charger.",
+    icon: LayoutDashboard,
+    badge: "npm",
+    badgeColor: "bg-blue-500/10 text-blue-400 border-blue-500/20",
+    accentColor: "#3b82f6",
+    glow: "from-blue-500/20 to-indigo-600/5",
+    border: "border-blue-500/20 hover:border-blue-500/40",
+    href: "/docs/ocpp-ws-board",
+    cta: "See the board",
+    tags: ["Express", "Hono", "NestJS", "Live stream"],
+  },
+  {
+    key: "proxy",
+    label: "Version translation",
+    name: "Protocol proxy",
+    description:
+      "Translates between OCPP versions, so 1.6 chargers can talk to a 2.1 CSMS. Presets for each feature profile, middleware for your own mappings.",
     icon: Shuffle,
-    badge: "new",
+    badge: "subpath",
     badgeColor: "bg-pink-500/10 text-pink-400 border-pink-500/20",
     accentColor: "#ec4899",
     glow: "from-pink-500/20 to-rose-600/5",
@@ -47,26 +63,26 @@ const ITEMS = [
   },
   {
     key: "engine",
-    label: "Smart Charging",
-    name: "Smart Charge Engine",
+    label: "Smart charging",
+    name: "Smart charge engine",
     description:
-      "Library-agnostic smart charging constraint solver. Distribute your site's grid power fairly and safely among EV chargers with built-in allocation algorithms.",
+      "Splits a site's power limit across active sessions, and builds the charging profile in each charger's OCPP version.",
     icon: Zap,
-    badge: "new",
+    badge: "subpath",
     badgeColor: "bg-yellow-500/10 text-yellow-400 border-yellow-500/20",
     accentColor: "#eab308",
     glow: "from-yellow-500/20 to-amber-600/5",
     border: "border-yellow-500/20 hover:border-yellow-500/40",
     href: "/docs/smart-charge-engine",
     cta: "View engine",
-    tags: ["Load balancing", "TOU Pricing", "Library-agnostic"],
+    tags: ["Equal share", "Priority", "Time of use"],
   },
   {
     key: "simulator",
-    label: "Browser Simulator",
-    name: "OCPP Simulator",
+    label: "Browser simulator",
+    name: "OCPP simulator",
     description:
-      "Zero-install charge point emulator that runs entirely in the browser. Connect to any CSMS, inspect live OCPP frames, and simulate full charging sessions.",
+      "A charge point that runs in your browser. Connect it to any CSMS, run a charging session and inspect each frame.",
     icon: Monitor,
     badge: "live",
     badgeColor: "bg-emerald-500/10 text-emerald-400 border-emerald-500/20",
@@ -80,10 +96,10 @@ const ITEMS = [
   },
   {
     key: "cli",
-    label: "CLI Toolbox",
-    name: "ocpp-ws-io CLI",
+    label: "Command line",
+    name: "The ocpp CLI",
     description:
-      "Command-line tools to scaffold projects, send test messages, spin up mock CSMS servers, and debug OCPP traffic — all from your terminal.",
+      "Scaffolds projects, runs a mock CSMS, sends test messages and load-tests a server, from your terminal or CI.",
     icon: Terminal,
     badge: "npx",
     badgeColor: "bg-amber-500/10 text-amber-400 border-amber-500/20",
@@ -93,22 +109,6 @@ const ITEMS = [
     href: "/docs/cli",
     cta: "Explore commands",
     tags: ["Scaffold", "Mock server", "Test runner", "OCPP inspector"],
-  },
-  {
-    key: "docs",
-    label: "Documentation",
-    name: "Full Reference",
-    description:
-      "Comprehensive guides, API reference, integration examples, and architecture deep-dives — everything you need from first install to production.",
-    icon: BookOpen,
-    badge: "open",
-    badgeColor: "bg-blue-500/10 text-blue-400 border-blue-500/20",
-    accentColor: "#3b82f6",
-    glow: "from-blue-500/20 to-indigo-600/5",
-    border: "border-blue-500/20 hover:border-blue-500/40",
-    href: "/docs",
-    cta: "Browse docs",
-    tags: ["Quick start", "API reference", "Security", "Clustering"],
   },
 ] as const;
 
@@ -146,7 +146,7 @@ export function Ecosystem() {
             className="inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card px-4 py-1.5 text-xs font-semibold text-fd-muted-foreground mb-6"
           >
             <span className="flex h-1.5 w-1.5 rounded-full bg-violet-400 animate-pulse" />
-            Everything in one ecosystem
+            The ecosystem
           </motion.div>
 
           <motion.h2
@@ -156,9 +156,9 @@ export function Ecosystem() {
             transition={{ delay: 0.05 }}
             className="text-4xl sm:text-5xl font-bold tracking-tight text-fd-foreground mb-5"
           >
-            Built to cover the{" "}
+            One toolkit for the{" "}
             <span className="bg-linear-to-r from-violet-400 via-purple-400 to-blue-400 bg-clip-text text-transparent">
-              full OCPP stack
+              whole OCPP stack
             </span>
           </motion.h2>
 
@@ -169,12 +169,12 @@ export function Ecosystem() {
             transition={{ delay: 0.1 }}
             className="text-lg text-fd-muted-foreground max-w-2xl mx-auto"
           >
-            From the core protocol library to a live browser simulator — every
-            tool you need to build, test, and ship OCPP charging infrastructure.
+            Build the CSMS, watch it, bridge old chargers, share power and test
+            without hardware. Each piece works alone or together.
           </motion.p>
         </div>
 
-        {/* Cards grid — 2 on top, 3 on bottom */}
+        {/* Cards grid */}
         <motion.div
           variants={containerVariants}
           initial="hidden"

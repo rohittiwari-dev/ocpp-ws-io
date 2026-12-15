@@ -1,6 +1,6 @@
 ---
 title: Ecosystem Packages
-description: All packages in the ocpp-ws-io ecosystem — from the core RPC library to smart charging, version translation, CLI tooling, and the live browser simulator.
+description: The packages of the ocpp-ws-io ecosystem, what each does, and how to install it.
 keywords:
   - "OCPP packages"
   - "ocpp-ws-io"
@@ -16,103 +16,94 @@ keywords:
 import { Cards, Card } from "fumadocs-ui/components/card";
 import { Callout } from "fumadocs-ui/components/callout";
 
-The **ocpp-ws-io** ecosystem is a modular suite of TypeScript packages, each solving a distinct challenge in EV charging infrastructure. Every package is designed to work independently _or_ seamlessly together.
+The ecosystem is three npm packages and a web app:
+
+- `ocpp-ws-io` holds the client and server, the protocol proxy, smart charging and the `ocpp` CLI.
+- `ocpp-ws-board` is the monitoring board.
+- `voltlog-io` is the logger that `ocpp-ws-io` uses.
+- The simulator runs in your browser at [ocpp.rohittiwari.me](https://ocpp.rohittiwari.me).
+
+Each one works alone. Install only what your project needs.
 
 <Callout type="info">
-  **The proxy, the smart charge engine and the CLI are part of `ocpp-ws-io`** from 3.1.0 (on npm's `beta` tag until it is released): import `ocpp-ws-io/proxy` and `ocpp-ws-io/smart-charge`, and run the `ocpp` command. The separate packages `ocpp-protocol-proxy`, `ocpp-smart-charge-engine` and `ocpp-ws-cli` are deprecated; their last releases only re-export or run `ocpp-ws-io`.
+  The proxy, smart charging and the CLI moved into `ocpp-ws-io` in 3.1.0. Import `ocpp-ws-io/proxy` and `ocpp-ws-io/smart-charge`, and run the `ocpp` command. The old packages `ocpp-protocol-proxy`, `ocpp-smart-charge-engine` and `ocpp-ws-cli` are deprecated. Their last releases only re-export or run `ocpp-ws-io`.
 </Callout>
 
----
-
-## Core Packages
+## Libraries
 
 <Cards>
   <Card
     title="ocpp-ws-io"
     href="/docs/ocpp-ws-io/quick-start"
-    description="The foundational WebSocket RPC library. Unified client & server across OCPP 1.6, 2.0.1, and 2.1 with end-to-end type safety, JSON schema validation, Security Profiles 0–3 (mTLS), and Redis clustering."
+    description="A typed client and server for OCPP 1.6, 2.0.1 and 2.1. Schema validation, security profiles 0 to 3, Redis clustering, framework adapters and a browser client."
   />
   <Card
     title="ocpp-ws-board"
     href="/docs/ocpp-ws-board"
-    description="Real-time telemetry dashboard with live message inspection, server logs, connection monitoring, and performance metrics. Ships with Express, Hono, and NestJS adapters."
+    description="A monitoring board for your OCPPServer: live connections, a message inspector, telemetry, logs and security events. Adapters for Express, Hono and NestJS."
   />
   <Card
     title="ocpp-ws-io/proxy"
     href="/docs/protocol-proxy"
-    description="Transport-agnostic OCPP version translation proxy. Bridge legacy OCPP 1.6 chargers to modern 2.1 backends using pluggable middleware pipelines and pre-built translation presets. Formerly ocpp-protocol-proxy."
+    description="Translates between OCPP versions, so 1.6 chargers can talk to a 2.1 CSMS. Presets for each feature profile, and middleware for your own mappings."
   />
   <Card
     title="ocpp-ws-io/smart-charge"
     href="/docs/smart-charge-engine"
-    description="Library-agnostic mathematical solver that distributes constraint-limited grid power fairly across active EV charging sessions. Supports equal-share, priority, and TOU pricing strategies. Formerly ocpp-smart-charge-engine."
+    description="Splits a site's power limit across active sessions with the equal-share, priority or time-of-use strategy, and builds each charger's charging profile."
   />
 </Cards>
 
----
-
-## Developer Tools
+## Tools
 
 <Cards>
   <Card
-    title="ocpp CLI"
+    title="The ocpp CLI"
     href="/docs/cli"
-    description="The ocpp command of ocpp-ws-io (formerly ocpp-ws-cli): a command-line toolbox for OCPP development. Scaffold projects, spin up mock CSMS servers, send test messages, generate TLS certificates, and run load tests — all from your terminal."
+    description="Scaffolds projects, runs a mock CSMS, sends test messages, makes TLS certificates for local testing and load-tests a server."
   />
   <Card
-    title="ocpp-ws-simulator"
+    title="Simulator"
     href="/docs/simulator"
-    description="Full-featured browser GUI for visual debugging and demos. Connect to any CSMS, inspect live OCPP frames in real time, and simulate complete multi-charger sessions."
+    description="A charge point in your browser. Connect it to any CSMS, run a charging session and inspect each frame."
   />
   <Card
     title="voltlog-io"
     href="/docs/voltlog-io"
-    description="High-performance structured logging layer powering the ecosystem's network diagnostics. Pluggable transports, correlation IDs, and OCPP-aware formatters."
+    description="Structured logging with middlewares, correlation IDs and transports."
   />
 </Cards>
 
----
-
-## Install at a Glance
+## Install
 
 ```bash
-# Core RPC — client & server
+# Client and server, proxy, smart charging and the ocpp CLI
 npm install ocpp-ws-io
 
-# Real-time dashboard & monitoring
+# Monitoring board
 npm install ocpp-ws-board
 
-# Version translation proxy and smart charging math, in ocpp-ws-io from 3.1.0 (beta):
-# import "ocpp-ws-io/proxy" and "ocpp-ws-io/smart-charge"
-npm install ocpp-ws-io
-
-# CLI tools (no install required)
-npx ocpp-ws-io --help
-
-# Logging
+# Logger, if you use it in your own code
 npm install voltlog-io
+
+# Run the CLI without installing
+npx ocpp-ws-io --help
 ```
 
----
+Node.js 22.12 or later is required.
 
-## Choosing the Right Package
+## Which one do you need?
 
-| Need | Package |
-|------|---------|
-| Build a CSMS or charge point in Node.js | `ocpp-ws-io` |
-| Monitor & inspect OCPP traffic in real-time | `ocpp-ws-board` |
-| Support legacy 1.6 hardware on a 2.1 backend | `ocpp-ws-io/proxy` |
-| Distribute grid power across multiple chargers | `ocpp-ws-io/smart-charge` |
-| Test, mock, or debug OCPP traffic locally | the `ocpp` CLI (`ocpp-ws-io`) |
-| Visualize OCPP sessions in the browser | `ocpp-ws-simulator` |
-| Structured, performant logging | `voltlog-io` |
+| You want to | Use |
+| --- | --- |
+| Build a CSMS or a charger client | `ocpp-ws-io` |
+| Watch traffic and connections live | `ocpp-ws-board` |
+| Connect 1.6 chargers to a 2.1 CSMS | `ocpp-ws-io/proxy` |
+| Share a site's power between chargers | `ocpp-ws-io/smart-charge` |
+| Test, mock or load-test locally | the `ocpp` CLI |
+| Try a charger in the browser | the [simulator](https://ocpp.rohittiwari.me) |
+| Structured logs in your own code | `voltlog-io` |
 
-<Callout type="info">
-Each package installs on its own; the proxy, the smart charge engine and the CLI come with `ocpp-ws-io`. You don't need the full ecosystem — pick only what your project requires.
-</Callout>
+## Working together
 
----
-
-## Interoperability
-
-All packages share the same TypeScript type definitions for OCPP messages, meaning data flows between them without any manual type casting. See the [Architecture Overview](/docs#architecture-overview) for how they wire together.
+The packages share the OCPP message types, so a payload from one passes to another without a cast. [How the pieces fit](/docs#how-the-pieces-fit) shows how they connect.

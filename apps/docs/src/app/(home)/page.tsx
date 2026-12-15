@@ -1,11 +1,11 @@
 import type { Metadata } from "next";
 import { BlogSection } from "@/components/landing/blog-section";
+import { BoardShowcase } from "@/components/landing/board-showcase";
 import { Ecosystem } from "@/components/landing/ecosystem";
 import { Features } from "@/components/landing/features";
 import { Footer } from "@/components/landing/footer";
 import { Hero } from "@/components/landing/hero";
 import { Showcase } from "@/components/landing/showcase";
-import { Stats } from "@/components/landing/stats";
 import { blogSource } from "@/lib/blog";
 import {
   createSoftwareApplicationJsonLd,
@@ -16,10 +16,10 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://ocpp-ws-io.rohittiwari.me"),
   title: {
     absolute:
-      "ocpp-ws-io — Type-Safe OCPP 1.6/2.0.1/2.1 Ecosystem for Node.js & NestJS",
+      "ocpp-ws-io: Type-Safe OCPP 1.6, 2.0.1 and 2.1 for Node.js and NestJS",
   },
   description:
-    "A type-safe OCPP WebSocket RPC ecosystem for Node.js & TypeScript. Supports OCPP 1.6, 2.0.1, 2.1, native NestJS modules, Redis clustering, OCA schemas, Smart Charging, and Protocol Translation.",
+    "A TypeScript toolkit for OCPP 1.6, 2.0.1 and 2.1 on Node.js. A typed client and server, a monitoring board, a version-translating proxy, smart charging, a CLI and a browser simulator.",
   keywords: [
     // Core library & RPC
     "OCPP",
@@ -68,17 +68,17 @@ export const metadata: Metadata = {
   ],
   openGraph: {
     siteName: "ocpp-ws-io ecosystem",
-    title: "ocpp-ws-io — Type-Safe OCPP 1.6/2.0.1/2.1 Ecosystem for Node.js",
+    title: "ocpp-ws-io: Type-Safe OCPP 1.6, 2.0.1 and 2.1 for Node.js",
     description:
-      "Type-safe OCPP WebSocket RPC, native NestJS module, Protocol Proxy, Smart Charging Engine, CLI tooling, and Browser Simulator — all in one TypeScript ecosystem.",
+      "A typed OCPP client and server, a monitoring board, a protocol proxy, smart charging, a CLI and a browser simulator, for Node.js and TypeScript.",
     url: "https://ocpp-ws-io.rohittiwari.me",
     type: "website",
   },
   twitter: {
     card: "summary_large_image",
-    title: "ocpp-ws-io — Type-Safe OCPP Ecosystem for Node.js & NestJS",
+    title: "ocpp-ws-io: Type-Safe OCPP for Node.js and NestJS",
     description:
-      "Type-safe OCPP 1.6/2.0.1/2.1 WebSocket RPC, NestJS integration, Protocol Proxy, Smart Charging, CLI tools & Browser Simulator.",
+      "Typed OCPP 1.6, 2.0.1 and 2.1 client and server, monitoring board, protocol proxy, smart charging, CLI and browser simulator.",
   },
   alternates: {
     canonical: "/",
@@ -111,7 +111,7 @@ export default function HomePage() {
       "Production-grade, type-safe OCPP 1.6/2.0.1/2.1 WebSocket RPC client and server toolkit for Node.js and NestJS.",
     url: "https://ocpp-ws-io.rohittiwari.me",
     applicationCategory: "DeveloperApplication",
-    operatingSystem: "Cross-platform (Node.js, Bun, Deno)",
+    operatingSystem: "Node.js 22.12 or later, Bun, Deno",
     programmingLanguage: ["TypeScript", "JavaScript"],
     codeRepository: "https://github.com/rohittiwari-dev/ocpp-ws-io",
     keywords: [
@@ -129,7 +129,7 @@ export default function HomePage() {
       "NestJS",
       "Smart Charging",
     ],
-    version: "3.0.0",
+    version: "3.2.0",
     license: "https://opensource.org/licenses/MIT",
     author: {
       name: "Rohit Tiwari",
@@ -147,12 +147,11 @@ export default function HomePage() {
         }}
       />
       <Hero />
-      <Stats />
       <Showcase />
+      <BoardShowcase />
       <Features />
       <Ecosystem />
 
-      {/* Blog Section */}
       <BlogSection
         posts={posts.map((post) => ({
           title: post.title,

@@ -14,20 +14,20 @@ import {
 
 const FEATURED = [
   {
-    title: "Version-Agnostic Protocol Layer",
+    title: "Types for every OCPP version",
     description:
-      "End-to-end TypeScript with auto-generated types for OCPP 1.6, 2.0.1, and 2.1. Unified client & server API — request params and responses are fully inferred across all versions.",
+      "Every action in OCPP 1.6, 2.0.1 and 2.1 has generated request and response types. A handler registered for a version gets that version's params, and its ctx.client can only call that version. Enum values are there at runtime too, from ocpp-ws-io/enums.",
     icon: Code2,
     accent: "#7c3aed",
     glow: "rgba(124,58,237,0.15)",
-    tag: "TypeScript-first",
+    tag: "TypeScript",
     span: "lg:col-span-2",
   },
   {
-    title: "OCPP Protocol Proxy",
+    title: "Protocol proxy",
     description:
-      "Seamlessly bridge legacy OCPP 1.6 chargers to your modern 2.1 CSMS. Pluggable middleware, stateful sessions, and pre-built translation presets.",
-    icon: Shield,
+      "Put the proxy between 1.6 chargers and a 2.1 CSMS. It translates calls and answers, keeps transactions across reconnects, and can check each translation against the schemas.",
+    icon: Globe,
     accent: "#ec4899",
     glow: "rgba(236,72,153,0.15)",
     tag: "Version translation",
@@ -37,44 +37,44 @@ const FEATURED = [
 
 const MINOR = [
   {
-    title: "Smart Charging Engine",
+    title: "Smart charging",
     description:
-      "Distribute your grid's physical watt budget mathematically across chargers. Built-in OCPP-compliant load balancing and TOU pricing algorithms.",
+      "Splits a site's power limit across active sessions by equal share, priority or time of use, and builds each charger's charging profile.",
     icon: Zap,
     accent: "#f59e0b",
   },
   {
-    title: "Security Profiles 0–3",
+    title: "Security profiles 0 to 3",
     description:
-      "Plain WS, Basic Auth, TLS + Basic Auth, and Mutual TLS with client certificates — all four OCPP security profiles out of the box.",
-    icon: CheckCircle2,
+      "Basic Auth, TLS and client certificates. Profile 3 can check that the certificate names the charger, and take a revocation list.",
+    icon: Shield,
     accent: "#f43f5e",
   },
   {
-    title: "Framework Agnostic",
+    title: "Your framework",
     description:
-      "Attach to Express, Fastify, NestJS, or any Node.js HTTP server with a single method call. Works anywhere.",
+      "Attach to Express, Fastify, NestJS or Hono, to any Node.js HTTP server, or run on Bun and Deno.",
     icon: Layers,
     accent: "#8b5cf6",
   },
   {
-    title: "Redis Clustering",
+    title: "Redis clustering",
     description:
-      "Optional Redis Pub/Sub adapter for multi-instance deployments. Route messages across distributed nodes behind a load balancer.",
+      "Run several nodes behind a load balancer. A call reaches its charger on any node, and by default a charger that moves node is closed on the old one.",
     icon: Cpu,
     accent: "#06b6d4",
   },
   {
-    title: "Multi-Version Support",
+    title: "Schema validation",
     description:
-      "Unified API across OCPP 1.6, 2.0.1, and 2.1 — version context always available in handlers. No per-version forks needed.",
-    icon: Globe,
+      "With strictMode, every call and answer is checked against the official OCA JSON schemas, in both directions.",
+    icon: CheckCircle2,
     accent: "#3b82f6",
   },
   {
-    title: "Browser Simulator & CLI",
+    title: "CLI and simulator",
     description:
-      "A zero-install Next.js GUI for live OCPP inspection, plus CLI tools to scaffold, mock, and debug — all from the terminal.",
+      "The ocpp CLI scaffolds, simulates and load-tests from your terminal. The browser simulator connects to any CSMS with nothing to install.",
     icon: MonitorSmartphone,
     accent: "#a855f7",
   },
@@ -113,7 +113,7 @@ export function Features() {
             className="inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card px-4 py-1.5 text-xs font-semibold text-fd-muted-foreground mb-6"
           >
             <span className="flex h-1.5 w-1.5 rounded-full bg-purple-400 animate-pulse" />
-            What the ecosystem gives you
+            The core library
           </motion.div>
 
           <motion.h2
@@ -123,9 +123,9 @@ export function Features() {
             transition={{ delay: 0.05 }}
             className="text-4xl sm:text-5xl font-bold tracking-tight text-fd-foreground mb-5"
           >
-            Everything you need,{" "}
+            What ocpp-ws-io handles{" "}
             <span className="bg-linear-to-r from-purple-400 to-blue-400 bg-clip-text text-transparent">
-              nothing you don&apos;t
+              for you
             </span>
           </motion.h2>
 
@@ -136,8 +136,8 @@ export function Features() {
             transition={{ delay: 0.1 }}
             className="text-lg text-fd-muted-foreground max-w-2xl mx-auto"
           >
-            Six complementary packages. One cohesive TypeScript ecosystem —
-            type-safe, tested, and open source.
+            Types, validation, security, scaling and framework wiring. You write
+            the charging logic.
           </motion.p>
         </div>
 
@@ -149,7 +149,7 @@ export function Features() {
           viewport={{ once: true, margin: "-80px" }}
           className="space-y-5"
         >
-          {/* Row 1 — two featured cards */}
+          {/* Row 1: two featured cards */}
           <div className="grid gap-5 lg:grid-cols-3">
             {FEATURED.map((f) => {
               const Icon = f.icon;
@@ -220,7 +220,7 @@ export function Features() {
             })}
           </div>
 
-          {/* Row 2 — six minor cards */}
+          {/* Row 2: six minor cards */}
           <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
             {MINOR.map((f) => {
               const Icon = f.icon;

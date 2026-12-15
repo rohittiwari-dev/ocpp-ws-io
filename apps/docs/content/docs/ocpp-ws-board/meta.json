@@ -1,4 +1,4 @@
 {
-  "title": "OCPP WS UI",
+  "title": "ocpp-ws-board",
   "pages": ["index", "integration", "api-reference", "architecture"]
 }

@@ -209,7 +209,7 @@ const TABS = [
         { t: ";", c: "#8b949e" },
       ],
       [],
-      [{ t: "// Zero Node.js deps — runs in any browser", c: "#8b949e" }],
+      [{ t: "// No Node.js modules, so it runs in a browser", c: "#8b949e" }],
       [
         { t: "const", c: "#ff7b72" },
         { t: " client = ", c: "#c9d1d9" },
@@ -308,9 +308,9 @@ export function Showcase() {
             transition={{ delay: 0.05 }}
             className="text-4xl sm:text-5xl font-bold tracking-tight text-fd-foreground mb-5"
           >
-            See it in{" "}
+            See it{" "}
             <span className="bg-linear-to-r from-blue-400 to-emerald-400 bg-clip-text text-transparent">
-              Action
+              run
             </span>
           </motion.h2>
 
@@ -321,12 +321,11 @@ export function Showcase() {
             transition={{ delay: 0.1 }}
             className="text-lg text-fd-muted-foreground max-w-2xl mx-auto"
           >
-            One typed API — Node.js clients, servers, and zero-dependency
-            browser simulators.
+            One typed API for Node.js clients, servers and browser clients.
           </motion.p>
         </div>
 
-        {/* ── Two column ─────────────────────────────────────────────── */}
+        {/* Two columns */}
         <div className="grid gap-6 lg:grid-cols-2 items-start">
           {/* ── Left: Terminal ─────────────────────────────────────── */}
           <motion.div

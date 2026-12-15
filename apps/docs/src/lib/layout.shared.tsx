@@ -38,6 +38,11 @@ export function baseOptions(): BaseLayoutProps {
         active: "nested-url",
       },
       {
+        text: "Board",
+        url: "/docs/ocpp-ws-board",
+        active: "nested-url",
+      },
+      {
         text: "Simulator",
         url: "https://ocpp.rohittiwari.me",
         active: "nested-url",

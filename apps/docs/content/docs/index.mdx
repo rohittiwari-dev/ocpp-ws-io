@@ -1,6 +1,6 @@
 ---
-title: Introduction to Ecosystem
-description: The complete, type-safe OCPP 1.6/2.0.1/2.1 ecosystem for Node.js & NestJS — RPC, Smart Charging, Protocol Translation, and Simulation.
+title: Introduction
+description: A TypeScript toolkit for OCPP 1.6, 2.0.1 and 2.1 on Node.js. A typed client and server, a monitoring board, a version-translating proxy, smart charging, a CLI and a browser simulator.
 keywords:
   - "OCPP"
   - "OCPP RPC"
@@ -28,100 +28,108 @@ import { Mermaid } from "@/components/mermaid";
   style={{ maxWidth: 360, marginBottom: 16 }}
 />
 
-**The complete, type-safe OCPP ecosystem for Node.js.**
+ocpp-ws-io is a TypeScript toolkit for OCPP 1.6, 2.0.1 and 2.1 on Node.js. You build your CSMS or charger client against typed handlers. The same ecosystem covers what comes after that: watching your chargers, keeping 1.6 hardware on a 2.1 backend, sharing a site's power, and testing without hardware.
 
-Historically, building an OCPP-compliant network has been an infrastructure nightmare. **ocpp-ws-io ecosystem** provides a modular, plug-and-play suite of tools built from the ground up in TypeScript to solve the hardest challenges in EV charging: end-to-end WebSocket RPC, Smart Charging power distribution, legacy-to-modern Protocol Translation, and enterprise-grade Load Testing.
+## Start from what you need
 
----
+| You want to | Start with |
+| --- | --- |
+| Build a CSMS or a charger client | [Quick start](/docs/ocpp-ws-io/quick-start) |
+| Run a complete demo first | [Runnable examples](/docs/ocpp-ws-io/examples) |
+| See live connections, messages and security events | [ocpp-ws-board](/docs/ocpp-ws-board) |
+| Use Express, Fastify, NestJS or Hono | [Framework integration](/docs/ocpp-ws-io/frameworks) |
+| Secure connections with security profiles 0 to 3 | [Security](/docs/ocpp-ws-io/security) |
+| Run more than one server node | [Clustering](/docs/ocpp-ws-io/clustering) |
+| Connect 1.6 chargers to a 2.1 CSMS | [Protocol proxy](/docs/protocol-proxy) |
+| Share a site's power limit between chargers | [Smart charging](/docs/smart-charge-engine) |
+| Test a server without hardware | [The ocpp CLI](/docs/cli) or the [simulator](/docs/simulator) |
+| Move from ocpp-rpc, ts-ocpp or ocpp-ts | [Migrating](/docs/ocpp-ws-io/migrating) |
 
-## 🌍 The Ecosystem
-
-Building a Charge Point Management System (CSMS) or Simulator shouldn't require you to invent everything from scratch. Our modular approach splits the complexities of the protocol into fully tested, interoperable packages.
+## What's in the ecosystem
 
 <Cards>
   <Card
-    title="1. Core RPC (ocpp-ws-io)"
+    title="Core library: ocpp-ws-io"
     href="/docs/ocpp-ws-io/quick-start"
-    description="The foundational WebSocket RPC library. End-to-end type safety, JSON schema validation, Security Profiles 0-3 (mTLS), and Redis clustering."
+    description="A typed client and server for OCPP 1.6, 2.0.1 and 2.1. Schema validation, security profiles 0 to 3, Redis clustering, framework adapters and a browser client."
   />
   <Card
-    title="2. Protocol Proxy (ocpp-ws-io/proxy)"
+    title="Monitoring board: ocpp-ws-board"
+    href="/docs/ocpp-ws-board"
+    description="A dashboard that plugs into your OCPPServer. Live connections, a message inspector, telemetry and security events, and commands you can send to a charger."
+  />
+  <Card
+    title="Protocol proxy: ocpp-ws-io/proxy"
     href="/docs/protocol-proxy"
-    description="Seamlessly translate legacy OCPP 1.6 chargers to modern 2.1 central systems using transport-agnostic middleware pipelines."
+    description="Sits between your chargers and your CSMS and translates between versions, so 1.6 chargers can talk to a 2.1 CSMS."
   />
   <Card
-    title="3. Smart Charge Engine (ocpp-ws-io/smart-charge)"
+    title="Smart charging: ocpp-ws-io/smart-charge"
     href="/docs/smart-charge-engine"
-    description="A library-agnostic mathematical solver that distributes constraint-limited grid power safely among active EV charging sessions."
+    description="Splits a site's power limit across the active sessions, and builds the charging profile in each charger's OCPP version."
   />
   <Card
-    title="4. Terminal & Testing (the ocpp CLI)"
+    title="CLI: ocpp"
     href="/docs/cli"
-    description="The ultimate developer tooling. Boot virtual charge points in your terminal, generate local certs, and hurl load-test spikes at your server."
+    description="Scaffolds projects, simulates chargers, load-tests a server and checks it against OCPP-J, from your terminal or CI."
   />
   <Card
-    title="5. Visual Simulator (ocpp-ws-simulator)"
+    title="Simulator"
     href="/docs/simulator"
-    description="A full-featured browser GUI emulator for visual debugging and demos. Try it live at ocpp.rohittiwari.me"
+    description="A charge point that runs in your browser at ocpp.rohittiwari.me. Connect it to any CSMS and watch each frame."
   />
   <Card
-    title="6. Observability (voltlog-io)"
+    title="Logging: voltlog-io"
     href="/docs/voltlog-io"
-    description="High-performance, structured logging layer powering the ecosystem's network diagnostics."
+    description="The structured logger ocpp-ws-io uses, with middlewares and transports you can also use in your own code."
   />
 </Cards>
 
----
-
-## Architecture Overview
-
-The true power of the ecosystem is how effortlessly the components integrate:
+## How the pieces fit
 
 <Mermaid chart={`
 graph TB
-    subgraph Edge ["Charge Points & Simulators"]
-        EV16["Legacy EVSE (1.6)"]
-        EV21["Modern EVSE (2.1)"]
-        SIM["ocpp-ws-simulator"]
+    subgraph Edge ["Chargers and simulators"]
+        EV16["1.6 charger"]
+        EV21["2.1 charger"]
+        SIM["Browser simulator or ocpp CLI"]
     end
 
     subgraph Translation ["ocpp-ws-io/proxy"]
-        PROXY["1.6 to 2.1 Translation Layer"]
+        PROXY["1.6 to 2.1 translation"]
     end
 
-    subgraph Backend ["CSMS Backend (ocpp-ws-io)"]
-        RPC["OCPPServer RPC Routes"]
+    subgraph Backend ["Your CSMS on ocpp-ws-io"]
+        RPC["OCPPServer routes and handlers"]
         MATH["ocpp-ws-io/smart-charge"]
+        BOARD["ocpp-ws-board"]
     end
 
-    subgraph Scale ["Infrastructure"]
-        REDIS[("Redis Cluster Pub/Sub")]
+    subgraph Scale ["More than one node"]
+        REDIS[("Redis")]
     end
 
-    EV16 -->|WS| PROXY
-    PROXY -->|WS 2.1| RPC
-    EV21 -->|mTLS 2.1| RPC
-    SIM -->|WS 2.0.1| RPC
-    
+    EV16 -->|WebSocket 1.6| PROXY
+    PROXY -->|WebSocket 2.1| RPC
+    EV21 -->|TLS, profile 3| RPC
+    SIM -->|WebSocket| RPC
+
     RPC <--> MATH
+    RPC -->|plugin| BOARD
     RPC <--> REDIS
 `} />
 
----
+## Quick starts
 
-## Quick Starts
+Node.js 22.12 or later is required.
 
-Choose the package you want to explore first:
+<Tabs items={["Server", "Monitoring board", "Smart charging", "Protocol proxy"]}>
+  <Tab value="Server">
+    A server that accepts 1.6 and 2.1 chargers and answers their boot.
 
-<Tabs items={["Core RPC Server", "Smart Charge Engine", "Protocol Proxy"]}>
-  <Tab value="Core RPC Server">
-    Instantiate a strictly-typed WebSocket server with `ocpp-ws-io`.
-    
     ```bash
     npm install ocpp-ws-io
     ```
-
-    Requires Node.js 22.12 or later.
 
     ```typescript
     import { OCPPServer } from "ocpp-ws-io";
@@ -129,19 +137,51 @@ Choose the package you want to explore first:
     const server = new OCPPServer({ protocols: ["ocpp1.6", "ocpp2.1"] });
 
     server.on("client", (client) => {
-      client.handle("ocpp1.6", "BootNotification", ({ params }) => {
-        return { status: "Accepted", currentTime: new Date().toISOString(), interval: 300 };
-      });
+      client.handle("ocpp1.6", "BootNotification", () => ({
+        status: "Accepted",
+        currentTime: new Date().toISOString(),
+        interval: 300,
+      }));
     });
 
     await server.listen(3000);
     ```
-    
-    👉 [**Read the Core RPC Guide**](/docs/ocpp-ws-io/quick-start)
+
+    Next: the [quick start](/docs/ocpp-ws-io/quick-start).
   </Tab>
 
-  <Tab value="Smart Charge Engine">
-    Distribute 100kW of grid power fairly across multiple cars without tripping the breaker.
+  <Tab value="Monitoring board">
+    Mount the board on an Express app and attach it to your server.
+
+    ```bash
+    npm install ocpp-ws-board
+    ```
+
+    ```typescript
+    import express from "express";
+    import { OCPPServer } from "ocpp-ws-io";
+    import { expressAdapter } from "ocpp-ws-board";
+
+    const app = express();
+    const server = new OCPPServer({ protocols: ["ocpp1.6"] });
+
+    const { handler, plugin } = expressAdapter({
+      basePath: "/board",
+      auth: { mode: "token", token: process.env.BOARD_TOKEN! },
+    });
+
+    server.plugin(plugin);
+    app.use("/board", handler);
+
+    await server.listen(5000);
+    app.listen(9000); // the board is at http://localhost:9000/board
+    ```
+
+    Next: [ocpp-ws-board](/docs/ocpp-ws-board).
+  </Tab>
+
+  <Tab value="Smart charging">
+    Share 100 kW between the active sessions on a site.
 
     ```bash
     npm install ocpp-ws-io
@@ -154,20 +194,20 @@ Choose the package you want to explore first:
       siteId: "SITE-001",
       maxGridPowerKw: 100,
       algorithm: Strategies.EQUAL_SHARE,
-      // Pass the computed charging limits strictly back down
+      // Send each session's limit to its charger
       dispatcher: async ({ clientId, sessionProfile }) => {
-        await server.safeSendToClient(clientId, "ocpp1.6", "SetChargingProfile", /*...*/);
+        await server.safeSendToClient(clientId, "ocpp1.6", "SetChargingProfile", /* ... */);
       },
     });
 
-    await engine.dispatch(); 
+    await engine.dispatch();
     ```
 
-    👉 [**Read the Smart Charge Guide**](/docs/smart-charge-engine)
+    Next: [smart charging](/docs/smart-charge-engine).
   </Tab>
 
-  <Tab value="Protocol Proxy">
-    Let legacy OCPP 1.6 hardware communicate with a purely OCPP 2.1 backend.
+  <Tab value="Protocol proxy">
+    Connect 1.6 chargers to a 2.1 CSMS.
 
     ```bash
     npm install ocpp-ws-io
@@ -177,14 +217,14 @@ Choose the package you want to explore first:
     import { OCPPProtocolProxy, presets } from "ocpp-ws-io/proxy";
 
     const proxy = new OCPPProtocolProxy({
-      upstreamEndpoint: "wss://modern-csms:9000",
+      upstreamEndpoint: "wss://csms.example.com:9000",
       upstreamProtocol: "ocpp2.1",
     });
 
-    // Automatically map 1.6 BootNotification to 2.1 BootNotification
+    // Translate 1.6 calls and answers to 2.1 and back
     proxy.translate(presets.ocpp16_to_ocpp21);
     ```
 
-    👉 [**Read the Proxy Guide**](/docs/protocol-proxy)
+    Next: the [protocol proxy](/docs/protocol-proxy).
   </Tab>
 </Tabs>

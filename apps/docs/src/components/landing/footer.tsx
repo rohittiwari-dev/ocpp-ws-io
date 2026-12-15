@@ -22,10 +22,11 @@ const LINKS = [
   {
     title: "Ecosystem",
     links: [
-      { label: "ocpp-ws-io", href: "/docs" },
-      { label: "Protocol Proxy", href: "/docs/protocol-proxy" },
-      { label: "Smart Charge Engine", href: "/docs/smart-charge-engine" },
-      { label: "CLI Toolbox", href: "/docs/cli" },
+      { label: "ocpp-ws-io", href: "/docs/ocpp-ws-io/quick-start" },
+      { label: "ocpp-ws-board", href: "/docs/ocpp-ws-board" },
+      { label: "Protocol proxy", href: "/docs/protocol-proxy" },
+      { label: "Smart charging", href: "/docs/smart-charge-engine" },
+      { label: "The ocpp CLI", href: "/docs/cli" },
       {
         label: "NPM",
         href: "https://www.npmjs.com/~rohit-tiwari",
@@ -76,9 +77,9 @@ export function Footer() {
             </Link>
 
             <p className="text-sm text-fd-muted-foreground leading-relaxed max-w-xs mb-8">
-              The complete OCPP ecosystem for Node.js. Type-safe RPC, version
-              translation, smart charging, CLI tooling, and a live browser
-              simulator — all in TypeScript.
+              A TypeScript toolkit for OCPP 1.6, 2.0.1 and 2.1. A typed client
+              and server, a monitoring board, a protocol proxy, smart charging,
+              a CLI and a browser simulator.
             </p>
 
             <div className="flex gap-4">

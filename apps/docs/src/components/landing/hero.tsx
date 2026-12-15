@@ -7,16 +7,17 @@ import { useState } from "react";
 import { GithubIcon } from "../brand-icons";
 
 const BADGES = [
-  { label: "Core RPC", color: "#7c3aed", delay: 0 },
-  { label: "Protocol Proxy", color: "#ec4899", delay: 0.15 },
-  { label: "Smart Charging", color: "#eab308", delay: 0.3 },
-  { label: "CLI & Simulator", color: "#10b981", delay: 0.45 },
+  { label: "Typed client and server", color: "#7c3aed", delay: 0 },
+  { label: "Monitoring board", color: "#3b82f6", delay: 0.1 },
+  { label: "Protocol proxy", color: "#ec4899", delay: 0.2 },
+  { label: "Smart charging", color: "#eab308", delay: 0.3 },
+  { label: "CLI and simulator", color: "#10b981", delay: 0.4 },
 ];
 
 const STATS = [
   { value: "3", label: "OCPP versions" },
-  { value: "6", label: "Ecosystem packages" },
   { value: "4", label: "Security profiles" },
+  { value: "22.12+", label: "Node.js" },
 ];
 
 export function Hero() {
@@ -116,7 +117,7 @@ export function Hero() {
             transition={{ duration: 0.6, delay: 0.1 }}
             className="text-5xl font-extrabold tracking-tight text-fd-foreground sm:text-6xl lg:text-7xl mb-6 leading-[1.08]"
           >
-            The Complete
+            Type-safe
             <br />
             <span
               className="bg-clip-text text-transparent"
@@ -125,7 +126,7 @@ export function Hero() {
                   "linear-gradient(135deg, #7c3aed 0%, #a855f7 40%, #3b82f6 100%)",
               }}
             >
-              OCPP Ecosystem
+              OCPP
             </span>
             <br />
             for Node.js
@@ -137,12 +138,12 @@ export function Hero() {
             transition={{ duration: 0.6, delay: 0.2 }}
             className="max-w-lg text-lg text-fd-muted-foreground mb-10 leading-relaxed"
           >
-            A modular, plug-and-play suite of TypeScript tools. Type-safe
-            WebSocket RPC, version translation proxy, smart charging math, CLI
-            tooling, and a live browser simulator — everything in one ecosystem.
+            A typed client and server for OCPP 1.6, 2.0.1 and 2.1, and the tools
+            around them: a monitoring board, a version-translating proxy, smart
+            charging, a CLI and a browser simulator.
           </motion.p>
 
-          {/* CTA buttons — two rows */}
+          {/* CTA buttons, two rows */}
           <motion.div
             initial={{ opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -155,14 +156,14 @@ export function Hero() {
                 className="group inline-flex h-12 items-center justify-center gap-2 rounded-full bg-fd-foreground px-7 text-sm font-semibold text-fd-background transition-all hover:opacity-90 shadow-lg shadow-fd-foreground/10"
               >
                 <BookOpen className="h-4 w-4" />
-                Explore Ecosystem
+                Read the docs
                 <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
               </Link>
               <Link
                 href="/docs/packages"
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-fd-border bg-fd-card px-7 text-sm font-medium transition-all hover:bg-fd-accent hover:text-fd-accent-foreground shadow-sm"
               >
-                Browse Packages
+                See the packages
               </Link>
             </div>
             <div className="flex gap-3 flex-wrap">
@@ -180,7 +181,7 @@ export function Hero() {
                 className="inline-flex h-12 items-center justify-center gap-2 rounded-full border border-violet-500/30 bg-violet-500/8 px-7 text-sm font-medium text-violet-400 transition-all hover:bg-violet-500/15 shadow-sm"
               >
                 <Zap className="h-4 w-4" />
-                Live Simulator
+                Try the simulator
               </Link>
             </div>
           </motion.div>
@@ -226,7 +227,7 @@ export function Hero() {
           </motion.div>
         </div>
 
-        {/* ── Right column — code card ──────────────────────────────────────── */}
+        {/* Right column: code card */}
         <motion.div
           initial={{ opacity: 0, x: 30, scale: 0.97 }}
           animate={{ opacity: 1, x: 0, scale: 1 }}

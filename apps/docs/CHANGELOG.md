@@ -4,6 +4,7 @@
 
 ### Minor Changes
 
+- **Navigation and home page**: the sidebar shows every page under titled sections (Get started, Build a CSMS, Frameworks, Types, then one section per package) instead of collapsed folders. The home page shows the monitoring board, the features 3.2 adds, and the board in the ecosystem list. The introduction starts with a table of where to begin for each goal.
 - **Runnable examples**: a new page for the sample backend: a CSMS for 1.6, 2.0.1 and 2.1 with simulated chargers, a REST API and the board, and standalone examples for routing, clustering and the proxy. The routing, middleware, security, plugins, clustering, type safety, smart charge and proxy pages link to the file that runs each feature.
 - **Upgrading to 3.2**: a new page for the changes from 3.1.x that can affect your code or peers, with what to do for each, and the new opt-in options. Node.js 22.12 or later is required (was 20), on the home page too.
 - **ocpp-ws-io reference**: an unknown message type is not answered on OCPP 1.6; `close({ timeoutMs })`; `stableConnectionMs` and `outboundBufferMax`; `broadcastBatch()` and its `BroadcastBatchResult`; `trustProxy` as a number or a list of addresses and CIDR ranges; `verifyClientCertIdentity` and `tls.crl`; `onClientNotFound`.
