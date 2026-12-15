@@ -1,8 +1,6 @@
 import { notFound } from "next/navigation";
 import { getLLMText, source } from "@/lib/source";
 
-export const dynamic = "force-static";
-
 export async function GET(
   _request: Request,
   { params }: RouteContext<"/llms.mdx/docs/[[...slug]]">,

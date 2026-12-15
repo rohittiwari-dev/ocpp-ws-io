@@ -17,7 +17,7 @@ const BASE_DELAY = 5;
 const BASE_DURATION = 7;
 
 // The Halton sequence spreads points evenly with no clumps and no visible rows, and gives the same output on every render.
-function halton(index: number, base: number, scale = 1): number {
+export function halton(index: number, base: number, scale = 1): number {
   if (index === 0) return 0;
   const fraction = scale / base;
   return (

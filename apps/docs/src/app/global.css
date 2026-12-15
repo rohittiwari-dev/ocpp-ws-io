@@ -300,3 +300,312 @@ header {
     animation: none;
   }
 }
+
+/* Section backdrops on the home page (components/landing/backdrops.tsx). Thin lines in the border colour,
+   movement in the primary colour, transform and opacity only. Each one holds still under reduced motion. */
+
+/* Protocol rules: frames on the wire. Calls go out in the primary colour, answers come back muted. */
+.frame-wire {
+  container-type: inline-size;
+  mask-image:
+    linear-gradient(to right, transparent, black 30%, black 65%, transparent),
+    linear-gradient(to bottom, transparent, black 25%, black 75%, transparent);
+  mask-composite: intersect;
+}
+
+.frame-wire-line {
+  position: absolute;
+  inset-inline: 0;
+  height: 1px;
+  background: var(--color-fd-border);
+}
+
+.frame-wire-frame {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  width: 28px;
+  height: 5px;
+  border-radius: 9999px;
+  background: color-mix(in oklab, var(--color-fd-primary) 75%, transparent);
+  animation: frame-wire-out linear infinite;
+}
+
+.frame-wire-line:nth-child(even) .frame-wire-frame {
+  background: color-mix(
+    in oklab,
+    var(--color-fd-muted-foreground) 60%,
+    transparent
+  );
+  animation-name: frame-wire-back;
+}
+
+@keyframes frame-wire-out {
+  from {
+    transform: translateX(-28px);
+  }
+  to {
+    transform: translateX(100cqw);
+  }
+}
+
+@keyframes frame-wire-back {
+  from {
+    transform: translateX(100cqw);
+  }
+  to {
+    transform: translateX(-28px);
+  }
+}
+
+/* Runtimes: a rack of nodes. The dots line up from the right edge, where the lit nodes are placed. */
+.node-dots {
+  --node-gap: 22px;
+  background-image: radial-gradient(
+    circle,
+    var(--color-fd-border) 1.25px,
+    transparent 1.75px
+  );
+  background-size: var(--node-gap) var(--node-gap);
+  background-position: right top;
+  mask-image: radial-gradient(
+    ellipse 75% 95% at 80% 50%,
+    black 20%,
+    transparent 70%
+  );
+}
+
+.node-dot {
+  position: absolute;
+  width: var(--node-gap);
+  height: var(--node-gap);
+  background: radial-gradient(
+    circle,
+    var(--color-fd-primary) 2.5px,
+    color-mix(in oklab, var(--color-fd-primary) 30%, transparent) 3.5px,
+    transparent 8px
+  );
+  opacity: 0;
+  animation: node-dot-blink ease-out infinite;
+}
+
+/* A short flicker, like an activity light, then dark until the next run. */
+@keyframes node-dot-blink {
+  0%,
+  30%,
+  100% {
+    opacity: 0;
+  }
+  4% {
+    opacity: 1;
+  }
+  10% {
+    opacity: 0.2;
+  }
+  15% {
+    opacity: 0.9;
+  }
+}
+
+/* Monitoring board: a telemetry chart that keeps scrolling left. The strip holds two periods and moves by one. */
+.telemetry-trace {
+  overflow: hidden;
+  background-image: linear-gradient(
+    to bottom,
+    var(--color-fd-border) 1px,
+    transparent 1px
+  );
+  background-size: 100% 48px;
+  mask-image:
+    linear-gradient(to right, transparent, black 40%),
+    linear-gradient(to bottom, black 45%, transparent);
+  mask-composite: intersect;
+}
+
+.telemetry-trace-strip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 200%;
+  height: 100%;
+  animation: telemetry-trace-scroll 24s linear infinite;
+}
+
+.telemetry-trace-line {
+  stroke: color-mix(in oklab, var(--color-fd-primary) 75%, transparent);
+  stroke-width: 1.5;
+}
+
+.telemetry-trace-fill-top {
+  stop-color: var(--color-fd-primary);
+  stop-opacity: 0.16;
+}
+
+.telemetry-trace-fill-bottom {
+  stop-color: var(--color-fd-primary);
+  stop-opacity: 0;
+}
+
+@keyframes telemetry-trace-scroll {
+  to {
+    transform: translateX(-50%);
+  }
+}
+
+/* Toolkit: chargers sharing one site limit, the dashed line. The bars never reach it. */
+.load-bars {
+  align-items: flex-end;
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px dashed
+    color-mix(in oklab, var(--color-fd-primary) 60%, transparent);
+  mask-image: linear-gradient(to bottom, black 55%, transparent);
+}
+
+.load-bar {
+  flex: 1;
+  height: 100%;
+  border-radius: 3px 3px 0 0;
+  transform-origin: bottom;
+  background: linear-gradient(
+    to bottom,
+    color-mix(in oklab, var(--color-fd-primary) 45%, transparent),
+    color-mix(in oklab, var(--color-fd-primary) 5%, transparent)
+  );
+  animation: load-bar-share ease-in-out infinite alternate;
+}
+
+@keyframes load-bar-share {
+  from {
+    transform: scaleY(0.25);
+  }
+  to {
+    transform: scaleY(0.92);
+  }
+}
+
+/* Where to start: a feed that branches into each card. A pulse runs along it and drops into each card in turn. */
+.power-feed {
+  container-type: inline-size;
+}
+
+.power-feed-trunk {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 87.5%;
+  height: 1px;
+  background: var(--color-fd-border);
+}
+
+.power-feed-trunk::before {
+  content: "";
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--color-fd-primary);
+}
+
+.power-feed-trunk-pulse {
+  position: absolute;
+  top: calc(50% - 1px);
+  left: 0;
+  width: 64px;
+  height: 3px;
+  border-radius: 9999px;
+  background: linear-gradient(to right, transparent, var(--color-fd-primary));
+  opacity: 0;
+  animation: power-feed-run 4s linear infinite;
+}
+
+@keyframes power-feed-run {
+  0% {
+    transform: translateX(-64px);
+    opacity: 0;
+  }
+  5% {
+    opacity: 1;
+  }
+  70% {
+    transform: translateX(calc(87.5cqw - 64px));
+    opacity: 1;
+  }
+  76%,
+  100% {
+    transform: translateX(calc(87.5cqw - 64px));
+    opacity: 0;
+  }
+}
+
+/* Three pixels wide so the pulse fits; the line itself is the middle pixel. */
+.power-feed-drop {
+  position: absolute;
+  top: 50%;
+  bottom: 0;
+  width: 3px;
+  margin-left: -1px;
+  overflow: hidden;
+  background: linear-gradient(
+    to right,
+    transparent 1px,
+    var(--color-fd-border) 1px 2px,
+    transparent 2px
+  );
+}
+
+.power-feed-drop-pulse {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 14px;
+  border-radius: 9999px;
+  background: linear-gradient(to bottom, transparent, var(--color-fd-primary));
+  opacity: 0;
+  animation: power-feed-drop 4s linear infinite;
+}
+
+@keyframes power-feed-drop {
+  0% {
+    transform: translateY(-14px);
+    opacity: 0;
+  }
+  2%,
+  12% {
+    opacity: 1;
+  }
+  12% {
+    transform: translateY(28px);
+  }
+  15%,
+  100% {
+    transform: translateY(28px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .frame-wire-frame,
+  .node-dot,
+  .telemetry-trace-strip,
+  .load-bar,
+  .power-feed-trunk-pulse,
+  .power-feed-drop-pulse {
+    animation: none;
+  }
+  .frame-wire-frame {
+    transform: translateX(35cqw);
+  }
+  .frame-wire-line:nth-child(even) .frame-wire-frame {
+    transform: translateX(60cqw);
+  }
+  .node-dot {
+    opacity: 0.6;
+  }
+  .load-bar {
+    transform: scaleY(0.6);
+  }
+}

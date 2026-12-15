@@ -1,5 +1,14 @@
 # docs
 
+## 2.7.0
+
+### Minor Changes
+
+- **Instant navigation**: the site uses Cache Components and Partial Prefetching (Next.js 16.5). Every page is still prerendered. All docs pages share one App Shell, which a link prefetches once for the whole route, so a click shows the sidebar and an article placeholder at once and the article replaces it. Pointing at a sidebar link also prefetches that page's content, so the article itself appears with no placeholder. Blog posts work the same way. A docs page now prefetches about 120 KB on load, down from about 250 KB.
+- **Home page**: each section has its own background that shows what it covers. Frames travel along wires behind the protocol rules, server nodes blink behind the runtimes, a telemetry chart scrolls behind the board, chargers share a site limit behind the toolkit, and a feed branches into each card under "Where to start". The square grid stays in the hero and the blog header. Every background holds still when the reader prefers reduced motion.
+- **GitHub stars**: the hero's GitHub button reads "Star on GitHub" and shows the repository's star count, refreshed hourly. It shows no count if GitHub does not answer.
+- **Blog posts**: the "On this page" list is the docs one, with the same stepped line for nested headings and the highlight on the section in view.
+
 ## 2.6.0
 
 ### Minor Changes

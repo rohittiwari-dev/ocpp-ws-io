@@ -1,9 +1,15 @@
-"use client";
-
+import { cacheLife } from "next/cache";
 import Image from "next/image";
 import Link from "next/link";
 import { GithubIcon, XIcon } from "../brand-icons";
 import { ThemeToggle } from "../layout/theme-toggle";
+
+// The year the site was built. Pages are static, so a render-time clock would only ever show the build year anyway.
+async function CopyrightYear() {
+  "use cache";
+  cacheLife("max");
+  return new Date().getFullYear();
+}
 
 const LINKS = [
   {
@@ -131,8 +137,7 @@ export function Footer() {
         <div className="mt-16 flex flex-col items-center justify-between gap-4 border-t border-fd-border/50 pt-8 sm:flex-row">
           <div className="flex flex-col sm:flex-row items-center gap-4 sm:gap-6">
             <p className="text-xs text-fd-muted-foreground">
-              © {new Date().getFullYear()} Rohit Tiwari. Released under the MIT
-              License.
+              © <CopyrightYear /> Rohit Tiwari. Released under the MIT License.
             </p>
             <ThemeToggle className="scale-90" />
           </div>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { FrameWire } from "./backdrops";
 
 function Code({ children }: { children: ReactNode }) {
   return (
@@ -93,7 +94,8 @@ const RULES: { rule: string; handled: ReactNode }[] = [
 
 export function ProtocolRules() {
   return (
-    <section className="border-b border-fd-border">
+    <section className="relative isolate overflow-hidden border-b border-fd-border">
+      <FrameWire />
       <div className="mx-auto grid max-w-6xl gap-10 px-6 py-20 lg:grid-cols-[minmax(0,4fr)_minmax(0,8fr)] lg:py-28">
         <div className="lg:sticky lg:top-24 lg:self-start">
           <h2 className="text-3xl font-semibold tracking-tight text-fd-foreground sm:text-4xl">

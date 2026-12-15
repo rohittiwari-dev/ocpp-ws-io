@@ -1,8 +1,6 @@
 import { notFound } from "next/navigation";
 import { blogSource } from "@/lib/blog";
 
-export const dynamic = "force-static";
-
 export async function GET(
   _request: Request,
   { params }: RouteContext<"/llms.mdx/blog/[slug]">,

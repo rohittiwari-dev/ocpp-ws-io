@@ -24,8 +24,9 @@ function withoutTrailingSlash(url: string) {
 /**
  * The docs sidebar link, as fumadocs-ui draws it, with two changes:
  * pages directly under a category label sit one step in with a guide line, so labels and links do not look alike;
- * and a link is prefetched when the reader points at it or focuses it, not when it scrolls into view.
- * Prefetching every visible link fetched about 0.9 MB on each docs page.
+ * and a link prefetches its page's content only when the reader points at it or focuses it.
+ * In view, a link prefetches the docs route's App Shell, which every docs link shares (Partial Prefetching),
+ * so a click shows the frame at once. Prefetching every visible page in full fetched about 0.9 MB on each docs page.
  */
 export function DocsSidebarItem({ item }: { item: PageTree.Item }) {
   const depth = useFolderDepth();
@@ -36,7 +37,7 @@ export function DocsSidebarItem({ item }: { item: PageTree.Item }) {
     withoutTrailingSlash(item.url) === withoutTrailingSlash(pathname);
 
   const prefetchOnIntent = () => {
-    if (!item.external) router.prefetch(item.url);
+    if (!item.external) router.prefetch(item.url, { kind: "prefetch" });
   };
 
   return (
@@ -45,7 +46,6 @@ export function DocsSidebarItem({ item }: { item: PageTree.Item }) {
       external={item.external}
       active={active}
       icon={item.icon}
-      prefetch={false}
       onPointerEnter={prefetchOnIntent}
       onFocus={prefetchOnIntent}
       className={cn(

@@ -1,6 +1,8 @@
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Star } from "lucide-react";
 import Link from "next/link";
+import { getGithubStars, STAR_COUNT_FORMAT } from "@/lib/github-stars";
 import { highlightCode } from "@/lib/highlight-code";
+import { gitConfig } from "@/lib/layout.shared";
 import { GithubIcon } from "../brand-icons";
 import { SquareGrid } from "../square-grid";
 import { CopyCommand } from "./copy-command";
@@ -27,7 +29,10 @@ async function renderVersions(): Promise<RenderedVersion[]> {
 }
 
 export async function Hero() {
-  const versions = await renderVersions();
+  const [versions, stars] = await Promise.all([
+    renderVersions(),
+    getGithubStars(),
+  ]);
 
   return (
     <section className="relative isolate overflow-hidden border-b border-fd-border">
@@ -52,11 +57,23 @@ export async function Hero() {
               <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-0.5" />
             </Link>
             <Link
-              href="https://github.com/rohittiwari-dev/ocpp-ws-io"
-              className="inline-flex h-11 items-center gap-2 rounded-lg border border-fd-border px-5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
+              href={`https://github.com/${gitConfig.user}/${gitConfig.repo}`}
+              className="group inline-flex h-11 items-stretch overflow-hidden rounded-lg border border-fd-border text-sm font-medium text-fd-foreground transition-colors hover:border-fd-primary/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-fd-primary"
             >
-              <GithubIcon className="h-4 w-4" />
-              Source on GitHub
+              <span className="inline-flex items-center gap-2 px-4 transition-colors group-hover:bg-fd-accent">
+                <GithubIcon className="h-4 w-4" />
+                Star on GitHub
+              </span>
+              {stars === null ? null : (
+                <span className="inline-flex items-center gap-1.5 border-s border-fd-border bg-fd-muted/50 px-3 tabular-nums text-fd-muted-foreground">
+                  <Star
+                    aria-hidden
+                    className="h-3.5 w-3.5 fill-current text-fd-primary"
+                  />
+                  {STAR_COUNT_FORMAT.format(stars)}
+                  <span className="sr-only"> stars</span>
+                </span>
+              )}
             </Link>
           </div>
 

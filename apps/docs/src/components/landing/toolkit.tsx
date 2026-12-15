@@ -2,6 +2,7 @@ import Image from "next/image";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { type CodeLang, highlightCode } from "@/lib/highlight-code";
+import { LoadBars } from "./backdrops";
 
 interface Tool {
   problem: string;
@@ -107,8 +108,9 @@ export async function Toolkit() {
   );
 
   return (
-    <section className="border-b border-fd-border">
-      <div className="mx-auto max-w-6xl px-6 py-20 lg:py-28">
+    <section className="relative isolate border-b border-fd-border">
+      <div className="relative mx-auto max-w-6xl px-6 py-20 lg:py-28">
+        <LoadBars />
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold tracking-tight text-fd-foreground sm:text-4xl">
             The rest of the toolkit

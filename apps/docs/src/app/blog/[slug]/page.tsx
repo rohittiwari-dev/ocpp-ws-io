@@ -4,8 +4,10 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { LLMCopyButton, ViewOptions } from "@/components/ai/page-actions";
 import { POST_DATE_FORMAT } from "@/components/blog/post-list";
+import { PostToc } from "@/components/blog/post-toc";
 import { Footer } from "@/components/landing/footer";
 import { blogSource, getRelatedDocs, getRelatedPosts } from "@/lib/blog";
 import {
@@ -17,14 +19,6 @@ import { gitConfig } from "@/lib/layout.shared";
 import { getMDXComponents } from "@/mdx-components";
 
 const AVATAR_PX = 40;
-const TOC_BASE_INDENT_REM = 0.75;
-const TOC_DEPTH_INDENT_REM = 0.75;
-const TOC_TOP_DEPTH = 2;
-
-function tocIndent(depth: number) {
-  return `${TOC_BASE_INDENT_REM + (depth - TOC_TOP_DEPTH) * TOC_DEPTH_INDENT_REM}rem`;
-}
-
 export async function generateMetadata({
   params,
 }: {
@@ -67,11 +61,33 @@ export function generateStaticParams() {
   return blogSource.generateParams();
 }
 
-export default async function BlogPostPage({
-  params,
-}: {
-  params: Promise<{ slug: string }>;
-}) {
+type PostParams = Promise<{ slug: string }>;
+
+/** The post reads its slug inside Suspense, so a click on any post link shows the page frame at once. */
+export default function BlogPostPage({ params }: { params: PostParams }) {
+  return (
+    <Suspense fallback={<PostFallback />}>
+      <Post params={params} />
+    </Suspense>
+  );
+}
+
+function PostFallback() {
+  return (
+    <main
+      aria-hidden
+      className="mx-auto flex max-w-6xl flex-col gap-4 px-6 pt-32 pb-20 lg:pt-36"
+    >
+      <div className="h-4 w-24 rounded bg-fd-muted/60" />
+      <div className="mt-6 h-12 w-full max-w-2xl rounded-md bg-fd-muted" />
+      <div className="h-6 w-full max-w-xl rounded-md bg-fd-muted/60" />
+      <div className="mt-10 h-4 w-full max-w-3xl rounded bg-fd-muted/40" />
+      <div className="h-4 w-full max-w-2xl rounded bg-fd-muted/40" />
+    </main>
+  );
+}
+
+async function Post({ params }: { params: PostParams }) {
   const { slug } = await params;
   const page = blogSource.getPage([slug]);
 
@@ -242,26 +258,9 @@ export default async function BlogPostPage({
           </article>
 
           {page.toc.length > 0 ? (
-            <nav aria-label="On this page" className="hidden lg:block">
-              <div className="sticky top-28 max-h-[calc(100vh-8rem)] overflow-y-auto pb-8">
-                <p className="text-sm font-semibold text-fd-foreground">
-                  On this page
-                </p>
-                <ul className="mt-3 space-y-2 border-s border-fd-border text-sm">
-                  {page.toc.map((item) => (
-                    <li key={item.url}>
-                      <a
-                        href={item.url}
-                        className="-ms-px block border-s border-transparent text-fd-muted-foreground transition-colors hover:border-fd-primary hover:text-fd-foreground"
-                        style={{ paddingInlineStart: tocIndent(item.depth) }}
-                      >
-                        {item.title}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            </nav>
+            <div className="hidden lg:block">
+              <PostToc toc={page.toc} />
+            </div>
           ) : null}
         </div>
       </main>

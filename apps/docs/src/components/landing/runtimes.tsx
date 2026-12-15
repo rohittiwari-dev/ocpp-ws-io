@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { NodeDots } from "./backdrops";
 
 const TARGETS = [
   { name: "Express", href: "/docs/ocpp-ws-io/frameworks/express" },
@@ -12,7 +13,8 @@ const TARGETS = [
 
 export function Runtimes() {
   return (
-    <section className="border-b border-fd-border">
+    <section className="relative isolate overflow-hidden border-b border-fd-border">
+      <NodeDots />
       <div className="mx-auto max-w-6xl px-6 py-16">
         <h2 className="text-2xl font-semibold tracking-tight text-fd-foreground">
           Runs in the server you already have
@@ -28,7 +30,7 @@ export function Runtimes() {
             <li key={target.name}>
               <Link
                 href={target.href}
-                className="inline-flex rounded-lg border border-fd-border px-4 py-2 text-sm font-medium text-fd-foreground transition-colors hover:border-fd-primary hover:text-fd-primary focus-visible:outline-2 focus-visible:outline-fd-primary"
+                className="inline-flex rounded-lg border border-fd-border bg-fd-background px-4 py-2 text-sm font-medium text-fd-foreground transition-colors hover:border-fd-primary hover:text-fd-primary focus-visible:outline-2 focus-visible:outline-fd-primary"
               >
                 {target.name}
               </Link>

@@ -1,7 +1,6 @@
 import { blogSource } from "@/lib/blog";
 import { getLLMText, source } from "@/lib/source";
 
-export const dynamic = "force-static";
 const BASE_URL = "https://ocpp-ws-io.rohittiwari.me";
 
 export async function GET() {

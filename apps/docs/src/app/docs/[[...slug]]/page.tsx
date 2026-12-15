@@ -6,6 +6,7 @@ import {
 } from "fumadocs-ui/layouts/docs/page";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { Suspense } from "react";
 import { LLMCopyButton, ViewOptions } from "@/components/ai/page-actions";
 import {
   createBreadcrumbJsonLd,
@@ -36,8 +37,42 @@ const DEFAULT_DOC_KEYWORDS = [
   "Smart Charging",
 ];
 
-export default async function Page(props: PageProps<"/docs/[[...slug]]">) {
-  const params = await props.params;
+type DocsParams = PageProps<"/docs/[[...slug]]">["params"];
+
+/**
+ * The page reads its slug inside Suspense, so the route has one App Shell (layout, sidebar, this fallback)
+ * that every docs link shares. A click shows the shell at once, and the article replaces the fallback.
+ */
+export default function Page(props: PageProps<"/docs/[[...slug]]">) {
+  return (
+    <Suspense fallback={<ArticleFallback />}>
+      <Article params={props.params} />
+    </Suspense>
+  );
+}
+
+/** Title, description and a few lines of text, in the article's own frame, so nothing moves when it arrives. */
+function ArticleFallback() {
+  return (
+    <DocsPage
+      toc={[]}
+      breadcrumb={{ enabled: false }}
+      footer={{ enabled: false }}
+    >
+      <div aria-hidden className="flex flex-col gap-3">
+        <div className="h-9 w-2/3 rounded-md bg-fd-muted" />
+        <div className="h-5 w-full rounded-md bg-fd-muted/60" />
+        <div className="h-5 w-4/5 rounded-md bg-fd-muted/60" />
+        <div className="mt-8 h-4 w-full rounded bg-fd-muted/40" />
+        <div className="h-4 w-11/12 rounded bg-fd-muted/40" />
+        <div className="h-4 w-3/4 rounded bg-fd-muted/40" />
+      </div>
+    </DocsPage>
+  );
+}
+
+async function Article({ params: paramsPromise }: { params: DocsParams }) {
+  const params = await paramsPromise;
   const page = source.getPage(params.slug);
   if (!page) notFound();
 

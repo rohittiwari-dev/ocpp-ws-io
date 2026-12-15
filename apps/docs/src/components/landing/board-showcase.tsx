@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { highlightCode } from "@/lib/highlight-code";
+import { TelemetryTrace } from "./backdrops";
 import { BoardScreens } from "./board-screens";
 
 const SETUP = `import { expressAdapter } from "ocpp-ws-board";
@@ -16,7 +17,8 @@ export async function BoardShowcase() {
   const setup = await highlightCode(SETUP, "ts");
 
   return (
-    <section className="border-b border-fd-border">
+    <section className="relative isolate overflow-hidden border-b border-fd-border">
+      <TelemetryTrace />
       <div className="mx-auto max-w-6xl px-6 py-20 lg:py-28">
         <div className="max-w-2xl">
           <h2 className="text-3xl font-semibold tracking-tight text-fd-foreground sm:text-4xl">
