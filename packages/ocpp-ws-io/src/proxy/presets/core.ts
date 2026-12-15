@@ -23,6 +23,14 @@ let txIdCounter = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 1000);
 const OPEN_TRANSACTIONS = "openTransactions";
 
 /**
+ * The 2.x connectorId of a 1.6 connector. A 1.6 connector is a 2.x EVSE with
+ * one connector, and 2.x counts connectors from 1 within each EVSE ("The id
+ * of the connector within the EVSE", X17). Connector 0, the whole charger,
+ * stays 0.
+ */
+const connectorOnEvse = (connectorId: number) => (connectorId === 0 ? 0 : 1);
+
+/**
  * Core profile preset — the only mandatory OCPP 1.6 profile.
  * Covers all 16 Core messages.
  */
@@ -50,7 +58,7 @@ export const corePreset: Partial<TranslationMap> = {
         timestamp: params.timestamp || new Date().toISOString(),
         connectorStatus: statusMap16to21[params.status] || params.status,
         evseId: params.connectorId,
-        connectorId: params.connectorId,
+        connectorId: connectorOnEvse(params.connectorId),
       },
     }),
     "ocpp1.6:Authorize": (params) => ({
@@ -101,7 +109,7 @@ export const corePreset: Partial<TranslationMap> = {
           },
           evse: {
             id: params.connectorId,
-            connectorId: params.connectorId,
+            connectorId: connectorOnEvse(params.connectorId),
           },
           meterValue: [
             {
@@ -183,7 +191,7 @@ export const corePreset: Partial<TranslationMap> = {
           transactionInfo: { transactionId: uuid },
           evse: {
             id: params.connectorId,
-            connectorId: params.connectorId,
+            connectorId: connectorOnEvse(params.connectorId),
           },
           ...(meterValue.length > 0 ? { meterValue } : {}),
         },

@@ -3258,8 +3258,8 @@ describe("X7: a 2.1 command for an EVSE reaches the 1.6 connector with that numb
     await until(() => p.upstreams.length === 1);
     const station = p.upstreams[0];
 
-    // The spec's numbering (connector 1 of EVSE 2), then the proxy's own
-    // (connector 2 of EVSE 2): both name 1.6 connector 2.
+    // The spec's numbering (connector 1 of EVSE 2), then the one the proxy
+    // reported before 3.2 (connector 2 of EVSE 2): both name 1.6 connector 2.
     for (const connectorId of [1, 2]) {
       await station?.call("UnlockConnector", { evseId: 2, connectorId });
       await station?.call("ChangeAvailability", {
@@ -3282,6 +3282,54 @@ describe("X7: a 2.1 command for an EVSE reaches the 1.6 connector with that numb
       ChangeAvailability: [2, 2, 0],
       TriggerMessage: [2, 2, undefined],
     });
+  });
+});
+
+describe("X17: a 1.6 connector reaches the CSMS as connector 1 of its EVSE", () => {
+  // 2.x numbers connectors from 1 within each EVSE ("The id of the connector
+  // within the EVSE"), and a 1.6 connector is an EVSE with one connector.
+  const CONNECTOR = 2;
+  /** Connector 0: the whole charger, in 1.6 and 2.x. */
+  const WHOLE_CHARGER = 0;
+
+  test("StatusNotification, StartTransaction and MeterValues", async () => {
+    const p = await proxiedCsms("X17-CP");
+    const charger = await p.charger();
+    await until(() => p.upstreams.length === 1);
+    const statuses: Array<[number, number]> = [];
+    p.upstreams[0]?.handle("ocpp2.1", "StatusNotification", ({ params }) => {
+      statuses.push([params.evseId, params.connectorId]);
+      return {};
+    });
+    const status = (connectorId: number) =>
+      charger.call("StatusNotification", {
+        connectorId,
+        errorCode: "NoError",
+        status: "Available",
+      });
+    await status(CONNECTOR);
+    await status(WHOLE_CHARGER);
+    const timestamp = new Date().toISOString();
+    const { transactionId } = await charger.call("StartTransaction", {
+      connectorId: CONNECTOR,
+      idTag: "TAG1",
+      meterStart: 0,
+      timestamp,
+    });
+    await charger.call("MeterValues", {
+      connectorId: CONNECTOR,
+      transactionId,
+      meterValue: [{ timestamp, sampledValue: [{ value: "10" }] }],
+    });
+
+    expect(statuses).toEqual([
+      [CONNECTOR, 1],
+      [WHOLE_CHARGER, WHOLE_CHARGER],
+    ]);
+    expect(p.events.map((e) => [e.eventType, e.evse])).toEqual([
+      ["Started", { id: CONNECTOR, connectorId: 1 }],
+      ["Updated", { id: CONNECTOR, connectorId: 1 }],
+    ]);
   });
 });
 
