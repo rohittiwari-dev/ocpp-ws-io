@@ -234,7 +234,10 @@ export type BroadcastResult = {
 export type BroadcastBatchResult = {
   /** On this node, and the call was answered. */
   delivered: string[];
-  /** On this node, and the call failed, with the reason. */
+  /**
+   * The call failed, with the reason: on this node, the call itself; on
+   * another node, the adapter's presence lookup or publish for it.
+   */
   failed: Array<{ identity: string; error: string }>;
   /** On another node, and the call was handed to the adapter for it. */
   published: string[];

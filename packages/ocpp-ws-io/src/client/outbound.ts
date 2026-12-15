@@ -411,18 +411,49 @@ export function bufferOutbound(
     });
     // Its caller would otherwise wait out the whole timeout for a frame that
     // will never be sent.
-    const pending =
-      droppedId === undefined ? undefined : client.pendingCalls.get(droppedId);
-    if (droppedId !== undefined && pending) {
-      clearTimeout(pending.timeoutHandle);
-      pending.removeAbortListener?.();
-      client.pendingCalls.delete(droppedId);
-      pending.reject(
+    if (droppedId !== undefined) {
+      rejectUnsentCall(
+        client,
+        droppedId,
         new Error("Outbound buffer full — call dropped before it was sent"),
       );
     }
   }
   client.outboundBuffer.push({ data: message, callId });
+}
+
+/**
+ * Empty the outbound buffer on close() and reject the calls in it: none was
+ * sent, so there is no answer to wait for (testing-3-2 B1). Returns how many
+ * callers were told.
+ */
+export function rejectBufferedCalls(client: ClientContext): number {
+  return client.outboundBuffer
+    .splice(0)
+    .filter(
+      ({ callId }) =>
+        callId !== undefined &&
+        rejectUnsentCall(
+          client,
+          callId,
+          new Error("Client closed before the call was sent"),
+        ),
+    ).length;
+}
+
+/** Settle the caller of a call whose frame never left the buffer. */
+function rejectUnsentCall(
+  client: ClientContext,
+  callId: string,
+  error: Error,
+): boolean {
+  const pending = client.pendingCalls.get(callId);
+  if (!pending) return false;
+  clearTimeout(pending.timeoutHandle);
+  pending.removeAbortListener?.();
+  client.pendingCalls.delete(callId);
+  pending.reject(error);
+  return true;
 }
 
 /**

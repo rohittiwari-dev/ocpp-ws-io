@@ -240,7 +240,7 @@ An answer goes only on the connection its call came in on. If that connection cl
 
 #### `send(method, params)`
 
-Send an OCPP 2.1 unconfirmed message (RPC type SEND, message type 6). It resolves once the frame is written, because no response exists. It does not wait behind an outstanding `call()`, as the spec allows a SEND at any time. It works on `ocpp2.1` and on a custom protocol, whose SEND messages you declare in `OCPPSendMethodMap` (`ocpp generate` does), and throws on OCPP 1.6 and 2.0.1, whose RPC framework has no SEND: a peer answers one with `MessageTypeNotSupported`. Under `strictMode` the payload is validated against the message's schema, `$id` `urn:<Message>`.
+Send an OCPP 2.1 unconfirmed message (RPC type SEND, message type 6). It resolves once the frame is written, because no response exists. It does not wait behind an outstanding `call()`, as the spec allows a SEND at any time. It works on `ocpp2.1` and on a custom protocol, whose SEND messages you declare in `OCPPSendMethodMap` (`ocpp generate` does), and returns a rejected promise on OCPP 1.6 and 2.0.1, whose RPC framework has no SEND: a peer answers one with `MessageTypeNotSupported`. Under `strictMode` the payload is validated against the message's schema, `$id` `urn:<Message>`.
 
 ```typescript
 await client.send('NotifyPeriodicEventStream', {
@@ -259,6 +259,8 @@ By default (`awaitPending: true`), `close()` waits before closing the socket, so
 
 - The answers to this side's calls.
 - The answers to the peer's calls that handlers are still working on. This wait lasts at most `callTimeoutMs`. A handler still running then has its `signal` aborted when the connection closes.
+
+It does not wait for calls that never reached the socket. A call still queued behind an outstanding one (`callConcurrency`), or buffered while the client reconnects, is rejected at once with "Client closed before the call was sent".
 
 `server.close()` closes each connection this way. A call that arrives once `close()` has begun is not handled.
 
@@ -344,7 +346,7 @@ server.on('client', client => {
 | `sessionTtlMs`              | `number`                                               | `7200000`   | Garbage collection inactivity timeout                                                                                                                                                                                                                          |
 | `rateLimit`                 | `RateLimitOptions`                                     | —           | Token bucket socket & method limiter                                                                                                                                                                                                                           |
 | `healthEndpoint`            | `boolean \| HealthEndpointOptions`                     | `false`     | Expose HTTP `/health` and `/metrics`. Pass `true` for open access, or `{ auth }` to require bearer token or basic auth. Missing or empty credentials throw when the server is created. Without `auth`, `listen()` logs a warning when it starts serving them. When off, a server `listen()` creates answers any plain HTTP request with `426 Upgrade Required` and closes it |
-| `maxPayloadBytes`           | `number`                                               | `65536`     | Max WebSocket frame size in bytes. Rejects oversized messages at the transport layer before any parsing. Prevents OOM from malicious payloads.                                                                                                                 |
+| `maxPayloadBytes`           | `number`                                               | `65536`     | Max WebSocket frame size in bytes. A larger frame closes the connection with 1009, before any parsing, and both sides' `close` events report 1009. OCPP sets no limit: a large `NotifyReport` or `GetConfiguration` answer can pass 64 KB. See [Payload size limit](/docs/ocpp-ws-io/security#payload-size-limit).                                                                                                                 |
 | `wssOptions`                | `WsServerOptions`                                      | —           | Raw `ws` server options: `maxFragments`, `maxBufferedChunks`, `allowSynchronousEvents`, `skipUTF8Validation`, a `WebSocket` subclass, `closeTimeout` (see wssOptions below)                                                                                    |
 | `maxBadMessages`            | `number`                                               | `50`        | Close a connection on its Nth malformed message **in a row**. Every valid message resets the count and empty frames are ignored. Set `0` for zero tolerance, `Infinity` for no limit (logs a warning).                                                         |
 | `badMessageWindowMs`        | `number`                                               | —           | Also reset a run of bad messages once it is older than this many ms (a valid message always resets it). Example: `{ maxBadMessages: 10, badMessageWindowMs: 60_000 }` closes on the 10th bad message in a row within a minute.                                 |
@@ -355,6 +357,8 @@ server.on('client', client => {
 | `callConcurrency`           | `number`                                               | `1`         | Outbound CALLs in flight per charger. `1` follows OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out. Above 1 only for chargers known to cope; `sendBatch()` pipelines regardless                             |
 | `respondWithDetailedErrors` | `boolean`                                              | `false`     | Send a handler error's properties (not its stack) to chargers in CALLERROR `details`. Logs a warning when on; keep it off in production                                                                                                                        |
 | `handlerTimeoutMs`          | `number`                                               | `0` (off)   | How long a handler may take to answer a charger's call; every connection takes it when it connects, and `client.reconfigure()` changes it for one. Past it, the call is answered `InternalError` (see Handler signal and time limit)                          |
+
+A connection takes these options from the server when it opens: `callTimeoutMs`, `handlerTimeoutMs`, `pingIntervalMs`, `deferPingsOnActivity`, `callConcurrency`, `maxBadMessages`, `badMessageWindowMs`, `respondWithDetailedErrors`, `strictMode`, `strictModeMethods`, `strictModeValidators`, `idGenerator`, `idValidator` and `rateLimit`. `server.reconfigure()` changes them for connections that open afterwards. An open connection keeps the values it opened with, so turning on `strictMode` does not validate a charger that is already connected until it reconnects.
 
 #### wssOptions
 
@@ -643,11 +647,11 @@ const result = await server.broadcastBatch(targets, 'Reset', { type: 'Hard' });
 It resolves with a `BroadcastBatchResult` that puts each identity in one list:
 
 - `delivered`: on this node, and the call was answered.
-- `failed`: on this node, and the call failed, with the reason.
+- `failed`: the call failed, with the reason. For a charger on this node, the call itself failed. For one on another node, the adapter's presence lookup or publish for it failed or did not settle.
 - `published`: on another node, and the call was handed to the adapter for it. That node calls the charger, but nothing reports the answer back, so this is not proof of delivery.
 - `notFound`: on no node. It is not on this one, and the adapter has no presence entry for it, or there is no adapter.
 
-Each adapter step (the presence lookup, then the publish) waits at most `options.timeoutMs`, or `callTimeoutMs` without it. Past that, the promise rejects with a `TimeoutError`. `broadcast()` waits as long for its publish, then resolves with `remotePublished: false`, and `publish()` rejects with a `TimeoutError`.
+Each adapter step (the presence lookup, then the publish) waits at most `options.timeoutMs`, or `callTimeoutMs` without it. A step that fails or runs over puts the identities it was for under `failed`, with its error, and the promise still resolves: the chargers on this node already have the call, and the result says so. `broadcast()` waits as long for its publish, then resolves with `remotePublished: false`, and `publish()` rejects with a `TimeoutError`.
 
 #### `stats()`
 

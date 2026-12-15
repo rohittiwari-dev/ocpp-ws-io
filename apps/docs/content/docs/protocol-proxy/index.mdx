@@ -18,8 +18,8 @@ A 1.6 charger, the proxy and a 2.1 CSMS run in one process: [`proxy.ts`](https:/
 <Callout type="info">
   **Now part of `ocpp-ws-io`.** The proxy ships in `ocpp-ws-io` from 3.1.0,
   as `ocpp-ws-io/proxy`, `ocpp-ws-io/proxy/presets` and
-  `ocpp-ws-io/proxy/adapters`. Until 3.1.0 is released it is on npm's `beta`
-  tag, so install `ocpp-ws-io`. The separate `ocpp-protocol-proxy`
+  `ocpp-ws-io/proxy/adapters`, so install `ocpp-ws-io`. The separate
+  `ocpp-protocol-proxy`
   package is deprecated: its last release (0.3.0) only re-exports this one. See
   [Moving from ocpp-protocol-proxy](#moving-from-ocpp-protocol-proxy).
 </Callout>
@@ -460,6 +460,10 @@ A reply passes through the `response` `post` middleware, like any answer.
 
 Mappers can be **synchronous** or **async** — use async when you need to look up state from the session store.
 
+### Using `OCPPTranslator` directly
+
+`OCPPProtocolProxy` drives an `OCPPTranslator`. Code that drives one itself must give `translateCallResult()` the call each answer replies to, as its last argument: `{ original, translated }`, each an `{ action, payload }`. Several 1.6 calls become one 2.x action. StartTransaction, StopTransaction and MeterValues all become `TransactionEvent`, so the answer alone cannot say which 1.6 answer to build. Without the call, a `TransactionEventResponse` comes back as a StartTransaction.conf, which a charger that sent StopTransaction rejects.
+
 ---
 
 ## Middleware
@@ -604,8 +608,9 @@ The core preset gives each 1.6 StartTransaction an integer transaction ID. Only 
 A charger keeps charging when its connection drops. It queues its transaction messages and sends them once it is back (OCPP 1.6 queues StartTransaction, MeterValues and StopTransaction). The proxy keeps what those messages need:
 
 - **The session outlives the connection.** When a charger disconnects, the proxy keeps its session for `sessionTtlMs` (a week by default). A charger that reconnects within that time carries on: its MeterValues and StopTransaction reach the CSMS under the transaction ID the CSMS saw start, and Reset `OnIdle` is still refused while the transaction is open. After `sessionTtlMs` without a reconnect, the proxy clears the session.
-- **A transaction's keys go when it ends.** Once the CSMS answers a StopTransaction, the proxy deletes that transaction's ID mapping and counter.
+- **A transaction's keys go when it ends.** Once the CSMS answers a StopTransaction, the proxy deletes that transaction's ID mapping and counter. It keeps only the charger's last answered stop, to recognise a resend.
 - **A resent StartTransaction stays one transaction.** A charger that lost the answer to a StartTransaction sends it again. A start with the same connector, `idTag`, `meterStart` and `timestamp` as the last start on that connector is a resend: the CSMS gets it under the same 2.x transaction ID, and, if the CSMS answered the first one, the charger gets the same 1.6 transaction ID. SteVe matches a repeated start on the same four values.
+- **A resent StopTransaction stays one `Ended` event.** A charger that lost the answer to a StopTransaction sends it again. A stop with the same `transactionId`, `meterStop` and `timestamp` as the charger's last answered stop is a resend: the CSMS gets the same `TransactionEvent` `Ended`, with the same transaction ID and `seqNo`, as a 2.x charger resubmits an event that got no answer (`MessageAttempts`).
 - **`seqNo` counts up per transaction.** `Started` is 0, and each event after it takes the next number. The number moves on only when the CSMS answers, so an event the charger resends keeps its number, and the CSMS can tell it is the same event.
 - **The CSMS connection follows OCPP 2.0.1 Part 4 §6.3.** When the proxy's connection to the CSMS drops, or cannot be opened, the proxy closes the charger's connection with code `1013` and reason `CSMS connection lost`. Calls in progress get no answer, so the charger keeps them queued, as it would if it lost the CSMS itself. The charger reconnects, and the proxy opens a new CSMS connection for it.
 - **Sessions the proxy cannot keep.** The default `InMemorySessionStore` loses every session when the proxy restarts. A StopTransaction for a transaction the proxy no longer knows ends a transaction with a new ID, which the CSMS does not recognise. Use a store that outlives the proxy, such as Redis, to keep transactions across restarts.

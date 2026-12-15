@@ -155,6 +155,53 @@ export function isValidStatusCode(code: number): boolean {
   return false;
 }
 
+/** RFC 6455 close codes for a frame refused by `ws`. */
+const CLOSE_NO_CLOSE_FRAME = 1006;
+const CLOSE_PROTOCOL_ERROR = 1002;
+const CLOSE_INVALID_PAYLOAD = 1007;
+const CLOSE_POLICY_VIOLATION = 1008;
+const CLOSE_MESSAGE_TOO_BIG = 1009;
+
+/** The close code `ws` sends when it refuses a frame, by its error code. */
+const REFUSED_FRAME_CLOSE_CODES: Readonly<Record<string, number>> = {
+  WS_ERR_EXPECTED_FIN: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_EXPECTED_MASK: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_INVALID_CLOSE_CODE: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_INVALID_CONTROL_PAYLOAD_LENGTH: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_INVALID_OPCODE: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_UNEXPECTED_MASK: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_UNEXPECTED_RSV_1: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_UNEXPECTED_RSV_2_3: CLOSE_PROTOCOL_ERROR,
+  WS_ERR_INVALID_UTF8: CLOSE_INVALID_PAYLOAD,
+  WS_ERR_TOO_MANY_BUFFERED_PARTS: CLOSE_POLICY_VIOLATION,
+  WS_ERR_UNSUPPORTED_DATA_PAYLOAD_LENGTH: CLOSE_MESSAGE_TOO_BIG,
+  WS_ERR_UNSUPPORTED_MESSAGE_LENGTH: CLOSE_MESSAGE_TOO_BIG,
+};
+
+/** The close code `ws` sent for a frame it refused, read from its error. */
+export function refusedFrameCloseCode(
+  err: Error & { code?: string | undefined },
+): number | undefined {
+  return err.code === undefined
+    ? undefined
+    : REFUSED_FRAME_CLOSE_CODES[err.code];
+}
+
+/**
+ * The close code to report for a socket. After refusing a frame, `ws` sends
+ * its close code and stops reading, so it never sees the peer's reply and
+ * reports 1006: a frame refused as too big read as an abnormal drop
+ * (testing-3-2 N4). The code it sent is the one to report.
+ */
+export function reportedCloseCode(
+  code: number,
+  refused: number | undefined,
+): number {
+  return code === CLOSE_NO_CLOSE_FRAME && refused !== undefined
+    ? refused
+    : code;
+}
+
 // ─── Basic Auth Parsing ─────────────────────────────────────────
 
 /**

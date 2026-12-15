@@ -86,10 +86,25 @@ export function parseSessionCookie(
   return match?.[1] ?? null;
 }
 
-export function sessionCookieHeader(sessionId: string, maxAge = 86400): string {
-  return `board-session=${sessionId}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}`;
+/** A day, in seconds: how long a board session cookie lasts. */
+const SESSION_MAX_AGE_SECONDS = 86400;
+
+/**
+ * The cookie attributes. Secure when the board is served over https, so the
+ * browser never sends the session over plain HTTP.
+ */
+function cookieAttributes(secure: boolean): string {
+  return `Path=/; HttpOnly; SameSite=Lax${secure ? "; Secure" : ""}`;
 }
 
-export function clearSessionCookieHeader(): string {
-  return "board-session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+export function sessionCookieHeader(
+  sessionId: string,
+  secure: boolean,
+  maxAge = SESSION_MAX_AGE_SECONDS,
+): string {
+  return `board-session=${sessionId}; ${cookieAttributes(secure)}; Max-Age=${maxAge}`;
+}
+
+export function clearSessionCookieHeader(secure: boolean): string {
+  return `board-session=; ${cookieAttributes(secure)}; Max-Age=0`;
 }

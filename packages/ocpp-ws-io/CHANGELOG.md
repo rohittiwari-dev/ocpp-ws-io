@@ -1,5 +1,27 @@
 # ocpp-ws-io
 
+## Unreleased
+
+Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1).
+
+### Changed
+
+- **`broadcastBatch()` reports an adapter failure per identity instead of rejecting** (B4). When the adapter's presence lookup or publish failed or did not settle within `timeoutMs`, the promise rejected with a `TimeoutError`, and the caller lost the result for the chargers on this node, which had already received the call. Now the identities that step was for are listed under `failed`, each with the adapter's error, and the promise resolves. Code that caught the rejection should read `failed` instead.
+
+### Fixed
+
+- **`close()` no longer waits for calls that never reached the socket** (B1). A call queued behind an outstanding one, or buffered while the client reconnected, stayed pending until its own timeout, and `close()` waited for it. Such a call now rejects at once with "Client closed before the call was sent", and `close()` returns. Applies to `OCPPClient` and the server's connections.
+- **A `client` listener that throws closes the connection with 1011** (B2, B2b). The throw reached the upgrade handler, which dropped the socket (1006) after the charger had seen the connection open, and emitted `upgradeError`. Now the server logs the error with the identity, emits `error` with a message that names it, and closes the connection with 1011 "Internal error". This covers listeners on the server and on routes, and the common cause: one action handled twice for one connection.
+- **`replayBufferPlugin` queues only commands it would replay** (B3). A command outside `replayable` was answered `Queued` while its charger was offline, then dropped when the charger came back. A command that `replayable` refuses at age 0 is now not queued, and its caller gets the usual offline error.
+- **The proxy keeps a resent StopTransaction as the same `Ended` event** (B5). A charger that lost the answer to a StopTransaction and sent it again produced a second `TransactionEvent` with a new transaction ID and `seqNo` 0. A stop with the same `transactionId`, `meterStop` and `timestamp` as the last answered stop is now sent with the same transaction ID and `seqNo`.
+- **The close code for a refused frame is reported as sent** (N4). A frame over `maxPayloadBytes`, or one that is not valid UTF-8 or breaks the WebSocket framing, closes the connection with 1009, 1007, 1002 or 1008. The side that refused it reported 1006 in its `close` event. It now reports the code it sent. Applies to `OCPPClient` and the server's connections.
+
+### Docs
+
+- The payload limit page no longer says 64 KB is above any valid OCPP message (R1). OCPP sets no limit, and a large `NotifyReport` or `GetConfiguration` answer passes 64 KB. The default is unchanged.
+- `translateCallResult()` documents its `call` argument, which transaction answers need (TR1).
+- `server.reconfigure()` reaches only connections that open afterwards; `send()` returns a rejected promise; the proxy beta note is gone.
+
 ## v3.2.0 - Fixes from the 3.1.1 test report, typed handlers and routes, and ten new options (2026-12-15)
 
 Fixes from a test report on 3.1.1 (findings H1-H7, M1-M14, L1-L10, S3, S5, X1-X3, X6-X9, X11-X18), the type gaps it and the sample backend found (T17, TY11-TY14, BX1-BX12), the gaps the sample backend found in the proxy and router (N1, N2, N5) and ten features from its backlog (F1-F10). Node.js 22.12 or later is now required. The changes that can affect your code or your peers are under Changed, and in [Upgrading to 3.2](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-2) with what to do for each.

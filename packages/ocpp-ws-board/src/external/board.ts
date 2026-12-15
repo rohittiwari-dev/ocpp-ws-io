@@ -82,6 +82,10 @@ export function createBoard(options: BoardOptions = {}) {
   app.onError((error, c) =>
     c.json({ error: error.message || "Board request failed" }, 500),
   );
+  // The public origin says how the browser reaches the board, behind a TLS
+  // proxy too; without one, the request itself does.
+  const servedOverHttps = (requestUrl: string) =>
+    new URL(options.publicOrigin ?? requestUrl).protocol === "https:";
   app.use("/api/*", async (c, next) => {
     c.header("Cache-Control", "no-store");
     const origin = c.req.header("origin");
@@ -127,7 +131,10 @@ export function createBoard(options: BoardOptions = {}) {
     const user = await auth.authenticate(body);
     if (!user)
       return c.json({ success: false, error: "Invalid credentials" }, 401);
-    c.header("Set-Cookie", sessionCookieHeader(auth.createSession(user)));
+    c.header(
+      "Set-Cookie",
+      sessionCookieHeader(auth.createSession(user), servedOverHttps(c.req.url)),
+    );
     return c.json({ success: true, user: { name: user.name } });
   });
   app.get("/api/auth/session", (c) => {
@@ -148,7 +155,10 @@ export function createBoard(options: BoardOptions = {}) {
   app.post("/api/auth/logout", (c) => {
     const id = parseSessionCookie(c.req.header("cookie"));
     if (id) auth.destroySession(id);
-    c.header("Set-Cookie", clearSessionCookieHeader());
+    c.header(
+      "Set-Cookie",
+      clearSessionCookieHeader(servedOverHttps(c.req.url)),
+    );
     return c.json({ success: true });
   });
   app.use("/api/*", requireAuth);

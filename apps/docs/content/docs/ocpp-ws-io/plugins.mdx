@@ -396,7 +396,7 @@ The plugin queues for any identity it is asked about, including one that has nev
 | `prefix` | `string` | `"ocpp:replay:"` | Redis key prefix. The list for a charger is `<prefix><identity>`. |
 | `syntheticResponse` | `boolean` | `true` | Resolve the caller with the Queued response. With `false`, the command is queued and the caller still gets the error. |
 | `maxQueueAgeMs` | `number` | `300000` | A command older than this when the charger reconnects is discarded, not sent. `0` sends every command whatever its age. |
-| `replayable` | `string[] \| (action, ageMs) => boolean` | every action | Which commands may be sent late. An array is an allow-list. `SAFE_TO_REPLAY` is a starting point. |
+| `replayable` | `string[] \| (action, ageMs) => boolean` | every action | Which commands may be sent late. An array is an allow-list. `SAFE_TO_REPLAY` is a starting point. Checked when a command would be queued (age 0) and again at replay: a command it refuses is not queued, and its caller gets the offline error, not `Queued`. |
 | `maxReplayAttempts` | `number` | `3` | How many times one command is sent before it is dropped. |
 | `flushConcurrency` | `number` | `5` | Commands sent at once on reconnect. |
 | `flushDelayMs` | `number` | `200` | Pause between batches on reconnect. |

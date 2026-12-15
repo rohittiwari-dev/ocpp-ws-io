@@ -514,7 +514,7 @@ export default function HelpPage() {
                 <button
                   type="button"
                   className="button secondary sm"
-                  onClick={() => handleCopy("/api/diagnostics", "res-diag")}
+                  onClick={() => handleCopy("/api/server", "res-diag")}
                 >
                   {copiedKey === "res-diag" ? (
                     <>
@@ -530,7 +530,7 @@ export default function HelpPage() {
               <p>
                 Query raw JSON health status via{" "}
                 <code className="font-mono text-xs bg-card px-1.5 py-0.5 rounded border border-border">
-                  /api/diagnostics
+                  /api/server
                 </code>
               </p>
             </div>

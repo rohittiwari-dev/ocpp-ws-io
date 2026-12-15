@@ -1951,7 +1951,14 @@ describe("M1-M4: an adapter that breaks its contract cannot crash or freeze the 
       status: "fulfilled",
       value: { remotePublished: false },
     });
-    expect(outcomes[1]).toMatchObject({ status: "rejected", reason: { name: "TimeoutError" } });
+    // broadcastBatch() reports the hung publish per identity (testing-3-2 B4).
+    expect(outcomes[1]).toMatchObject({
+      status: "fulfilled",
+      value: {
+        published: [],
+        failed: [{ identity: "CP-ELSEWHERE", error: expect.stringContaining("did not settle") }],
+      },
+    });
     expect(outcomes[2]).toMatchObject({ status: "rejected", reason: { name: "TimeoutError" } });
   });
 

@@ -222,7 +222,8 @@ By default, the server closes the connection with code **1009** (Message Too
 Big) when a WebSocket frame is larger than **64KB**, before it is JSON-parsed.
 No CALLERROR is sent, so the charger has to reconnect. This prevents a
 malicious client from sending a multi-gigabyte payload that would exhaust
-Node.js heap memory (OOM).
+Node.js heap memory (OOM). The server connection's `close` event reports
+1009 too.
 
 You can tune the limit with `maxPayloadBytes`:
 
@@ -232,9 +233,14 @@ const server = new OCPPServer({
 });
 ```
 
-<Callout type="info">
-  64 KB is well above the maximum size of any valid OCPP message. Only raise
-  this limit if you have a documented need for larger payloads.
+<Callout type="warn">
+  OCPP sets no maximum message size, and some valid messages pass 64 KB.
+  A charger with a large device model sends a `NotifyReport` of about 85 KB
+  for 200 variables, and a 1.6 `GetConfiguration` answer with 400 keys is
+  about 74 KB. The server closes the connection on such a frame, and the
+  charger sends it again after it reconnects. OCPP 2.0.1 bounds only what the
+  CSMS sends (`DeviceDataCtrlr.BytesPerMessage`). Raise `maxPayloadBytes`
+  when your chargers report large device models or configurations.
 </Callout>
 
 ## TLS Certificate Hot-Reload

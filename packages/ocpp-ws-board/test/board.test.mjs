@@ -560,3 +560,32 @@ test("store options can be passed as ring buffer bounds in BoardOptions", async 
   assert.equal(messages[1].id, "4");
   board.cleanup();
 });
+
+test("the session cookie is Secure when the board is served over https (testing-3-2 BD1)", async (t) => {
+  const secure = createBoard({
+    auth: { mode: "token", token: "secret" },
+    publicOrigin: "https://board.example.com",
+  });
+  const plain = createBoard({ auth: { mode: "token", token: "secret" } });
+  t.after(() => {
+    secure.cleanup();
+    plain.cleanup();
+  });
+  const attributes = (response) =>
+    response.headers
+      .get("set-cookie")
+      .split(";")
+      .map((part) => part.trim());
+  const login = await jsonRequest(secure, "/api/auth/login", {
+    token: "secret",
+  });
+  assert.ok(attributes(login).includes("Secure"));
+  const cookie = attributes(login)[0];
+  const logout = await jsonRequest(secure, "/api/auth/logout", {}, cookie);
+  assert.ok(attributes(logout).includes("Secure"));
+  const plainLogin = await jsonRequest(plain, "/api/auth/login", {
+    token: "secret",
+  });
+  assert.ok(!attributes(plainLogin).includes("Secure"));
+  assert.ok(attributes(plainLogin).includes("HttpOnly"));
+});

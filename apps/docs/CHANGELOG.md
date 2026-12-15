@@ -1,5 +1,12 @@
 # docs
 
+## Unreleased
+
+### Patch Changes
+
+- **Docs match ocpp-ws-io after the 3.2.0 test report**: the payload limit page says OCPP sets no maximum size and that large device-model reports pass 64 KB; `close()`, `broadcastBatch()`, `send()`, `reconfigure()`, routing, `replayable` and the proxy (resent stops, `translateCallResult()`) describe what the code does.
+- **Board REST API reference**: the security event routes are `/api/security-events` and `/api/security-events/stream`. Added `/api/errors`, `/api/system-events`, `/api/server`, `/api/commands`, `/api/telemetry/history`, and the reconnect and purge routes. The auth, disconnect, smart charging and proxy responses show what the board returns.
+
 ## 2.7.0
 
 ### Minor Changes

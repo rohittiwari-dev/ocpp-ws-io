@@ -39,11 +39,12 @@ Or for credentials mode:
 **Response:**
 ```json
 {
-  "sessionId": "abc123",
-  "user": { "name": "admin" },
-  "expiresAt": "2026-04-14T12:00:00Z"
+  "success": true,
+  "user": { "name": "admin" }
 }
 ```
+
+The session comes back as the `board-session` cookie: `HttpOnly`, `SameSite=Lax`, and a day long. It is also `Secure` when the board is served over HTTPS, as `publicOrigin` says, or as the request arrived without one. Wrong credentials get 401, and a body that is not strings gets 400.
 
 ---
 
@@ -56,7 +57,7 @@ Get current session information.
 {
   "authenticated": true,
   "user": { "name": "admin" },
-  "expiresAt": "2026-04-14T12:00:00Z"
+  "authMode": "token"
 }
 ```
 
@@ -150,28 +151,39 @@ Get detailed information about a specific connection.
 
 ### POST `/api/connections/:identity/disconnect`
 
-Force disconnect a charging station.
+Close a station's connection on this node.
 
 **Response:**
 ```json
 {
   "success": true,
-  "message": "Connection terminated"
+  "disconnected": true
 }
 ```
 
+A station that is not connected to this node gets 409. The board cannot close a connection held by another node.
+
 ---
 
-### DELETE `/api/connections/:identity`
+### POST `/api/connections/:identity/reconnect`
 
-Remove connection record from history.
+Always answers 409. A station reconnects itself, and the board does not act as a station. Send `Reset` to an online station instead, if it supports it.
+
+---
+
+### POST `/api/connections/:identity/purge`, DELETE `/api/connections/:identity`
+
+Close the station's connection on this node, if it has one, then delete its record.
 
 **Response:**
 ```json
 {
-  "success": true
+  "success": true,
+  "disconnected": false
 }
 ```
+
+An unknown station gets 404. A station still online on another node gets 409; disconnect it there first.
 
 ---
 
@@ -274,21 +286,29 @@ es.addEventListener("telemetry", (event) => {
 
 ---
 
+### GET `/api/telemetry/history`
+
+Recent telemetry snapshots, oldest first. Each is a `/api/telemetry` snapshot with a `time` field.
+
+---
+
 ## Security Events
 
-### GET `/api/security`
+### GET `/api/security-events`
 
-Get security event history.
+Get security event history, newest first.
 
 **Query Parameters:**
-- `category` (optional): Filter by category
-- `severity` (optional): Filter by severity (`low`, `medium`, `high`, `critical`)
-- `limit` (optional, default: 100)
+- `category` (optional): `AUTH_FAILED`, `RATE_LIMIT`, `ANOMALY`, `PROTOCOL_VIOLATION` or `POLICY_REJECTION`
+- `identity` (optional): Filter by station identity
+- `limit` (optional, default: 100, at most 1000)
 - `offset` (optional, default: 0)
 
 **Response:**
 ```json
-[
+{
+  "totalCount": 1,
+  "events": [
   {
     "id": "evt-123",
     "category": "AUTH_FAILED",
@@ -301,12 +321,13 @@ Get security event history.
     },
     "timestamp": "2026-04-13T16:30:00Z"
   }
-]
+  ]
+}
 ```
 
 ---
 
-### GET `/api/security/stream`
+### GET `/api/security-events/stream`
 
 Server-Sent Events stream for live security events.
 
@@ -314,25 +335,57 @@ Server-Sent Events stream for live security events.
 
 ---
 
+## Errors and System Events
+
+### GET `/api/errors`
+
+Errors seen on connections: bad frames, failed validation, handler errors.
+
+**Query Parameters:** `category` (`BAD_MESSAGE`, `VALIDATION_FAILURE`, `HANDLER_ERROR`, `PROTOCOL_ERROR`, `UNKNOWN`), `identity`, `limit` (default 100, at most 1000), `offset`.
+
+**Response:**
+```json
+{
+  "totalCount": 1,
+  "errors": [
+    {
+      "id": "err-1",
+      "category": "HANDLER_ERROR",
+      "identity": "CP-001",
+      "method": "StartTransaction",
+      "message": "Database unavailable",
+      "timestamp": "2026-04-13T16:30:00Z"
+    }
+  ]
+}
+```
+
+---
+
+### GET `/api/system-events`
+
+Server events: evictions, backpressure, pong timeouts, `reconfigure()`, shutdown and TLS updates.
+
+**Query Parameters:** `type` (`EVICTION`, `BACKPRESSURE`, `PONG_TIMEOUT`, `RECONFIGURE`, `SHUTDOWN`, `TLS_UPDATE`), `limit` (default 100, at most 1000), `offset`.
+
+**Response:** an array of `{ id, type, identity?, message, details?, timestamp }`.
+
+---
+
 ## Smart Charging
 
 ### GET `/api/smart-charge`
 
-Get smart charging session history.
+Get the smart charging engine's state, as the board last saw it.
 
 **Response:**
 ```json
-[
-  {
-    "sessionId": "sc-123",
-    "identity": "CP-001",
-    "strategy": "equal_share",
-    "allocatedKw": 22.5,
-    "status": "active",
-    "startedAt": "2026-04-13T10:00:00Z",
-    "updatedAt": "2026-04-13T16:30:00Z"
-  }
-]
+{
+  "connected": true,
+  "sessions": [],
+  "engineConfig": {},
+  "dispatchErrors": []
+}
 ```
 
 ---
@@ -345,17 +398,46 @@ Get protocol proxy events.
 
 **Response:**
 ```json
-[
-  {
-    "id": "px-123",
-    "type": "translation",
-    "fromProtocol": "ocpp1.6",
-    "toProtocol": "ocpp2.0.1",
-    "method": "BootNotification",
-    "timestamp": "2026-04-13T16:30:00Z"
-  }
-]
+{
+  "connected": true,
+  "events": [],
+  "totalTranslations": 0,
+  "translationErrors": 0
+}
 ```
+
+---
+
+## Server and Commands
+
+### GET `/api/server`
+
+The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, and `commandsEnabled`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
+
+---
+
+### GET `/api/commands`
+
+The last 200 commands sent from the board, newest first, with their status (`pending`, `succeeded` or `failed`), result or error, duration and operator.
+
+---
+
+### POST `/api/commands`
+
+Send a call to a station connected to this node, and wait for its answer.
+
+**Request Body:**
+```json
+{
+  "identity": "CP-001",
+  "protocol": "ocpp1.6",
+  "method": "Reset",
+  "params": { "type": "Soft" },
+  "timeoutMs": 30000
+}
+```
+
+`timeoutMs` is a whole number from 1000 to 120000. The response is the command record. The board answers 403 when `commandsEnabled` is false, 503 with no attached server, 400 for a bad body, 409 when the station is not on this node or its protocol changed, and 429 with 20 commands pending.
 
 ---
 

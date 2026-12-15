@@ -13,10 +13,12 @@
 
 ### Fixed
 
+- **The Help page points at `/api/server` for the health status.** It named `/api/diagnostics`, which the board does not serve (404).
 - **`expressAdapter()`'s handler serves its API on a plain `node:http` server** (N3). It expected the URL as Express passes it to a handler mounted at `basePath`, without the prefix. A `node:http` server passes the whole URL, so every `/board/api/*` call got the page's HTML instead of data. The handler now removes the part of `basePath` that Express has not already removed (`req.baseUrl`), so it works under `node:http`, under `app.use(basePath, handler)`, on a nested router, and at an Express app's root.
 
 ### Security
 
+- **The session cookie is `Secure` when the board is served over HTTPS** (BD1). The `board-session` cookie had no `Secure` flag, so a browser could send it over plain HTTP. It is `Secure` when `publicOrigin` is `https://`, or, without `publicOrigin`, when the request arrived over HTTPS. Login and logout both set it.
 - **`hono` is required at 4.13.26 or later.** The board's server runs on `hono`, and versions before 4.13.16 carry five moderate advisories. The dependency range was `^4.13.12`; it is now `^4.13.26`.
 
 ## 1.0.1 (2026-10-13)

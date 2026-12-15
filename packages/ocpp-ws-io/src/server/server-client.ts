@@ -1,5 +1,6 @@
 import type { RawData, WebSocket } from "ws";
 import { OCPPClient } from "../client/client.js";
+import { refusedFrameCloseCode, reportedCloseCode } from "../core/ws-util.js";
 import {
   type AnyOCPPProtocol,
   type ClientOptions,
@@ -266,10 +267,13 @@ export class OCPPServerClient<
         });
     });
 
+    // The close code ws sent for a frame it refused (testing-3-2 N4).
+    let refused: number | undefined;
     ws.on("close", (code: number, reason: Buffer) =>
-      this._onClose(code, reason),
+      this._onClose(reportedCloseCode(code, refused), reason),
     );
     ws.on("error", (err: Error) => {
+      refused = refusedFrameCloseCode(err) ?? refused;
       if (this.listenerCount("error") > 0) {
         this.emit("error", err);
       } else {

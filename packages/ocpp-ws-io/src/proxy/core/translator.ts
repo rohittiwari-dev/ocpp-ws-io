@@ -111,6 +111,15 @@ export class OCPPTranslator {
     return toMessage(message, await mapper(message.payload as never, context));
   }
 
+  /**
+   * Translate an answer back to the caller's version.
+   *
+   * @param originalAction The action of the call as it was sent on.
+   * @param call The call this answers, before and after translation. Pass it
+   * for every answer: several 1.6 calls become one 2.x action, so without it a
+   * `TransactionEventResponse` is answered as a StartTransaction.conf, which
+   * is not a valid StopTransaction.conf. `OCPPProtocolProxy` always passes it.
+   */
   public async translateCallResult(
     message: Extract<OCPPMessage, { type: MessageType.CALLRESULT }>,
     originalAction: string,

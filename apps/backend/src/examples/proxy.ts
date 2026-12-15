@@ -51,7 +51,7 @@ proxy.on("translationError", (err, _msg, ctx) =>
 // password as on https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/security.
 const chargers = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
 chargers.auth((ctx) => {
-  if (ctx.handshake.identity !== "CP-LEGACY") ctx.reject(404, "Unknown");
+  if (ctx.handshake.identity !== "CP-LEGACY") return ctx.reject(404, "Unknown");
   ctx.accept();
 });
 await proxy.listenOnAdapter(

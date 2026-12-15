@@ -203,6 +203,11 @@ export interface ReplayBufferOptions {
    *   action.startsWith("Get") || ageMs < 30_000,
    * ```
    *
+   * It is asked twice: when a command would be queued, with an age of 0, and
+   * again when it is replayed. A command it refuses at 0 is not queued, so its
+   * caller gets the usual offline error instead of a `Queued` answer for a
+   * command that would never be sent.
+   *
    * See {@link SAFE_TO_REPLAY} for a starting point.
    */
   replayable?: string[] | ((action: string, ageMs: number) => boolean);
@@ -373,6 +378,9 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
     name: "replay-buffer",
 
     async onClientNotFound(call) {
+      // Queue only what a replay would send: a "Queued" answer for a command
+      // the flush then discards tells the caller it is pending (testing-3-2 B3).
+      if (!isReplayable(call.method, 0)) return undefined;
       const queued = await queueCommand(
         call.identity,
         createId(),
@@ -405,7 +413,8 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
           // a CALLERROR on a live connection is not offline.
           if (
             client.state === ConnectionState.OPEN ||
-            replays.has(ctx.options)
+            replays.has(ctx.options) ||
+            !isReplayable(ctx.method, 0)
           ) {
             throw err;
           }

@@ -503,6 +503,10 @@ export class OCPPServer<
       emitMessage: (payload, client) => {
         server.emit("message", payload, client);
       },
+      emitError: (error) => {
+        // Node throws for an "error" event nobody listens to.
+        if (server.listenerCount("error") > 0) server.emit("error", error);
+      },
     };
   }
 
@@ -2432,8 +2436,9 @@ export class OCPPServer<
    * @param params The request parameters
    * @param options Call options
    * @returns Each identity, by outcome: delivered, failed, published to the
-   * node that holds it (not answered), or not found. Rejects when the
-   * adapter's presence lookup or publish fails.
+   * node that holds it (not answered), or not found. When the adapter's
+   * presence lookup or publish fails or does not settle, the identities it
+   * was for are failed, with its error; the call does not reject.
    */
   async broadcastBatch<
     M extends AllMethodNames<KnownProtocol<P>>,
