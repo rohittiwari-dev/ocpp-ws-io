@@ -6,6 +6,11 @@ const withMDX = createMDX();
 const config = {
   reactStrictMode: true,
   trailingSlash: false,
+  // Next.js 16.3+: the Rust port of the React Compiler memoizes components at build time, with no Babel plugin.
+  reactCompiler: true,
+  experimental: {
+    turbopackRustReactCompiler: true,
+  },
   images: {
     unoptimized: true,
   },

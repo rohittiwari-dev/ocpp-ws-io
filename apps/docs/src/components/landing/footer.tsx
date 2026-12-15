@@ -136,10 +136,6 @@ export function Footer() {
             </p>
             <ThemeToggle className="scale-90" />
           </div>
-          <div className="flex items-center gap-1.5 text-xs text-fd-muted-foreground">
-            <span className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-            All systems operational
-          </div>
         </div>
       </div>
     </footer>

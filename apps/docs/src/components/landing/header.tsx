@@ -1,27 +1,31 @@
 "use client";
 
-import { motion, useMotionValueEvent, useScroll } from "framer-motion";
-import { Terminal } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { GithubIcon } from "../brand-icons";
 import { ThemeToggle } from "../layout/theme-toggle";
+
+const SCROLLED_AFTER_PX = 40;
+const LOGO_PX = 26;
 
 const NAV_LINKS = [
   { label: "Docs", href: "/docs" },
   { label: "Packages", href: "/docs/packages" },
+  { label: "Board", href: "/docs/ocpp-ws-board" },
   { label: "Simulator", href: "https://ocpp.rohittiwari.me", external: true },
   { label: "Blog", href: "/blog" },
 ];
 
 export function LandingHeader() {
-  const { scrollY } = useScroll();
   const [isScrolled, setIsScrolled] = useState(false);
 
-  useMotionValueEvent(scrollY, "change", (latest) => {
-    setIsScrolled(latest > 40);
-  });
+  useEffect(() => {
+    const update = () => setIsScrolled(window.scrollY > SCROLLED_AFTER_PX);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
 
   return (
     <header
@@ -30,8 +34,7 @@ export function LandingHeader() {
       } pointer-events-none`}
     >
       <div className="container max-w-7xl mx-auto px-4 pointer-events-auto">
-        <motion.div
-          layout
+        <div
           className={`flex items-center justify-between overflow-hidden transition-all duration-500 ${
             isScrolled
               ? "rounded-full border border-fd-border bg-fd-background backdrop-blur-xl shadow-xl px-6 py-3"
@@ -43,8 +46,8 @@ export function LandingHeader() {
             <Image
               src="/logo.svg"
               alt="ocpp-ws-io"
-              width={26}
-              height={26}
+              width={LOGO_PX}
+              height={LOGO_PX}
               className="transition-transform group-hover:scale-110"
             />
             <span className="font-bold tracking-tight text-fd-foreground hidden sm:block">
@@ -92,15 +95,13 @@ export function LandingHeader() {
 
             {/* Primary CTA */}
             <Link
-              href="/docs"
-              className="group relative inline-flex h-9 items-center justify-center gap-2 overflow-hidden rounded-full bg-fd-primary px-5 text-sm font-medium text-fd-primary-foreground shadow-md transition-all hover:bg-fd-primary/90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-fd-ring"
+              href="/docs/ocpp-ws-io/quick-start"
+              className="inline-flex h-9 items-center justify-center rounded-lg bg-fd-primary px-4 text-sm font-medium text-fd-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-fd-ring"
             >
-              <Terminal className="h-4 w-4" />
-              <span>Get Started</span>
-              <div className="absolute inset-0 -translate-x-full bg-linear-to-r from-transparent via-white/20 to-transparent group-hover:animate-shimmer" />
+              Quick start
             </Link>
           </div>
-        </motion.div>
+        </div>
       </div>
     </header>
   );

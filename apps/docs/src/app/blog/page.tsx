@@ -1,8 +1,7 @@
-import { BookOpen, Code, Shield } from "lucide-react";
 import type { Metadata } from "next";
-import Link from "next/link";
-import { BlogPostsList } from "@/components/blog/blog-posts-list";
+import { PostList } from "@/components/blog/post-list";
 import { Footer } from "@/components/landing/footer";
+import { SquareGrid } from "@/components/square-grid";
 import { blogSource } from "@/lib/blog";
 
 export const metadata: Metadata = {
@@ -35,64 +34,28 @@ export const metadata: Metadata = {
 };
 
 export default function BlogPage() {
-  const posts = [...blogSource.getPages()]
-    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
-    .map((p) => ({
-      url: p.url,
-      title: p.title,
-      description: p.description,
-      date: p.date,
-      image: p.image,
-      tags: p.tags,
-    }));
+  const posts = [...blogSource.getPages()].sort(
+    (a, b) => new Date(b.date).getTime() - new Date(a.date).getTime(),
+  );
 
   return (
     <>
-      <main className="container max-w-[1260px] mx-auto py-12 px-4 md:px-6">
-        {/* Header */}
-        <div className="mb-10">
-          <div className="mb-4 flex items-center gap-2 text-sm text-fd-muted-foreground">
-            <Link
-              href="/"
-              className="hover:text-fd-foreground transition-colors"
-            >
-              ← Back to Home
-            </Link>
+      <main>
+        <section className="relative isolate overflow-hidden border-b border-fd-border">
+          <SquareGrid className="[mask-image:radial-gradient(ellipse_70%_100%_at_70%_0%,black_20%,transparent_75%)]" />
+          <div className="mx-auto max-w-6xl px-6 pt-32 pb-14 lg:pt-40">
+            <h1 className="text-4xl font-semibold tracking-tight text-fd-foreground sm:text-5xl">
+              Blog
+            </h1>
+            <p className="mt-4 max-w-2xl text-lg leading-relaxed text-fd-muted-foreground">
+              Guides to OCPP 1.6 and 2.0.1, security profiles, and building a
+              charging backend with ocpp-ws-io.
+            </p>
           </div>
-          <h1 className="mb-3 text-4xl font-bold text-fd-foreground">Blog</h1>
-          <p className="mb-6 text-lg text-fd-muted-foreground">
-            Latest updates, guides, and deep dives into OCPP and EV charging
-            infrastructure.
-          </p>
-
-          {/* Navigation Pills */}
-          <div className="flex flex-wrap items-center gap-3">
-            <Link
-              href="/docs"
-              className="inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card/50 px-4 py-2 text-sm font-medium text-fd-muted-foreground transition-all hover:bg-fd-card hover:text-fd-foreground hover:shadow-sm"
-            >
-              <BookOpen className="h-3.5 w-3.5" />
-              Documentation
-            </Link>
-            <Link
-              href="/docs/ocpp-ws-io/quick-start"
-              className="inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card/50 px-4 py-2 text-sm font-medium text-fd-muted-foreground transition-all hover:bg-fd-card hover:text-fd-foreground hover:shadow-sm"
-            >
-              <Code className="h-3.5 w-3.5" />
-              Quick Start
-            </Link>
-            <Link
-              href="/docs/ocpp-ws-io/security"
-              className="inline-flex items-center gap-2 rounded-full border border-fd-border bg-fd-card/50 px-4 py-2 text-sm font-medium text-fd-muted-foreground transition-all hover:bg-fd-card hover:text-fd-foreground hover:shadow-sm"
-            >
-              <Shield className="h-3.5 w-3.5" />
-              Security Guide
-            </Link>
-          </div>
+        </section>
+        <div className="mx-auto max-w-6xl px-6 py-14">
+          <PostList posts={posts} showTags />
         </div>
-
-        {/* Interactive Search + Posts */}
-        <BlogPostsList posts={posts} />
       </main>
       <Footer />
     </>

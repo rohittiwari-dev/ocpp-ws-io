@@ -4,7 +4,7 @@ description: Library-agnostic OCPP smart charging constraint solver for EV charg
 ---
 
 import { Cards, Card } from "fumadocs-ui/components/card";
-import { Tab, Tabs } from "fumadocs-ui/components/tabs";
+import { Tab, Tabs } from "@/components/tabs";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Callout } from "fumadocs-ui/components/callout";
 import { Mermaid } from "@/components/mermaid";
@@ -18,8 +18,7 @@ The sample backend runs the engine for 1.6, 2.0.1 and 2.1 chargers: [`smart-char
 <Callout type="info">
   **Now part of `ocpp-ws-io`.** The engine ships in `ocpp-ws-io` from 3.1.0,
   as `ocpp-ws-io/smart-charge`, `ocpp-ws-io/smart-charge/strategies` and
-  `ocpp-ws-io/smart-charge/builders`. Until 3.1.0 is released it is on npm's
-  `beta` tag, so install `ocpp-ws-io`. The separate
+  `ocpp-ws-io/smart-charge/builders`. Install `ocpp-ws-io`. The separate
   `ocpp-smart-charge-engine` package is deprecated: its last release (0.5.0)
   only re-exports this one. See
   [Moving from ocpp-smart-charge-engine](#moving-from-ocpp-smart-charge-engine).
@@ -103,7 +102,7 @@ The engine:
   <Tab value="bun">```bash bun add ocpp-ws-io ```</Tab>
 </Tabs>
 
-The engine is part of `ocpp-ws-io` from 3.1.0, which is on npm's `beta` tag until it is released.
+The engine is part of `ocpp-ws-io` from 3.1.0.
 
 ### Moving from ocpp-smart-charge-engine
 

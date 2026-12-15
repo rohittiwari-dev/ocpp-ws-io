@@ -246,3 +246,57 @@ header {
 .fd-toc [data-active="true"] {
   @apply text-violet-500! font-semibold;
 }
+
+/* Square grid behind landing and blog sections (components/square-grid.tsx) */
+.square-grid {
+  --square-grid-cell: 40px;
+  background-image:
+    linear-gradient(to right, var(--color-fd-border) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--color-fd-border) 1px, transparent 1px);
+  background-size: var(--square-grid-cell) var(--square-grid-cell);
+}
+
+/* One pixel wider than a cell, so the outline sits on the grid lines on all four sides. */
+.square-grid-cell {
+  width: calc(var(--square-grid-cell) + 1px);
+  height: calc(var(--square-grid-cell) + 1px);
+  background: color-mix(in oklab, var(--color-fd-primary) 14%, transparent);
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--color-fd-primary) 45%, transparent);
+  opacity: 0;
+  animation: square-grid-pulse 7s ease-in-out infinite;
+}
+
+@keyframes square-grid-pulse {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .square-grid-cell {
+    animation: none;
+    opacity: 0.5;
+  }
+}
+
+/* Fade-in for content that swaps in: board screenshots, hero frames. Set animation-delay inline to stagger. */
+.fade-in {
+  animation: fade-in 250ms ease-out both;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fade-in {
+    animation: none;
+  }
+}

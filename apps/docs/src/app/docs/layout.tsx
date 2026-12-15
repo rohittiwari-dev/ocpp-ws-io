@@ -1,4 +1,8 @@
 import { DocsLayout } from "fumadocs-ui/layouts/docs";
+import {
+  DocsSidebarItem,
+  DocsSidebarSeparator,
+} from "@/components/docs-sidebar";
 import { baseOptions } from "@/lib/layout.shared";
 import { source } from "@/lib/source";
 
@@ -11,6 +15,10 @@ export default function Layout({ children }: LayoutProps<"/docs">) {
       sidebar={{
         enabled: true,
         collapsible: true,
+        components: {
+          Item: DocsSidebarItem,
+          Separator: DocsSidebarSeparator,
+        },
       }}
       nav={{
         ...options.nav,

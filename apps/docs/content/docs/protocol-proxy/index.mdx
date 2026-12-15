@@ -4,7 +4,7 @@ description: Transport-agnostic OCPP version translation proxy — bridge legacy
 ---
 
 import { Cards, Card } from "fumadocs-ui/components/card";
-import { Tab, Tabs } from "fumadocs-ui/components/tabs";
+import { Tab, Tabs } from "@/components/tabs";
 import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Callout } from "fumadocs-ui/components/callout";
 import { Mermaid } from "@/components/mermaid";
@@ -74,7 +74,7 @@ The proxy intercepts every OCPP message and runs it through a **translation pipe
   <Tab value="bun">```bash bun add ocpp-ws-io ```</Tab>
 </Tabs>
 
-The proxy is part of `ocpp-ws-io` from 3.1.0, which is on npm's `beta` tag until it is released. Its WebSocket adapter uses `ocpp-ws-io`'s own server and client, so there is nothing else to install.
+The proxy is part of `ocpp-ws-io` from 3.1.0. Its WebSocket adapter uses `ocpp-ws-io`'s own server and client, so there is nothing else to install.
 
 ### Moving from ocpp-protocol-proxy
 

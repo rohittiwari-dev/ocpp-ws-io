@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import { BlogSection } from "@/components/landing/blog-section";
 import { BoardShowcase } from "@/components/landing/board-showcase";
-import { Ecosystem } from "@/components/landing/ecosystem";
-import { Features } from "@/components/landing/features";
 import { Footer } from "@/components/landing/footer";
 import { Hero } from "@/components/landing/hero";
-import { Showcase } from "@/components/landing/showcase";
+import { ProtocolRules } from "@/components/landing/protocol-rules";
+import { Runtimes } from "@/components/landing/runtimes";
+import { StartHere } from "@/components/landing/start-here";
+import { Toolkit } from "@/components/landing/toolkit";
 import { blogSource } from "@/lib/blog";
 import {
   createSoftwareApplicationJsonLd,
@@ -147,10 +148,11 @@ export default function HomePage() {
         }}
       />
       <Hero />
-      <Showcase />
+      <ProtocolRules />
+      <Runtimes />
       <BoardShowcase />
-      <Features />
-      <Ecosystem />
+      <Toolkit />
+      <StartHere />
 
       <BlogSection
         posts={posts.map((post) => ({
@@ -158,7 +160,6 @@ export default function HomePage() {
           description: post.description || "",
           url: post.url,
           date: post.date,
-          image: post.image,
         }))}
       />
       <Footer />

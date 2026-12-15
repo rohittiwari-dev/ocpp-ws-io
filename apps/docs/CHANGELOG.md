@@ -1,5 +1,20 @@
 # docs
 
+## 2.6.0
+
+### Minor Changes
+
+- **Home page**: rebuilt around what the library does. The hero shows a handler and the frames it exchanges for 1.6, 2.0.1 and 2.1. Sections follow for the protocol rules the library enforces, the servers and runtimes it runs in, the five board screens, the proxy, smart charging, the CLI and the simulator, and where to start. A faint square grid with a few slowly lit cells sits behind the hero and the closing section. It stays still when the reader prefers reduced motion.
+- **Blog**: the index and the posts use the site header and footer. The index is one dated list with tags. A post is one reading column with the table of contents beside it, and related posts and docs after the article.
+- **Sidebar**: category labels use full-strength text, and the pages under them sit one step in, with a guide line and slightly smaller text.
+
+### Patch Changes
+
+- **Blog post layout**: the related-docs column took most of the row and squeezed the article to a narrow strip. Two quick links led to pages that do not exist (`/docs/quick-start` and `/docs/api-reference`). Both are gone.
+- **Tabs**: switching tabs near the end of a page no longer scrolls the page up. A tab group keeps the height of its tallest panel.
+- **Page weight**: pages load about half the JavaScript they did. Mermaid loads only on pages with a diagram, and the home page and blog no longer load framer-motion. Sidebar links prefetch when pointed at or focused instead of when scrolled into view, which cuts about 0.66 MB of requests from a docs page. The build uses the React Compiler through the Rust port in Next.js 16.3 and later.
+- **Release notes in the docs**: the CLI, proxy, smart charge and migration pages no longer say 3.1 is on npm's `beta` tag. The migration guides give Node.js 22.12 for 3.2. The packages page describes what the CLI does, and the comparison table lists 3.2.0 as the latest release.
+
 ## 2.5.0
 
 ### Minor Changes
