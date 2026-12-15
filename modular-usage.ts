@@ -11,68 +11,37 @@
  * `any`, no `@ts-ignore`).
  */
 import {
-  type AllMethodNames,
-  type ConnectionOf,
-  type DuplicateConnectionPolicy,
-  type HandlerContext,
-  NOREPLY,
-  OCPPClient,
-  type OCPPProtocol,
-  type OCPPRequestType,
-  type OCPPResponseType,
-  type OCPPRouter,
-  OCPPServer,
-  type OCPPServerClient,
-  type SendMethodNames,
-  type OCPPSendRequestType,
-  type ServerOptions,
+    type ConnectionOf,
+    type DuplicateConnectionPolicy,
+    type HandlerOf,
+    NOREPLY,
+    OCPPClient,
+    type OCPP16,
+    type OCPP201,
+    type OCPPRouter,
+    OCPPServer,
+    type OCPPServerClient,
+    type SendHandlerOf,
+    type ServerOptions,
 } from 'ocpp-ws-io';
 
-// ── module: ocpp/types.ts ─────────────────────────────────────────
-// Reusable handler types built only from the library's public exports.
-
-/** A typed handler for CALL action M of version V: params in, response out. */
-export type OcppHandler<V extends OCPPProtocol, M extends AllMethodNames<V>> = (
-  ctx: HandlerContext<OCPPRequestType<V, M>>,
-) =>
-  | OCPPResponseType<V, M>
-  | typeof NOREPLY
-  | Promise<OCPPResponseType<V, M> | typeof NOREPLY>;
-
-/** A typed handler for an OCPP 2.1 SEND message (never answered). */
-export type OcppSendHandler<V extends OCPPProtocol, M extends SendMethodNames<V>> = (
-  ctx: HandlerContext<OCPPSendRequestType<V, M>>,
-) => void | Promise<void>;
+// ── module: ocpp/protocols.ts ─────────────────────────────────────
+// Handler, context and value types all come from the library:
+// HandlerOf<V, M>, SendHandlerOf<V, M>, OCPP16.*, OCPP201.*, OCPP21.*.
 
 /** The protocols this CSMS speaks: one source of truth for every module. */
 export const CSMS_PROTOCOLS = ['ocpp1.6', 'ocpp2.0.1', 'ocpp2.1'] as const;
 export type CsmsProtocol = (typeof CSMS_PROTOCOLS)[number];
 
-/**
- * Narrow a version-agnostic handler's context to one version. The library's
- * `ctx.protocol` is `string | undefined`, independent of `ctx.params`, so a
- * plain `ctx.protocol === "ocpp1.6"` does not narrow params (see the audit).
- */
-export function isProtocol<V extends OCPPProtocol, M extends AllMethodNames<V>>(
-  ctx: HandlerContext<unknown>,
-  version: V,
-  _method: M,
-): ctx is HandlerContext<OCPPRequestType<V, M>> & { protocol: V } {
-  return ctx.protocol === version;
-}
-
 // ── module: ocpp/enums.ts ─────────────────────────────────────────
-// Prefer `as const` objects whose union comes from the library's types;
+// Prefer `as const` objects checked against the library's named types;
 // keep a legacy enum only behind typed conversions.
 
-export type RegistrationStatus = OCPPResponseType<'ocpp1.6', 'BootNotification'>['status'];
 export const RegistrationStatus = {
   Accepted: 'Accepted',
   Pending: 'Pending',
   Rejected: 'Rejected',
-} as const satisfies Record<RegistrationStatus, RegistrationStatus>;
-
-export type BootReason = OCPPRequestType<'ocpp2.0.1', 'BootNotification'>['reason'];
+} as const satisfies Record<OCPP16.RegistrationStatus, OCPP16.RegistrationStatus>;
 
 /** A legacy enum that must stay (e.g. persisted in a database). */
 export enum LegacyRegistrationStatus {
@@ -92,25 +61,17 @@ export enum LegacyAction {
  * assignable to `LegacyRegistrationStatus` (TS2322), so convert through a
  * total table. A new schema value is a compile error here until mapped.
  */
-export const toLegacyStatus: Record<RegistrationStatus, LegacyRegistrationStatus> = {
+export const toLegacyStatus: Record<OCPP16.RegistrationStatus, LegacyRegistrationStatus> = {
   Accepted: LegacyRegistrationStatus.Accepted,
   Pending: LegacyRegistrationStatus.Pending,
   Rejected: LegacyRegistrationStatus.Rejected,
 };
 // Enum -> library value needs no conversion: a string enum member is
-// assignable to its matching literal ("Accepted").
-
-/**
- * Legacy enum member -> action-name literal. With the library as published,
- * an enum member passed straight to handle() as the action makes the
- * response type `never` (see the audit); `${A}` is the plain literal.
- */
-export function actionName<A extends LegacyAction>(a: A): `${A}` {
-  return `${a}`;
-}
+// assignable to its matching literal ("Accepted"), and names an action in
+// handle() and call() as its string does.
 
 // ── module: ocpp/v16/handlers.ts ──────────────────────────────────
-export const bootNotification16: OcppHandler<'ocpp1.6', 'BootNotification'> = async ({ params }) => {
+export const bootNotification16: HandlerOf<'ocpp1.6', 'BootNotification'> = async ({ params }) => {
   console.log('[1.6] boot', params.chargePointVendor, params.chargePointModel);
   return {
     status: LegacyRegistrationStatus.Accepted, // enum member -> literal: OK
@@ -119,21 +80,21 @@ export const bootNotification16: OcppHandler<'ocpp1.6', 'BootNotification'> = as
   };
 };
 
-export const startTransaction16: OcppHandler<'ocpp1.6', 'StartTransaction'> = ({ params }) => ({
+export const startTransaction16: HandlerOf<'ocpp1.6', 'StartTransaction'> = ({ params }) => ({
   transactionId: Date.now() % 1_000_000,
   idTagInfo: { status: params.idTag ? 'Accepted' : 'Invalid' },
 });
 
-export const meterValues16: OcppHandler<'ocpp1.6', 'MeterValues'> = ({ params }) => {
+export const meterValues16: HandlerOf<'ocpp1.6', 'MeterValues'> = ({ params }) => {
   console.log('[1.6] meter values for connector', params.connectorId);
   return {};
 };
 
 // ── module: ocpp/v201/handlers.ts ─────────────────────────────────
-export const bootNotification201: OcppHandler<'ocpp2.0.1', 'BootNotification'> = async ({
+export const bootNotification201: HandlerOf<'ocpp2.0.1', 'BootNotification'> = async ({
   params,
 }) => {
-  const reason: BootReason = params.reason;
+  const reason: OCPP201.BootReasonEnumType = params.reason;
   return {
     status: reason === 'Watchdog' ? RegistrationStatus.Pending : RegistrationStatus.Accepted,
     currentTime: new Date().toISOString(),
@@ -141,13 +102,13 @@ export const bootNotification201: OcppHandler<'ocpp2.0.1', 'BootNotification'> =
   };
 };
 
-export const transactionEvent201: OcppHandler<'ocpp2.0.1', 'TransactionEvent'> = ({ params }) => {
+export const transactionEvent201: HandlerOf<'ocpp2.0.1', 'TransactionEvent'> = ({ params }) => {
   console.log('[2.0.1] tx', params.transactionInfo.transactionId, params.eventType);
   return {};
 };
 
 // ── module: ocpp/v21/handlers.ts ──────────────────────────────────
-export const bootNotification21: OcppHandler<'ocpp2.1', 'BootNotification'> = async ({
+export const bootNotification21: HandlerOf<'ocpp2.1', 'BootNotification'> = async ({
   params,
   signal,
 }) => {
@@ -159,7 +120,7 @@ export const bootNotification21: OcppHandler<'ocpp2.1', 'BootNotification'> = as
   };
 };
 
-export const periodicEventStream21: OcppSendHandler<'ocpp2.1', 'NotifyPeriodicEventStream'> = ({
+export const periodicEventStream21: SendHandlerOf<'ocpp2.1', 'NotifyPeriodicEventStream'> = ({
   params,
 }) => {
   console.log('[2.1] stream', params.id, params.data.map((d) => d.v).join(','));
@@ -167,21 +128,18 @@ export const periodicEventStream21: OcppSendHandler<'ocpp2.1', 'NotifyPeriodicEv
 
 // ── module: ocpp/shared/handlers.ts ───────────────────────────────
 // Version-agnostic: registered once, answers every version defining the action.
+// Checking ctx.protocol narrows ctx.params to that version's request.
 
-export function statusNotificationAnyVersion(
-  ctx: HandlerContext<OCPPRequestType<CsmsProtocol, 'StatusNotification'>>,
-): OCPPResponseType<CsmsProtocol, 'StatusNotification'> {
-  if (isProtocol(ctx, 'ocpp1.6', 'StatusNotification')) {
+export const statusNotificationAnyVersion: HandlerOf<CsmsProtocol, 'StatusNotification'> = (ctx) => {
+  if (ctx.protocol === 'ocpp1.6') {
     console.log('[1.6] connector', ctx.params.connectorId, ctx.params.status);
-  } else if (isProtocol(ctx, 'ocpp2.0.1', 'StatusNotification')) {
-    console.log('[2.0.1] evse', ctx.params.evseId, ctx.params.connectorStatus);
-  } else if (isProtocol(ctx, 'ocpp2.1', 'StatusNotification')) {
-    console.log('[2.1] evse', ctx.params.evseId, ctx.params.connectorStatus);
+  } else {
+    console.log(`[${ctx.protocol}] evse`, ctx.params.evseId, ctx.params.connectorStatus);
   }
   return {};
-}
+};
 
-export const heartbeatAnyVersion = (): OCPPResponseType<CsmsProtocol, 'Heartbeat'> => ({
+export const heartbeatAnyVersion: HandlerOf<CsmsProtocol, 'Heartbeat'> = () => ({
   currentTime: new Date().toISOString(),
 });
 
@@ -211,8 +169,8 @@ export function registerOcpp21(route: CsmsRoute): void {
 
 export function registerShared(route: CsmsRoute): void {
   route
-    .handle(actionName(LegacyAction.StatusNotification), statusNotificationAnyVersion)
-    .handle(actionName(LegacyAction.Heartbeat), heartbeatAnyVersion);
+    .handle(LegacyAction.StatusNotification, statusNotificationAnyVersion)
+    .handle(LegacyAction.Heartbeat, heartbeatAnyVersion);
 }
 
 /** Per-connection logic: narrow to the negotiated protocol before calling. */

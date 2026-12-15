@@ -53,6 +53,7 @@ export type {
   HandlerReturn,
 } from "./exact-keys.js";
 export type {
+  AnyVersionContext,
   CallHandler,
   HandleArgs,
   HandlerContext,
@@ -115,6 +116,7 @@ export {
 } from "./protocol.js";
 export type {
   RouteHandleArgs,
+  RouterAnyVersionContext,
   RouterHandlerContext,
   RouterWildcardHandler,
   RoutesByArgs,

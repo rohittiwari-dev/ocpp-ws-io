@@ -3,6 +3,8 @@ import type { AllMethodNames, SendMethodNames } from "../generated/index.js";
 import type { CallOptions } from "./calls.js";
 import type { HandlerResult } from "./exact-keys.js";
 import type {
+  AnyOCPPProtocol,
+  KnownProtocol,
   OCPPProtocol,
   RequestOf,
   ResponseOf,
@@ -56,6 +58,34 @@ export type HandlerContextOf<
   M extends string,
 > = V extends OCPPProtocol
   ? M extends AllMethodNames<V>
+    ? HandlerContext<RequestOf<V, M>, M, V>
+    : never
+  : never;
+/**
+ * The context of a handler registered without a version on a client or route
+ * for P: one context per version of P that defines M, so checking
+ * `protocol` narrows `params`. A protocol of P that has no types keeps the
+ * requests of all of P's versions; a protocol list known only at runtime gives
+ * one context with `protocol: string | undefined`.
+ * @internal
+ */
+export type AnyVersionContext<
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = string extends P
+  ? HandlerContext<RequestOf<KnownProtocol<P>, M>, M, string | undefined>
+  :
+      | PerVersionContext<KnownProtocol<P>, M>
+      | UntypedProtocolContext<Exclude<P, OCPPProtocol>, P, M>;
+type UntypedProtocolContext<
+  U,
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = U extends string
+  ? HandlerContext<RequestOf<KnownProtocol<P>, M>, M, U>
+  : never;
+type PerVersionContext<V, M extends string> = V extends OCPPProtocol
+  ? `${M}` extends AllMethodNames<V>
     ? HandlerContext<RequestOf<V, M>, M, V>
     : never
   : never;

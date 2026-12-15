@@ -75,6 +75,7 @@ import { initLogger } from "./init-logger.js";
 import {
   type AllMethodNames,
   type AnyOCPPProtocol,
+  type AnyVersionContext,
   type BrowserClientEvents,
   type BrowserClientListener,
   type BrowserClientOptions,
@@ -557,11 +558,7 @@ export class BrowserOCPPClient<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: HandlerContext<
-        OCPPRequestType<KnownProtocol<P>, M>,
-        NoInfer<M>,
-        ContextProtocol<P>
-      >,
+      context: AnyVersionContext<P, NoInfer<M>>,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): void;
 

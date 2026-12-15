@@ -8,7 +8,7 @@
 - **ocpp-ws-io reference**: `close({ timeoutMs })`; `stableConnectionMs` and `outboundBufferMax`; `broadcastBatch()` and its `BroadcastBatchResult`; `trustProxy` as a number or a list of addresses and CIDR ranges; `verifyClientCertIdentity` and `tls.crl`; `onClientNotFound`.
 - **Browser client**: `offlineQueue` and `offlineQueueMaxSize`; close code 4002 after too many bad messages; codes a browser refuses close with 1000.
 - **Middleware**: what an `outgoing_call` chain returns resolves `call()`, and a call on a closed connection still runs the chain.
-- **Routing and type safety**: a route's `protocols` must be among the server's; a router is typed by `config({ protocols })`; `HandlerOf`, `HandlerContextOf`, the `OCPP16`, `OCPP201` and `OCPP21` namespaces, 1.6's named nested types, and the listener types.
+- **Routing and type safety**: a route's `protocols` must be among the server's; a router is typed by `config({ protocols })`; `HandlerOf`, `HandlerContextOf`, the `OCPP16`, `OCPP201` and `OCPP21` namespaces, 1.6's named nested types and enums, and the listener types; a handler registered without a version narrows `params` by `protocol`, and takes an enum member as its action.
 - **Security**: `trustProxy` read from the right, and as a list; the profile 3 identity check, revocation lists, and OCSP not being built in; duplicate connections across nodes.
 - **Clustering**: delivery is at most once, and `broadcastBatch()` reaches other nodes over Redis Streams; how a call to a node that died fails; a charger that moves to another node is evicted from the old one; `streamOverruns`.
 - **Plugins**: `replayBufferPlugin` queues for offline chargers; identities percent-encoded in MQTT topics and AMQP routing keys.

@@ -9,21 +9,17 @@
  *   3. One server speaking several OCPP versions at once: version-specific
  *      handlers, version-agnostic handlers, narrowing by negotiated protocol.
  *   4. duplicateConnection: the two policies that exist ("replace", "reject").
- *   5. The "BootNotification enum problem": using your own TypeScript enums
- *      with the library's literal-union types.
+ *   5. Your own TypeScript enums next to the library's named OCPP types.
  *
  * Typechecks with zero errors against the library as published (no casts to
  * `any`, no `@ts-ignore`).
  */
 import {
-  type AllMethodNames,
   type DuplicateConnectionPolicy,
-  type HandlerContext,
   NOREPLY,
   OCPPClient,
-  type OCPPProtocol,
-  type OCPPRequestType,
-  type OCPPResponseType,
+  type OCPP16,
+  type OCPP201,
   OCPPServer,
   type ServerOptions,
 } from 'ocpp-ws-io';
@@ -58,14 +54,12 @@ const configuredServer = new OCPPServer({ protocols: ['ocpp2.1'], duplicateConne
 // ═════════════════════════════════════════════════════════════════
 // 5. Enums vs the library's literal unions
 // ═════════════════════════════════════════════════════════════════
-// The library types OCPP values as string literal unions, e.g.
-//   status: "Accepted" | "Pending" | "Rejected"
-// A string enum member IS assignable to its matching literal, so returning
-// `RegistrationStatusEnum.Accepted` where "Accepted" is expected compiles.
-// What fails, by TypeScript's design (enums are nominal):
-//   a) library value -> enum:  const s: MyEnum = response.status   // TS2322
-// and, with the library as published (see the audit), an enum member used
-// as the ACTION NAME of handle() makes the response type `never`.
+// The library types OCPP values as string literal unions with the names the
+// specification gives them: OCPP16.RegistrationStatus, OCPP201.RegistrationStatusEnumType.
+// A string enum member works wherever its string does: as a value
+// (`RegistrationStatusEnum.Accepted` for "Accepted") and as the action name
+// of handle() and call(). Only library value -> enum needs a conversion,
+// because enums are nominal:  const s: MyEnum = response.status   // TS2322
 
 /** Legacy enums a codebase may already have. */
 export enum RegistrationStatusEnum {
@@ -84,28 +78,21 @@ export enum ActionEnum {
   StatusNotification = 'StatusNotification',
 }
 
-// Preferred instead of enums: an `as const` object plus a union derived from
-// the library's own types, so the values can never drift from the schema.
-type RegistrationStatus = OCPPResponseType<'ocpp2.0.1', 'BootNotification'>['status'];
+// Preferred instead of enums: an `as const` object checked against the
+// library's type, so the values can never drift from the schema.
 export const RegistrationStatus = {
   Accepted: 'Accepted',
   Pending: 'Pending',
   Rejected: 'Rejected',
-} as const satisfies Record<string, RegistrationStatus>;
+} as const satisfies Record<string, OCPP201.RegistrationStatusEnumType>;
 
 // Library value -> legacy enum: a total lookup table. Adding a status to the
 // schema makes this a compile error until the table is updated.
-const toRegistrationStatusEnum: Record<RegistrationStatus, RegistrationStatusEnum> = {
+const toRegistrationStatusEnum: Record<OCPP16.RegistrationStatus, RegistrationStatusEnum> = {
   Accepted: RegistrationStatusEnum.Accepted,
   Pending: RegistrationStatusEnum.Pending,
   Rejected: RegistrationStatusEnum.Rejected,
 };
-
-// Enum member -> action name literal: `${A}` is the member's string value,
-// which is what handle()/call() index the method maps by.
-function action<A extends ActionEnum>(a: A): `${A}` {
-  return `${a}`;
-}
 
 // ═════════════════════════════════════════════════════════════════
 // 1 + 3. The CSMS: one server, three OCPP versions
@@ -114,20 +101,6 @@ const server = new OCPPServer({
   protocols: ['ocpp1.6', 'ocpp2.0.1', 'ocpp2.1'],
   duplicateConnection: 'replace',
 });
-
-/**
- * Narrow a version-agnostic handler's context to one version. The library's
- * context has `protocol: string | undefined` independent of `params`, so
- * `ctx.protocol === "ocpp1.6"` alone does not narrow `ctx.params` (see the
- * audit); this guard does, without a cast.
- */
-function isProtocol<V extends OCPPProtocol, M extends AllMethodNames<V>>(
-  ctx: HandlerContext<unknown>,
-  version: V,
-  _method: M,
-): ctx is HandlerContext<OCPPRequestType<V, M>> & { protocol: V } {
-  return ctx.protocol === version;
-}
 
 const ocpp = server.route('/ocpp/:identity');
 
@@ -168,20 +141,18 @@ ocpp.handle('ocpp2.1', 'NotifyPeriodicEventStream', ({ params, unconfirmed }) =>
 });
 
 // ── Version-agnostic handler: one handler for all versions defining the action ──
-// params is the union of the three versions' requests; the response must fit
-// every version (1.6's StatusNotification.conf is `{}`).
-ocpp.handle(action(ActionEnum.StatusNotification), (ctx) => {
-  if (isProtocol(ctx, 'ocpp1.6', 'StatusNotification')) {
+// Checking ctx.protocol narrows ctx.params to that version's request; the
+// response must fit every version (1.6's StatusNotification.conf is `{}`).
+ocpp.handle(ActionEnum.StatusNotification, (ctx) => {
+  if (ctx.protocol === 'ocpp1.6') {
     console.log('1.6 connector', ctx.params.connectorId, ctx.params.status, ctx.params.errorCode);
-  } else if (isProtocol(ctx, 'ocpp2.0.1', 'StatusNotification')) {
-    console.log('2.0.1 evse', ctx.params.evseId, ctx.params.connectorStatus);
-  } else if (isProtocol(ctx, 'ocpp2.1', 'StatusNotification')) {
-    console.log('2.1 evse', ctx.params.evseId, ctx.params.connectorStatus);
+  } else {
+    console.log(ctx.protocol, 'evse', ctx.params.evseId, ctx.params.connectorStatus);
   }
   return {};
 });
 
-ocpp.handle(action(ActionEnum.Heartbeat), () => ({ currentTime: new Date().toISOString() }));
+ocpp.handle(ActionEnum.Heartbeat, () => ({ currentTime: new Date().toISOString() }));
 
 // ── Per connection: narrow the connection to its negotiated protocol ──
 ocpp.on('client', async (client) => {
@@ -230,7 +201,7 @@ async function chargePoint16(): Promise<void> {
   // library value -> legacy enum via the lookup table (no cast)
   const status: RegistrationStatusEnum = toRegistrationStatusEnum[boot.status];
   console.log('1.6 boot', status, boot.interval);
-  await cp.call(action(ActionEnum.Heartbeat), {});
+  await cp.call(ActionEnum.Heartbeat, {});
 }
 
 async function chargePoint201(): Promise<void> {

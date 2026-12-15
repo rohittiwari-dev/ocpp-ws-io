@@ -56,6 +56,6 @@ These are opt-in, and their defaults keep 3.1's behaviour:
 - The proxy's `validateTranslations`.
 - `ocpp --yes`.
 
-Also new: `broadcastBatch()` resolves with a result per identity, and there are types for handlers written apart from `handle()`.
+Also new: `broadcastBatch()` resolves with a result per identity, and there are types for handlers written apart from `handle()`. A handler registered without a version narrows `params` when it checks `protocol`, an enum member works as an action, and `OCPP16` names 1.6's enums.
 
 The full list is in the [CHANGELOG](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/packages/ocpp-ws-io/CHANGELOG.md).

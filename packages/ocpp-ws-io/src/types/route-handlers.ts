@@ -3,8 +3,14 @@
  * `handlers.ts` because the connection is the server's class, which names
  * Node's types, and the browser entry's declarations use `handlers.ts`.
  */
+import type { AllMethodNames } from "../generated/index.js";
 import type { HandleArgs, HandlerContext } from "./handlers.js";
-import type { AnyOCPPProtocol } from "./protocol.js";
+import type {
+  AnyOCPPProtocol,
+  KnownProtocol,
+  OCPPProtocol,
+  RequestOf,
+} from "./protocol.js";
 
 export interface RouterHandlerContext<
   T = unknown,
@@ -15,6 +21,40 @@ export interface RouterHandlerContext<
   /** The specific server client that issued the message. */
   client: import("../server/server-client.js").OCPPServerClient<P>;
 }
+/**
+ * The context of a route handler registered without a version. It is
+ * AnyVersionContext with the connection.
+ * @internal
+ */
+export type RouterAnyVersionContext<
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = string extends P
+  ? RouterHandlerContext<
+      RequestOf<KnownProtocol<P>, M>,
+      P,
+      M,
+      string | undefined
+    >
+  :
+      | PerVersionRouterContext<KnownProtocol<P>, P, M>
+      | UntypedProtocolRouterContext<Exclude<P, OCPPProtocol>, P, M>;
+type UntypedProtocolRouterContext<
+  U,
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = U extends string
+  ? RouterHandlerContext<RequestOf<KnownProtocol<P>, M>, P, M, U>
+  : never;
+type PerVersionRouterContext<
+  V,
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = V extends OCPPProtocol
+  ? `${M}` extends AllMethodNames<V>
+    ? RouterHandlerContext<RequestOf<V, M>, P, M, V>
+    : never
+  : never;
 /** A route's wildcard handler: its context has the connection, typed for P. */
 export type RouterWildcardHandler<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
   (context: RouterHandlerContext<unknown, P>) => unknown | Promise<unknown>;

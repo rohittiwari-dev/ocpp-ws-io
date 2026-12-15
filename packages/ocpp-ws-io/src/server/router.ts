@@ -22,6 +22,7 @@ import type {
   KnownProtocol,
   ResponseOf,
   RouteHandleArgs,
+  RouterAnyVersionContext,
   RouterConfig,
   RouterHandlerContext,
   RouterWildcardHandler,
@@ -294,12 +295,7 @@ export class OCPPRouter<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: RouterHandlerContext<
-        OCPPRequestType<KnownProtocol<P>, M>,
-        P,
-        NoInfer<M>,
-        ContextProtocol<P>
-      >,
+      context: RouterAnyVersionContext<P, NoInfer<M>>,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): this;
 

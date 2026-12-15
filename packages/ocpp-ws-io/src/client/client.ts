@@ -36,6 +36,7 @@ import type {
   HandlerReturn,
 } from "../types/exact-keys.js";
 import type {
+  AnyVersionContext,
   CallHandler,
   HandleArgs,
   HandlerContext,
@@ -427,11 +428,7 @@ export class OCPPClient<
   >(
     method: CheckedHandler<M, ResponseOf<KnownProtocol<P>, M>, R>,
     handler: (
-      context: HandlerContext<
-        OCPPRequestType<KnownProtocol<P>, M>,
-        NoInfer<M>,
-        ContextProtocol<P>
-      >,
+      context: AnyVersionContext<P, NoInfer<M>>,
     ) => HandlerReturn<R, ResponseOf<KnownProtocol<P>, M>>,
   ): void;
 

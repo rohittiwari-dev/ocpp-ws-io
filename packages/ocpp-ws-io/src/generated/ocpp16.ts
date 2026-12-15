@@ -52,11 +52,39 @@ export interface FirmwareType {
 
 export type UpdateFirmwareStatusEnumType = "Accepted" | "Rejected" | "AcceptedCanceled" | "InvalidCertificate" | "RevokedCertificate";
 
+export type AuthorizationStatus = "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
+
 export interface IdTagInfo {
   expiryDate?: string;
   parentIdTag?: string;
-  status: "Accepted" | "Blocked" | "Expired" | "Invalid" | "ConcurrentTx";
+  status: AuthorizationStatus;
 }
+
+export type RegistrationStatus = "Accepted" | "Pending" | "Rejected";
+
+export type CancelReservationStatus = "Accepted" | "Rejected";
+
+export type AvailabilityType = "Inoperative" | "Operative";
+
+export type AvailabilityStatus = "Accepted" | "Rejected" | "Scheduled";
+
+export type ConfigurationStatus = "Accepted" | "Rejected" | "RebootRequired" | "NotSupported";
+
+export type ClearCacheStatus = "Accepted" | "Rejected";
+
+export type ChargingProfilePurposeType = "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
+
+export type ClearChargingProfileStatus = "Accepted" | "Unknown";
+
+export type DataTransferStatus = "Accepted" | "Rejected" | "UnknownMessageId" | "UnknownVendorId";
+
+export type DiagnosticsStatus = "Idle" | "Uploaded" | "UploadFailed" | "Uploading";
+
+export type FirmwareStatus = "Downloaded" | "DownloadFailed" | "Downloading" | "Idle" | "InstallationFailed" | "Installing" | "Installed";
+
+export type ChargingRateUnitType = "A" | "W";
+
+export type GetCompositeScheduleStatus = "Accepted" | "Rejected";
 
 export interface ChargingSchedulePeriod {
   startPeriod: number;
@@ -67,7 +95,7 @@ export interface ChargingSchedulePeriod {
 export interface ChargingSchedule {
   duration?: number;
   startSchedule?: string;
-  chargingRateUnit: "A" | "W";
+  chargingRateUnit: ChargingRateUnitType;
   chargingSchedulePeriod: ChargingSchedulePeriod[];
   minChargingRate?: number;
 }
@@ -78,14 +106,26 @@ export interface KeyValue {
   value?: string;
 }
 
+export type ReadingContext = "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other";
+
+export type ValueFormat = "Raw" | "SignedData";
+
+export type Measurand = "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM";
+
+export type Phase = "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1";
+
+export type Location = "Cable" | "EV" | "Inlet" | "Outlet" | "Body";
+
+export type UnitOfMeasure = "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent";
+
 export interface SampledValue {
   value: string;
-  context?: "Interruption.Begin" | "Interruption.End" | "Sample.Clock" | "Sample.Periodic" | "Transaction.Begin" | "Transaction.End" | "Trigger" | "Other";
-  format?: "Raw" | "SignedData";
-  measurand?: "Energy.Active.Export.Register" | "Energy.Active.Import.Register" | "Energy.Reactive.Export.Register" | "Energy.Reactive.Import.Register" | "Energy.Active.Export.Interval" | "Energy.Active.Import.Interval" | "Energy.Reactive.Export.Interval" | "Energy.Reactive.Import.Interval" | "Power.Active.Export" | "Power.Active.Import" | "Power.Offered" | "Power.Reactive.Export" | "Power.Reactive.Import" | "Power.Factor" | "Current.Import" | "Current.Export" | "Current.Offered" | "Voltage" | "Frequency" | "Temperature" | "SoC" | "RPM";
-  phase?: "L1" | "L2" | "L3" | "N" | "L1-N" | "L2-N" | "L3-N" | "L1-L2" | "L2-L3" | "L3-L1";
-  location?: "Cable" | "EV" | "Inlet" | "Outlet" | "Body";
-  unit?: "Wh" | "kWh" | "varh" | "kvarh" | "W" | "kW" | "VA" | "kVA" | "var" | "kvar" | "A" | "V" | "K" | "Celcius" | "Celsius" | "Fahrenheit" | "Percent";
+  context?: ReadingContext;
+  format?: ValueFormat;
+  measurand?: Measurand;
+  phase?: Phase;
+  location?: Location;
+  unit?: UnitOfMeasure;
 }
 
 export interface MeterValue {
@@ -93,22 +133,52 @@ export interface MeterValue {
   sampledValue: SampledValue[];
 }
 
+export type ChargingProfileKindType = "Absolute" | "Recurring" | "Relative";
+
+export type RecurrencyKindType = "Daily" | "Weekly";
+
 export interface ChargingProfile {
   chargingProfileId: number;
   transactionId?: number;
   stackLevel: number;
-  chargingProfilePurpose: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
-  chargingProfileKind: "Absolute" | "Recurring" | "Relative";
-  recurrencyKind?: "Daily" | "Weekly";
+  chargingProfilePurpose: ChargingProfilePurposeType;
+  chargingProfileKind: ChargingProfileKindType;
+  recurrencyKind?: RecurrencyKindType;
   validFrom?: string;
   validTo?: string;
   chargingSchedule: ChargingSchedule;
 }
 
+export type RemoteStartStopStatus = "Accepted" | "Rejected";
+
+export type ReservationStatus = "Accepted" | "Faulted" | "Occupied" | "Rejected" | "Unavailable";
+
+export type ResetType = "Hard" | "Soft";
+
+export type ResetStatus = "Accepted" | "Rejected";
+
 export interface AuthorizationData {
   idTag: string;
   idTagInfo?: IdTagInfo;
 }
+
+export type UpdateType = "Differential" | "Full";
+
+export type UpdateStatus = "Accepted" | "Failed" | "NotSupported" | "VersionMismatch";
+
+export type ChargingProfileStatus = "Accepted" | "Rejected" | "NotSupported";
+
+export type ChargePointErrorCode = "ConnectorLockFailure" | "EVCommunicationError" | "GroundFailure" | "HighTemperature" | "InternalError" | "LocalListConflict" | "NoError" | "OtherError" | "OverCurrentFailure" | "PowerMeterFailure" | "PowerSwitchFailure" | "ReaderFailure" | "ResetFailure" | "UnderVoltage" | "OverVoltage" | "WeakSignal";
+
+export type ChargePointStatus = "Available" | "Preparing" | "Charging" | "SuspendedEVSE" | "SuspendedEV" | "Finishing" | "Reserved" | "Unavailable" | "Faulted";
+
+export type Reason = "EmergencyStop" | "EVDisconnected" | "HardReset" | "Local" | "Other" | "PowerLoss" | "Reboot" | "Remote" | "SoftReset" | "UnlockCommand" | "DeAuthorized";
+
+export type MessageTrigger = "BootNotification" | "DiagnosticsStatusNotification" | "FirmwareStatusNotification" | "Heartbeat" | "MeterValues" | "StatusNotification";
+
+export type TriggerMessageStatus = "Accepted" | "Rejected" | "NotImplemented";
+
+export type UnlockStatus = "Unlocked" | "UnlockFailed" | "NotSupported";
 
 // ═══ Method Types ═══
 
@@ -133,7 +203,7 @@ export interface BootNotificationRequest {
 }
 
 export interface BootNotificationResponse {
-  status: "Accepted" | "Pending" | "Rejected";
+  status: RegistrationStatus;
   currentTime: string;
   interval: number;
 }
@@ -143,7 +213,7 @@ export interface CancelReservationRequest {
 }
 
 export interface CancelReservationResponse {
-  status: "Accepted" | "Rejected";
+  status: CancelReservationStatus;
 }
 
 export interface CertificateSignedRequest {
@@ -156,11 +226,11 @@ export interface CertificateSignedResponse {
 
 export interface ChangeAvailabilityRequest {
   connectorId: number;
-  type: "Inoperative" | "Operative";
+  type: AvailabilityType;
 }
 
 export interface ChangeAvailabilityResponse {
-  status: "Accepted" | "Rejected" | "Scheduled";
+  status: AvailabilityStatus;
 }
 
 export interface ChangeConfigurationRequest {
@@ -169,25 +239,25 @@ export interface ChangeConfigurationRequest {
 }
 
 export interface ChangeConfigurationResponse {
-  status: "Accepted" | "Rejected" | "RebootRequired" | "NotSupported";
+  status: ConfigurationStatus;
 }
 
 export interface ClearCacheRequest extends Record<string, never> {
 }
 
 export interface ClearCacheResponse {
-  status: "Accepted" | "Rejected";
+  status: ClearCacheStatus;
 }
 
 export interface ClearChargingProfileRequest {
   id?: number;
   connectorId?: number;
-  chargingProfilePurpose?: "ChargePointMaxProfile" | "TxDefaultProfile" | "TxProfile";
+  chargingProfilePurpose?: ChargingProfilePurposeType;
   stackLevel?: number;
 }
 
 export interface ClearChargingProfileResponse {
-  status: "Accepted" | "Unknown";
+  status: ClearChargingProfileStatus;
 }
 
 export interface DataTransferRequest {
@@ -197,7 +267,7 @@ export interface DataTransferRequest {
 }
 
 export interface DataTransferResponse {
-  status: "Accepted" | "Rejected" | "UnknownMessageId" | "UnknownVendorId";
+  status: DataTransferStatus;
   data?: string;
 }
 
@@ -210,7 +280,7 @@ export interface DeleteCertificateResponse {
 }
 
 export interface DiagnosticsStatusNotificationRequest {
-  status: "Idle" | "Uploaded" | "UploadFailed" | "Uploading";
+  status: DiagnosticsStatus;
 }
 
 export interface DiagnosticsStatusNotificationResponse extends Record<string, never> {
@@ -226,7 +296,7 @@ export interface ExtendedTriggerMessageResponse {
 }
 
 export interface FirmwareStatusNotificationRequest {
-  status: "Downloaded" | "DownloadFailed" | "Downloading" | "Idle" | "InstallationFailed" | "Installing" | "Installed";
+  status: FirmwareStatus;
 }
 
 export interface FirmwareStatusNotificationResponse extends Record<string, never> {
@@ -235,11 +305,11 @@ export interface FirmwareStatusNotificationResponse extends Record<string, never
 export interface GetCompositeScheduleRequest {
   connectorId: number;
   duration: number;
-  chargingRateUnit?: "A" | "W";
+  chargingRateUnit?: ChargingRateUnitType;
 }
 
 export interface GetCompositeScheduleResponse {
-  status: "Accepted" | "Rejected";
+  status: GetCompositeScheduleStatus;
   connectorId?: number;
   scheduleStart?: string;
   chargingSchedule?: ChargingSchedule;
@@ -335,7 +405,7 @@ export interface RemoteStartTransactionRequest {
 }
 
 export interface RemoteStartTransactionResponse {
-  status: "Accepted" | "Rejected";
+  status: RemoteStartStopStatus;
 }
 
 export interface RemoteStopTransactionRequest {
@@ -343,7 +413,7 @@ export interface RemoteStopTransactionRequest {
 }
 
 export interface RemoteStopTransactionResponse {
-  status: "Accepted" | "Rejected";
+  status: RemoteStartStopStatus;
 }
 
 export interface ReserveNowRequest {
@@ -355,15 +425,15 @@ export interface ReserveNowRequest {
 }
 
 export interface ReserveNowResponse {
-  status: "Accepted" | "Faulted" | "Occupied" | "Rejected" | "Unavailable";
+  status: ReservationStatus;
 }
 
 export interface ResetRequest {
-  type: "Hard" | "Soft";
+  type: ResetType;
 }
 
 export interface ResetResponse {
-  status: "Accepted" | "Rejected";
+  status: ResetStatus;
 }
 
 export interface SecurityEventNotificationRequest {
@@ -378,11 +448,11 @@ export interface SecurityEventNotificationResponse extends Record<string, never>
 export interface SendLocalListRequest {
   listVersion: number;
   localAuthorizationList?: AuthorizationData[];
-  updateType: "Differential" | "Full";
+  updateType: UpdateType;
 }
 
 export interface SendLocalListResponse {
-  status: "Accepted" | "Failed" | "NotSupported" | "VersionMismatch";
+  status: UpdateStatus;
 }
 
 export interface SetChargingProfileRequest {
@@ -391,7 +461,7 @@ export interface SetChargingProfileRequest {
 }
 
 export interface SetChargingProfileResponse {
-  status: "Accepted" | "Rejected" | "NotSupported";
+  status: ChargingProfileStatus;
 }
 
 export interface SignCertificateRequest {
@@ -436,9 +506,9 @@ export interface StartTransactionResponse {
 
 export interface StatusNotificationRequest {
   connectorId: number;
-  errorCode: "ConnectorLockFailure" | "EVCommunicationError" | "GroundFailure" | "HighTemperature" | "InternalError" | "LocalListConflict" | "NoError" | "OtherError" | "OverCurrentFailure" | "PowerMeterFailure" | "PowerSwitchFailure" | "ReaderFailure" | "ResetFailure" | "UnderVoltage" | "OverVoltage" | "WeakSignal";
+  errorCode: ChargePointErrorCode;
   info?: string;
-  status: "Available" | "Preparing" | "Charging" | "SuspendedEVSE" | "SuspendedEV" | "Finishing" | "Reserved" | "Unavailable" | "Faulted";
+  status: ChargePointStatus;
   timestamp?: string;
   vendorId?: string;
   vendorErrorCode?: string;
@@ -452,7 +522,7 @@ export interface StopTransactionRequest {
   meterStop: number;
   timestamp: string;
   transactionId: number;
-  reason?: "EmergencyStop" | "EVDisconnected" | "HardReset" | "Local" | "Other" | "PowerLoss" | "Reboot" | "Remote" | "SoftReset" | "UnlockCommand" | "DeAuthorized";
+  reason?: Reason;
   transactionData?: MeterValue[];
 }
 
@@ -461,12 +531,12 @@ export interface StopTransactionResponse {
 }
 
 export interface TriggerMessageRequest {
-  requestedMessage: "BootNotification" | "DiagnosticsStatusNotification" | "FirmwareStatusNotification" | "Heartbeat" | "MeterValues" | "StatusNotification";
+  requestedMessage: MessageTrigger;
   connectorId?: number;
 }
 
 export interface TriggerMessageResponse {
-  status: "Accepted" | "Rejected" | "NotImplemented";
+  status: TriggerMessageStatus;
 }
 
 export interface UnlockConnectorRequest {
@@ -474,7 +544,7 @@ export interface UnlockConnectorRequest {
 }
 
 export interface UnlockConnectorResponse {
-  status: "Unlocked" | "UnlockFailed" | "NotSupported";
+  status: UnlockStatus;
 }
 
 export interface UpdateFirmwareRequest {

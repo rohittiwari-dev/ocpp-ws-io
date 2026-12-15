@@ -42,6 +42,22 @@ describe("type generator", () => {
     expect(code.match(/export interface MeterValue \{/g)).toHaveLength(1);
   });
 
+  it("names inline enums as OCPP 1.6 §7 does (TY14)", () => {
+    const v16 = LIBRARY_VERSIONS[0]!;
+    const code = generateVersionFile(v16, extractMethods(readSchema(v16.file)));
+    expect(code).toContain(
+      'export type RegistrationStatus = "Accepted" | "Pending" | "Rejected";',
+    );
+    expect(code).toContain("  status: AuthorizationStatus;");
+    expect(code).toContain("  type: ResetType;");
+    expect(code).toContain("  measurand?: Measurand;");
+    expect(code).toContain("  requestedMessage: MessageTrigger;");
+    for (const name of new Set(Object.values(v16.inlineNames ?? {}))) {
+      expect(code).toMatch(new RegExp(`export (type|interface) ${name}\\b`));
+    }
+    expect(code).not.toMatch(/: "Accepted" \|/);
+  });
+
   it("refuses a name given to two different inline objects", () => {
     const object = (field: string): SchemaEntry => ({
       type: "object",
@@ -65,7 +81,7 @@ describe("type generator", () => {
         { ...vendor, inlineNames: { a: "Thing", b: "Thing" } },
         methods,
       ),
-    ).toThrow("Thing would name two different objects");
+    ).toThrow("Thing would name two different types");
     expect(generateVersionFile(vendor, methods)).not.toContain("Thing");
   });
 

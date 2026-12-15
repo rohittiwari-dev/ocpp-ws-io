@@ -13,6 +13,7 @@ import type {
   NoReplyCallOptions as _NoReplyCallOptions,
 } from "../types/calls.js";
 import type {
+  AnyVersionContext as _AnyVersionContext,
   CallHandler as _CallHandler,
   HandlerContext as _HandlerContext,
   HandlerContextOf as _HandlerContextOf,
@@ -74,6 +75,11 @@ export type CallHandler<TParams = unknown, TResult = unknown> = _CallHandler<
 >;
 export type WildcardHandler = _WildcardHandler;
 export type JsonObject = _JsonObject;
+/** @internal */
+export type AnyVersionContext<
+  P extends AnyOCPPProtocol,
+  M extends string,
+> = _AnyVersionContext<P, M>;
 export type HandlerContextOf<
   V extends OCPPProtocol,
   M extends string,

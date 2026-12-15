@@ -182,9 +182,11 @@ export type WithUniqueProtocols<O, P extends AnyOCPPProtocol, L> = O & {
 // version: for three versions that exceeds the compiler's instantiation limit
 // (TS2589) and loses literal types such as `status: "Accepted"`. An indexed
 // access resolves without distributing. For a given action they are the same
-// types.
+// types. The action is looked up by its string value, so a string enum member
+// (`Action.Reset`) finds the same entry as "Reset".
 
-type MethodEntry<V extends keyof OCPPMethodMap, M> = OCPPMethodMap[V][M &
+type MethodEntry<V extends keyof OCPPMethodMap, M> = OCPPMethodMap[V][`${M &
+  string}` &
   keyof OCPPMethodMap[V]];
 /** Response of action M in each of the versions V that defines it. */
 export type ResponseOf<
@@ -200,8 +202,10 @@ export type RequestOf<
 > = V extends keyof OCPPMethodMap
   ? MethodEntry<V, M>["request" & keyof MethodEntry<V, M>]
   : never;
-type SendEntry<V extends keyof OCPPSendMethodMap, M> = OCPPSendMethodMap[V][M &
-  keyof OCPPSendMethodMap[V]];
+type SendEntry<
+  V extends keyof OCPPSendMethodMap,
+  M,
+> = OCPPSendMethodMap[V][`${M & string}` & keyof OCPPSendMethodMap[V]];
 /** Payload of SEND message M in each of the versions V that defines it. */
 export type SendRequestOf<V, M> = V extends keyof OCPPSendMethodMap
   ? SendEntry<V, M>["request" & keyof SendEntry<V, M>]
