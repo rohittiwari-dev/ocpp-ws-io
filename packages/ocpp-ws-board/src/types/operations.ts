@@ -5,7 +5,12 @@ import type {
   OCPPServerStats,
   ValidationIssue,
 } from "ocpp-ws-io";
-import type { BoardRetentionLimits, JsonObject, JsonValue } from "./index.js";
+import type {
+  BoardRetentionLimits,
+  BoardUser,
+  JsonObject,
+  JsonValue,
+} from "./index.js";
 
 export interface BoardPluginInstance extends OCPPPlugin {
   serverRef?: OCPPServer;
@@ -71,7 +76,7 @@ export interface CommandPreset {
   description: string;
 }
 export interface BoardEnvironment {
-  Variables: { user: { id?: string; name: string } };
+  Variables: { user: BoardUser };
 }
 
 export interface BoardIncomingMessage extends IncomingMessage {

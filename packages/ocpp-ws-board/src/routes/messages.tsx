@@ -40,6 +40,7 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { useCanOperate } from "@/lib/auth";
 import { prefillFromMessage } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { useSSE } from "@/lib/sse";
@@ -106,6 +107,7 @@ const LATENCY_OPTIONS: Record<string, string> = {
 
 export default function MessagesPage() {
   const [query, setQuery] = useSearchParams();
+  const canOperate = useCanOperate();
   const [paused, setPaused] = useState(false);
   const [activeView, setActiveView] = useState<ViewMode>(
     (query.get("view") as ViewMode) || "all",
@@ -1043,14 +1045,16 @@ export default function MessagesPage() {
                     </div>
 
                     <div className="exchange-card-footer">
-                      <Link
-                        to={`/commands?identity=${encodeURIComponent(exchange.identity)}`}
-                        state={prefill ? { prefill } : null}
-                        className="button secondary sm"
-                      >
-                        <IconTerminal2 size={13} />{" "}
-                        {prefill ? "Open in Command Center" : "Send command"}
-                      </Link>
+                      {canOperate && (
+                        <Link
+                          to={`/commands?identity=${encodeURIComponent(exchange.identity)}`}
+                          state={prefill ? { prefill } : null}
+                          className="button secondary sm"
+                        >
+                          <IconTerminal2 size={13} />{" "}
+                          {prefill ? "Open in Command Center" : "Send command"}
+                        </Link>
+                      )}
                       <button
                         type="button"
                         className="button secondary sm"

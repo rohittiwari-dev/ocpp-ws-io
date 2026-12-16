@@ -6,7 +6,7 @@ import { createRequire } from "node:module";
 import { test } from "node:test";
 import { Hono } from "hono";
 import { OCPPClient, OCPPServer } from "ocpp-ws-io";
-import { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
+import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
 import { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
 import {
   CompressedMemoryStore,
@@ -879,6 +879,273 @@ test("the Command Center checks params against the OCA schema and offers the req
       )
     ).status,
     400,
+  );
+});
+
+test("proxy sessions pair each 1.6 transaction id with its 2.x id, last seqNo and errors, from real proxy traffic (P7)", async (t) => {
+  const board = createBoard({ auth: { mode: "none" } });
+  const received = [];
+  const csms = new OCPPServer({
+    protocols: ["ocpp2.1"],
+    logging: false,
+    pingIntervalMs: 0,
+  });
+  csms.on("client", (client) => {
+    client.handle("TransactionEvent", ({ params }) => {
+      received.push(params);
+      return { idTokenInfo: { status: "Accepted" } };
+    });
+  });
+  const csmsHttp = await csms.listen(0);
+  const proxy = new OCPPProtocolProxy({
+    upstreamEndpoint: `ws://127.0.0.1:${csmsHttp.address().port}`,
+    upstreamProtocol: "ocpp2.1",
+    middlewares: [board.proxyMiddleware],
+  });
+  proxy.translate(presets.ocpp16_to_ocpp21);
+  const detach = board.connectProxy(proxy);
+  const adapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+  await proxy.listenOnAdapter(adapter);
+  const charger = new OCPPClient({
+    identity: "CP-PROXY-16",
+    endpoint: `ws://127.0.0.1:${adapter.httpServer.address().port}`,
+    protocols: ["ocpp1.6"],
+    reconnect: false,
+    logging: false,
+  });
+  t.after(async () => {
+    await charger.close({ force: true }).catch(() => {});
+    detach();
+    await proxy.close();
+    await csms.close({ force: true });
+    board.cleanup();
+  });
+  await charger.connect();
+  const sessions = async () =>
+    (await (await board.app.request("/api/proxy")).json()).sessions;
+
+  const started = await charger.call("StartTransaction", {
+    connectorId: 1,
+    idTag: "TAG-1",
+    meterStart: 1000,
+    timestamp: new Date().toISOString(),
+  });
+  assert.equal(typeof started.transactionId, "number");
+  const uuid = received[0].transactionInfo.transactionId;
+  const [afterStart] = await sessions();
+  assert.deepEqual(
+    {
+      identity: afterStart.identity,
+      sourceProtocol: afterStart.sourceProtocol,
+      targetProtocol: afterStart.targetProtocol,
+      transactions: afterStart.transactions.map(
+        ({ updatedAt, ...rest }) => rest,
+      ),
+    },
+    {
+      identity: "CP-PROXY-16",
+      sourceProtocol: "ocpp1.6",
+      targetProtocol: "ocpp2.1",
+      transactions: [
+        {
+          transactionId: uuid,
+          legacyId: started.transactionId,
+          lastSeqNo: 0,
+          eventType: "Started",
+        },
+      ],
+    },
+    "the 1.6 id comes from the StartTransaction answer, the 2.x id from the TransactionEvent the CSMS got",
+  );
+
+  await charger.call("MeterValues", {
+    connectorId: 1,
+    transactionId: started.transactionId,
+    meterValue: [
+      {
+        timestamp: new Date().toISOString(),
+        sampledValue: [{ value: "1500" }],
+      },
+    ],
+  });
+  await charger.call("StopTransaction", {
+    transactionId: started.transactionId,
+    meterStop: 2000,
+    timestamp: new Date().toISOString(),
+    reason: "Local",
+  });
+  assert.deepEqual(
+    received.map((event) => [
+      event.eventType,
+      event.seqNo,
+      event.transactionInfo.transactionId,
+    ]),
+    [
+      ["Started", 0, uuid],
+      ["Updated", 1, uuid],
+      ["Ended", 2, uuid],
+    ],
+  );
+  const [afterStop] = await sessions();
+  assert.deepEqual(
+    afterStop.transactions.map(({ updatedAt, ...rest }) => rest),
+    [
+      {
+        transactionId: uuid,
+        legacyId: started.transactionId,
+        lastSeqNo: 2,
+        eventType: "Ended",
+      },
+    ],
+  );
+  assert.equal(afterStop.errors, 0);
+  assert.ok(
+    afterStop.translations >= 6,
+    "each call and its answer are recorded",
+  );
+
+  proxy.emit(
+    "translationError",
+    new Error("no mapper for ocpp1.6:Mystery"),
+    { type: 2, messageId: "x", action: "Mystery", payload: {} },
+    {
+      identity: "CP-PROXY-16",
+      sourceProtocol: "ocpp1.6",
+      targetProtocol: "ocpp2.1",
+    },
+  );
+  await waitFor(async () => (await sessions())[0].errors === 1);
+  const [withError] = await sessions();
+  assert.deepEqual(
+    withError.recentErrors.map((item) => item.error),
+    ["no mapper for ocpp1.6:Mystery"],
+  );
+});
+
+test("roles: a viewer reads everything and changes nothing; validate without a role keeps full access (P6)", async () => {
+  const board = createBoard({
+    auth: {
+      mode: "custom",
+      validate: ({ username }) =>
+        ({
+          viewer: { name: "Viewer", role: "viewer" },
+          operator: { name: "Operator", role: "operator" },
+          legacy: { name: "Legacy" },
+          typo: { name: "Typo", role: "admin" },
+        })[username] ?? false,
+    },
+  });
+  const signIn = async (username) => {
+    const response = await jsonRequest(board, "/api/auth/login", { username });
+    assert.equal(response.status, 200, `${username} signs in`);
+    return {
+      cookie: response.headers.get("set-cookie").split(";")[0],
+      user: (await response.json()).user,
+    };
+  };
+  const viewer = await signIn("viewer");
+  const operator = await signIn("operator");
+  const legacy = await signIn("legacy");
+  const typo = await signIn("typo");
+  assert.deepEqual(
+    [viewer.user, operator.user, legacy.user, typo.user].map(
+      (user) => user.role,
+    ),
+    ["viewer", "operator", "operator", "viewer"],
+    "no role means operator; an unexpected role means viewer",
+  );
+  const session = await (
+    await board.app.request("/api/auth/session", {
+      headers: { cookie: viewer.cookie },
+    })
+  ).json();
+  assert.deepEqual(session.user, { name: "Viewer", role: "viewer" });
+
+  const call = (cookie, method, path, body) =>
+    board.app.request(path, {
+      method,
+      headers: { cookie, "Content-Type": "application/json" },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  for (const path of [
+    "/api/overview",
+    "/api/connections",
+    "/api/messages",
+    "/api/messages/export?format=csv",
+    "/api/commands",
+    "/api/server",
+  ])
+    assert.equal(
+      (await call(viewer.cookie, "GET", path)).status,
+      200,
+      `viewer reads ${path}`,
+    );
+  const validate = await call(viewer.cookie, "POST", "/api/commands/validate", {
+    method: "Heartbeat",
+    protocol: "ocpp1.6",
+    params: {},
+  });
+  assert.equal(
+    validate.status,
+    200,
+    "checking a payload changes nothing, so a viewer may",
+  );
+
+  // Every route that is not a read must refuse a viewer, including routes added later.
+  const readOnlyWrites = new Set([
+    "/api/auth/login",
+    "/api/auth/logout",
+    "/api/commands/validate",
+  ]);
+  const writes = board.app.routes.filter(
+    (route) =>
+      ["POST", "PUT", "PATCH", "DELETE"].includes(route.method) &&
+      !readOnlyWrites.has(route.path),
+  );
+  const seen = new Set(writes.map((route) => `${route.method} ${route.path}`));
+  for (const expected of [
+    "POST /api/connections/:identity/disconnect",
+    "POST /api/connections/:identity/reconnect",
+    "POST /api/connections/:identity/purge",
+    "DELETE /api/connections/:identity",
+    "POST /api/commands",
+  ])
+    assert.ok(seen.has(expected), `${expected} is a guarded route`);
+  for (const route of writes) {
+    const path = route.path.replace(":identity", "CP-1");
+    const body = {
+      identity: "CP-1",
+      method: "Reset",
+      params: { type: "Soft" },
+    };
+    const refused = await call(viewer.cookie, route.method, path, body);
+    assert.equal(
+      refused.status,
+      403,
+      `viewer refused on ${route.method} ${route.path}`,
+    );
+    assert.deepEqual(await refused.json(), {
+      error: "Viewers can only read. Sign in as an operator to do this.",
+    });
+    assert.equal(
+      (await call(typo.cookie, route.method, path, body)).status,
+      403,
+    );
+    for (const allowed of [operator, legacy])
+      assert.notEqual(
+        (await call(allowed.cookie, route.method, path, body)).status,
+        403,
+        `operator passes the guard on ${route.method} ${route.path}`,
+      );
+  }
+
+  const open = createBoard({ auth: { mode: "none" } });
+  assert.deepEqual(
+    (await (await open.app.request("/api/auth/session")).json()).user,
+    {
+      name: "Local operator",
+      role: "operator",
+    },
   );
 });
 

@@ -1,6 +1,7 @@
 import type {
   AuthResult,
   BoardAuthConfig,
+  BoardUser,
   LoginCredentials,
   SessionInfo,
 } from "./types.js";
@@ -11,7 +12,7 @@ export function createAuthLayer(config: BoardAuthConfig) {
   const sessions = new Map<string, SessionInfo>();
   const ttl = config.mode !== "none" ? (config.sessionTtlMs ?? DEFAULT_TTL) : 0;
 
-  async function authenticate(creds: LoginCredentials): Promise<AuthResult> {
+  async function check(creds: LoginCredentials): Promise<AuthResult> {
     switch (config.mode) {
       case "token":
         return creds.token === config.token ? { name: "Admin" } : false;
@@ -30,7 +31,23 @@ export function createAuthLayer(config: BoardAuthConfig) {
     }
   }
 
-  function createSession(user: { id?: string; name: string }): string {
+  async function authenticate(
+    creds: LoginCredentials,
+  ): Promise<BoardUser | false> {
+    const result = await check(creds);
+    if (!result) return false;
+    return {
+      ...(result.id === undefined ? {} : { id: result.id }),
+      name: result.name,
+      // `validate` is user code: an unexpected role signs in as a viewer.
+      role:
+        result.role === undefined || result.role === "operator"
+          ? "operator"
+          : "viewer",
+    };
+  }
+
+  function createSession(user: BoardUser): string {
     const id = crypto.randomUUID();
     for (const [key, session] of sessions)
       if (session.expiresAt <= Date.now()) sessions.delete(key);

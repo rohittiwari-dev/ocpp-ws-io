@@ -11,6 +11,7 @@ import {
   IconServer,
 } from "@tabler/icons-react";
 import { useState } from "react";
+import { ProxySessions } from "@/components/proxy-sessions";
 import { Sparkline } from "@/components/sparkline";
 import {
   Export,
@@ -72,7 +73,7 @@ const engine = new SmartChargingEngine({
 });
 
 board.connectSmartCharge(engine);`,
-  proxy: `import { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
+  proxy: `import { OCPPProtocolProxy, presets } from "ocpp-ws-io/proxy";
 
 const proxy = new OCPPProtocolProxy({
   upstreamEndpoint: "wss://csms.example.com/ocpp",
@@ -80,6 +81,7 @@ const proxy = new OCPPProtocolProxy({
   // Records each translation and its latency
   middlewares: [board.proxyMiddleware],
 });
+proxy.translate(presets.ocpp16_to_ocpp21);
 
 // Records translation and middleware errors
 board.connectProxy(proxy);`,
@@ -610,6 +612,19 @@ export default function IntegrationsPage() {
           )}
         </div>
       </div>
+
+      {isProxyBound && (
+        <>
+          <div className="section-heading">
+            <h2>Chargers through the proxy</h2>
+            <span className="text-xs text-muted-foreground">
+              Each 1.6 transaction ID with its 2.x ID, the last seqNo, and
+              recent translation errors
+            </span>
+          </div>
+          <ProxySessions sessions={proxy.data?.sessions ?? []} />
+        </>
+      )}
 
       {/* ── Integration Code Setup Guide ─────────────────────────── */}
       <div className="section-heading">

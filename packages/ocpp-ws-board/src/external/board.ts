@@ -36,6 +36,7 @@ import { CompressedMemoryStore } from "./store.js";
 import type {
   BoardOptions,
   BoardStorageAdapter,
+  BoardUser,
   JsonValue,
   LoginCredentials,
   StoreOptions,
@@ -90,6 +91,8 @@ const OCPP_ACTION = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
 const MAX_UTC_OFFSET_MINUTES = 840;
 /** Messages read for a charger's meters when the store reports no limit: the default store's size. */
 const DEFAULT_METER_SCAN = 10_000;
+/** The user when the board runs without auth (`mode: "none"`). */
+const LOCAL_OPERATOR: BoardUser = { name: "Local operator", role: "operator" };
 
 export function createBoard(options: BoardOptions = {}) {
   const basePath = normalizeBasePath(options.basePath);
@@ -152,7 +155,7 @@ export function createBoard(options: BoardOptions = {}) {
   });
   const requireAuth: MiddlewareHandler<BoardEnvironment> = async (c, next) => {
     if (!auth.requiresAuth()) {
-      c.set("user", { name: "Local operator" });
+      c.set("user", LOCAL_OPERATOR);
       return next();
     }
     const id = parseSessionCookie(c.req.header("cookie"));
@@ -160,6 +163,14 @@ export function createBoard(options: BoardOptions = {}) {
     if (!session)
       return c.json({ error: "Session expired. Sign in again." }, 401);
     c.set("user", session.user);
+    await next();
+  };
+  const operatorOnly: MiddlewareHandler<BoardEnvironment> = async (c, next) => {
+    if (c.get("user").role !== "operator")
+      return c.json(
+        { error: "Viewers can only read. Sign in as an operator to do this." },
+        403,
+      );
     await next();
   };
   app.post("/api/auth/login", async (c) => {
@@ -184,13 +195,16 @@ export function createBoard(options: BoardOptions = {}) {
       "Set-Cookie",
       sessionCookieHeader(auth.createSession(user), servedOverHttps(c.req.url)),
     );
-    return c.json({ success: true, user: { name: user.name } });
+    return c.json({
+      success: true,
+      user: { name: user.name, role: user.role },
+    });
   });
   app.get("/api/auth/session", (c) => {
     if (!auth.requiresAuth())
       return c.json({
         authenticated: true,
-        user: { name: "Local operator" },
+        user: LOCAL_OPERATOR,
         authMode: "disabled",
       });
     const id = parseSessionCookie(c.req.header("cookie"));
@@ -255,7 +269,7 @@ export function createBoard(options: BoardOptions = {}) {
     await plugin.flush();
     return true;
   }
-  app.post("/api/connections/:identity/disconnect", async (c) => {
+  app.post("/api/connections/:identity/disconnect", operatorOnly, async (c) => {
     const identity = c.req.param("identity");
     if (!(await closeClient(identity, "Board operator disconnect")))
       return c.json(
@@ -266,7 +280,7 @@ export function createBoard(options: BoardOptions = {}) {
       );
     return c.json({ success: true, disconnected: true });
   });
-  app.post("/api/connections/:identity/reconnect", (c) =>
+  app.post("/api/connections/:identity/reconnect", operatorOnly, (c) =>
     c.json(
       {
         success: false,
@@ -293,8 +307,8 @@ export function createBoard(options: BoardOptions = {}) {
     await store.purgeConnection(identity);
     return c.json({ success: true, disconnected });
   };
-  app.post("/api/connections/:identity/purge", purge);
-  app.delete("/api/connections/:identity", purge);
+  app.post("/api/connections/:identity/purge", operatorOnly, purge);
+  app.delete("/api/connections/:identity", operatorOnly, purge);
   app.get("/api/messages", async (c) =>
     c.json(
       await store.getMessages({
@@ -392,6 +406,7 @@ export function createBoard(options: BoardOptions = {}) {
       events,
       totalTranslations: events.length,
       translationErrors: events.filter((event) => event.error).length,
+      sessions: integrations.proxySessions(events),
     });
   });
   app.get("/api/server", async (c) => {
@@ -458,7 +473,7 @@ export function createBoard(options: BoardOptions = {}) {
       : { known: false, template: {} };
     return c.json(result);
   });
-  app.post("/api/commands", async (c) => {
+  app.post("/api/commands", operatorOnly, async (c) => {
     if (options.commandsEnabled === false)
       return c.json({ error: "Commands are disabled for this board" }, 403);
     const server = plugin.serverRef;

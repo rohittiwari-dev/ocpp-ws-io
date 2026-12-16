@@ -55,6 +55,7 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { API_BASE, api } from "@/lib/api";
+import { useCanOperate } from "@/lib/auth";
 import { time } from "@/lib/export";
 import { sentenceCase } from "@/lib/utils";
 import type {
@@ -86,9 +87,12 @@ export default function ConnectionPage() {
     ConnectionRecord & { messages: StoredMessage[] }
   >(`/connections/${encodeURIComponent(identity)}`, 5000);
   const navigate = useNavigate();
+  const canOperate = useCanOperate();
 
-  // Navigation tab
-  const activeTab = query.get("tab") ?? "overview";
+  // Navigation tab; a viewer has no Quick Commands tab.
+  const requestedTab = query.get("tab") ?? "overview";
+  const activeTab =
+    requestedTab === "commands" && !canOperate ? "overview" : requestedTab;
   const setTab = (tab: string) => {
     const next = new URLSearchParams(query);
     if (tab === "overview") next.delete("tab");
@@ -424,14 +428,20 @@ export default function ConnectionPage() {
         >
           <Refresh onClick={resource.refresh} />
           <Export data={connection} name={`charger-${identity}`} />
-          <Link
-            className="button primary"
-            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
-            to={`/commands?identity=${encodeURIComponent(identity)}`}
-          >
-            <IconSend size={15} />
-            <span>Command center</span>
-          </Link>
+          {canOperate && (
+            <Link
+              className="button primary"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+              to={`/commands?identity=${encodeURIComponent(identity)}`}
+            >
+              <IconSend size={15} />
+              <span>Command center</span>
+            </Link>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger
               className="button icon-button"
@@ -441,13 +451,15 @@ export default function ConnectionPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>Charger operations</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => setTab("commands")}>
-                <IconTerminal2
-                  size={15}
-                  style={{ marginRight: 8, color: "var(--blue)" }}
-                />
-                Execute quick command
-              </DropdownMenuItem>
+              {canOperate && (
+                <DropdownMenuItem onClick={() => setTab("commands")}>
+                  <IconTerminal2
+                    size={15}
+                    style={{ marginRight: 8, color: "var(--blue)" }}
+                  />
+                  Execute quick command
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onClick={() =>
                   navigate(`/messages?identity=${encodeURIComponent(identity)}`)
@@ -466,25 +478,29 @@ export default function ConnectionPage() {
                 <IconAlertTriangle size={15} style={{ marginRight: 8 }} />
                 Inspect diagnostics & errors
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={connection?.status !== "online" || busy}
-                onClick={() => setConfirmation("disconnect")}
-              >
-                <IconPower
-                  size={15}
-                  style={{ marginRight: 8, color: "var(--amber, #f59e0b)" }}
-                />
-                Disconnect charger
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={busy}
-                onClick={() => setConfirmation("purge")}
-                style={{ color: "var(--rose)" }}
-              >
-                <IconTrash size={15} style={{ marginRight: 8 }} />
-                Remove charger records
-              </DropdownMenuItem>
+              {canOperate && <DropdownMenuSeparator />}
+              {canOperate && (
+                <DropdownMenuItem
+                  disabled={connection?.status !== "online" || busy}
+                  onClick={() => setConfirmation("disconnect")}
+                >
+                  <IconPower
+                    size={15}
+                    style={{ marginRight: 8, color: "var(--amber, #f59e0b)" }}
+                  />
+                  Disconnect charger
+                </DropdownMenuItem>
+              )}
+              {canOperate && (
+                <DropdownMenuItem
+                  disabled={busy}
+                  onClick={() => setConfirmation("purge")}
+                  style={{ color: "var(--rose)" }}
+                >
+                  <IconTrash size={15} style={{ marginRight: 8 }} />
+                  Remove charger records
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -676,20 +692,22 @@ export default function ConnectionPage() {
             >
               Session Context
             </button>
-            <button
-              role="tab"
-              aria-selected={activeTab === "commands"}
-              onClick={() => setTab("commands")}
-            >
-              Quick Commands
-            </button>
+            {canOperate && (
+              <button
+                role="tab"
+                aria-selected={activeTab === "commands"}
+                onClick={() => setTab("commands")}
+              >
+                Quick Commands
+              </button>
+            )}
           </div>
 
           {activeTab === "meters" && <ChargerMeters identity={identity} />}
 
           {/* Tab 1: Overview & Specs */}
           {activeTab === "overview" && (
-            <div className="split-layout">
+            <div className={canOperate ? "split-layout" : undefined}>
               {/* Left Column: Network & Specifications Card */}
               <div
                 style={{
@@ -790,162 +808,164 @@ export default function ConnectionPage() {
               </div>
 
               {/* Right Column: Quick Operations & Controls Card */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
+              {canOperate && (
                 <div
                   style={{
-                    background: "var(--card)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "10px",
-                    padding: "20px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "16px",
                   }}
                 >
                   <div
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      marginBottom: "14px",
+                      background: "var(--card)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "10px",
+                      padding: "20px",
                     }}
                   >
-                    <IconPower
-                      size={18}
-                      style={{ color: "var(--amber, #f59e0b)" }}
-                    />
-                    <h3
-                      style={{ margin: 0, fontSize: "16px", fontWeight: 650 }}
-                    >
-                      Charger Controls
-                    </h3>
-                  </div>
-
-                  <p
-                    style={{
-                      fontSize: "13px",
-                      color: "var(--muted-foreground)",
-                      margin: "0 0 16px",
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    Disconnect safely terminates the local socket connection.
-                    Physical chargers automatically initiate reconnect according
-                    to internal timers.
-                  </p>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "10px",
-                    }}
-                  >
-                    <button
-                      className="button"
+                    <div
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        justifyContent: "center",
                         gap: "8px",
+                        marginBottom: "14px",
                       }}
-                      disabled={connection.status !== "online" || busy}
-                      onClick={() => setConfirmation("disconnect")}
                     >
-                      <IconPower size={16} />
-                      <span>Disconnect active socket</span>
-                    </button>
+                      <IconPower
+                        size={18}
+                        style={{ color: "var(--amber, #f59e0b)" }}
+                      />
+                      <h3
+                        style={{ margin: 0, fontSize: "16px", fontWeight: 650 }}
+                      >
+                        Charger Controls
+                      </h3>
+                    </div>
 
-                    <button
-                      className="button danger"
+                    <p
+                      style={{
+                        fontSize: "13px",
+                        color: "var(--muted-foreground)",
+                        margin: "0 0 16px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      Disconnect safely terminates the local socket connection.
+                      Physical chargers automatically initiate reconnect
+                      according to internal timers.
+                    </p>
+
+                    <div
                       style={{
                         display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "8px",
-                      }}
-                      disabled={busy}
-                      onClick={() => setConfirmation("purge")}
-                    >
-                      <IconTrash size={16} />
-                      <span>Remove charger records</span>
-                    </button>
-
-                    <Link
-                      className="button"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "8px",
-                        textAlign: "center",
-                      }}
-                      to={`/diagnostics?identity=${encodeURIComponent(identity)}`}
-                    >
-                      <IconAlertTriangle size={16} />
-                      <span>Inspect diagnostics log</span>
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Quick Presets Trigger Box */}
-                <div
-                  style={{
-                    background: "var(--card)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "10px",
-                    padding: "20px",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      marginBottom: "12px",
-                    }}
-                  >
-                    <span style={{ fontSize: "14px", fontWeight: 600 }}>
-                      Quick Operations
-                    </span>
-                    <button
-                      onClick={() => setTab("commands")}
-                      style={{
-                        background: "transparent",
-                        border: 0,
-                        color: "var(--blue)",
-                        fontSize: "12px",
-                        cursor: "pointer",
-                        padding: 0,
+                        flexDirection: "column",
+                        gap: "10px",
                       }}
                     >
-                      Full composer &rarr;
-                    </button>
-                  </div>
-
-                  <div
-                    style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
-                  >
-                    {presets.slice(0, 4).map((preset, idx) => (
                       <button
-                        key={preset.name}
                         className="button"
-                        style={{ fontSize: "12px", padding: "6px 10px" }}
-                        disabled={connection.status !== "online"}
-                        onClick={() => {
-                          handleSelectPreset(String(idx));
-                          setTab("commands");
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                        }}
+                        disabled={connection.status !== "online" || busy}
+                        onClick={() => setConfirmation("disconnect")}
+                      >
+                        <IconPower size={16} />
+                        <span>Disconnect active socket</span>
+                      </button>
+
+                      <button
+                        className="button danger"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                        }}
+                        disabled={busy}
+                        onClick={() => setConfirmation("purge")}
+                      >
+                        <IconTrash size={16} />
+                        <span>Remove charger records</span>
+                      </button>
+
+                      <Link
+                        className="button"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                          textAlign: "center",
+                        }}
+                        to={`/diagnostics?identity=${encodeURIComponent(identity)}`}
+                      >
+                        <IconAlertTriangle size={16} />
+                        <span>Inspect diagnostics log</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Quick Presets Trigger Box */}
+                  <div
+                    style={{
+                      background: "var(--card)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "10px",
+                      padding: "20px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <span style={{ fontSize: "14px", fontWeight: 600 }}>
+                        Quick Operations
+                      </span>
+                      <button
+                        onClick={() => setTab("commands")}
+                        style={{
+                          background: "transparent",
+                          border: 0,
+                          color: "var(--blue)",
+                          fontSize: "12px",
+                          cursor: "pointer",
+                          padding: 0,
                         }}
                       >
-                        {preset.name}
+                        Full composer &rarr;
                       </button>
-                    ))}
+                    </div>
+
+                    <div
+                      style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
+                    >
+                      {presets.slice(0, 4).map((preset, idx) => (
+                        <button
+                          key={preset.name}
+                          className="button"
+                          style={{ fontSize: "12px", padding: "6px 10px" }}
+                          disabled={connection.status !== "online"}
+                          onClick={() => {
+                            handleSelectPreset(String(idx));
+                            setTab("commands");
+                          }}
+                        >
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 

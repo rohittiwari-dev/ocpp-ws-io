@@ -25,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useCanOperate } from "@/lib/auth";
 import { prefillFromMessage } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { cn } from "@/lib/utils";
@@ -113,6 +114,7 @@ export function TrafficTable({
   onToggleCompare?: (message: StoredMessage) => void;
 }) {
   const navigate = useNavigate();
+  const canOperate = useCanOperate();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [copiedPayloadId, setCopiedPayloadId] = useState<string | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -362,18 +364,20 @@ export function TrafficTable({
                               <IconPlug size={15} />
                               View charger
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() =>
-                                navigate(commandLink, {
-                                  state: prefill ? { prefill } : null,
-                                })
-                              }
-                            >
-                              <IconTerminal2 size={15} />
-                              {prefill
-                                ? "Open in Command Center"
-                                : "Send command"}
-                            </DropdownMenuItem>
+                            {canOperate && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  navigate(commandLink, {
+                                    state: prefill ? { prefill } : null,
+                                  })
+                                }
+                              >
+                                <IconTerminal2 size={15} />
+                                {prefill
+                                  ? "Open in Command Center"
+                                  : "Send command"}
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -592,19 +596,21 @@ export function TrafficTable({
                                 <IconPlug size={14} />
                                 <span>View charger</span>
                               </Link>
-                              <Link
-                                className="button button-sm action-toolbar-btn"
-                                to={commandLink}
-                                state={prefill ? { prefill } : null}
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <IconTerminal2 size={14} />
-                                <span>
-                                  {prefill
-                                    ? "Open in Command Center"
-                                    : "Send command"}
-                                </span>
-                              </Link>
+                              {canOperate && (
+                                <Link
+                                  className="button button-sm action-toolbar-btn"
+                                  to={commandLink}
+                                  state={prefill ? { prefill } : null}
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <IconTerminal2 size={14} />
+                                  <span>
+                                    {prefill
+                                      ? "Open in Command Center"
+                                      : "Send command"}
+                                  </span>
+                                </Link>
+                              )}
                             </div>
                           </div>
 

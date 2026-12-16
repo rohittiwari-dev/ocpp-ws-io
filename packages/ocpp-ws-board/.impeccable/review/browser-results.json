@@ -13,9 +13,11 @@
     "Meters tab: connector power and status, power chart, energy heatmap and sessions from a charger's stored messages",
     "Station detail, cancelable destructive-action confirmation, and full retained CSV for one charger",
     "Light theme, 390px station and command layouts, mobile navigation",
-    "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s"
+    "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s",
+    "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
+    "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger"
   ],
   "pageErrors": [],
   "fixture": "Synthetic station records; real core RPC client and authenticated board HTTP adapter",
-  "timestamp": "2026-12-16T08:38:25.313Z"
+  "timestamp": "2026-12-16T11:23:42.498Z"
 }

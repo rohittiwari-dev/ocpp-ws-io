@@ -19,7 +19,7 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useCanOperate } from "@/lib/auth";
 import { plural } from "@/lib/utils";
 import type { ServerInfo } from "@/types/operations";
 
@@ -81,6 +81,7 @@ function retentionRows(retention: ServerInfo["retention"] | undefined) {
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { session } = useAuth();
+  const canOperate = useCanOperate();
   const server = useResource<ServerInfo>("/server", 10000);
 
   const [confirmClearCache, setConfirmClearCache] = useState(false);
@@ -228,7 +229,7 @@ export default function SettingsPage() {
                 {session?.user?.name ?? "Operator"}
               </strong>
               <p className="text-xs text-muted-foreground">
-                Active operator session context
+                {canOperate ? "Operator session" : "Viewer session, read only"}
               </p>
             </div>
             <div className="ml-auto">
@@ -244,15 +245,19 @@ export default function SettingsPage() {
               </strong>
             </div>
             <div className="session-field-item">
-              <span className="field-label">Operator Privileges</span>
-              <strong className="field-val text-mint">
-                Administrative & Diagnostic
+              <span className="field-label">Role</span>
+              <strong className="field-val">
+                {canOperate
+                  ? "Operator: sends commands, disconnects and removes chargers"
+                  : "Viewer: reads pages and exports, changes nothing"}
               </strong>
             </div>
             <div className="session-field-item">
               <span className="field-label">RPC Command Execution</span>
               <strong className="field-val">
-                {server.data?.commandsEnabled ? "Allowed" : "Read-only"}
+                {canOperate && server.data?.commandsEnabled
+                  ? "Allowed"
+                  : "Read-only"}
               </strong>
             </div>
             <div className="session-field-item">

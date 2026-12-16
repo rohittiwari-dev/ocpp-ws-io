@@ -26,11 +26,13 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { useCanOperate } from "@/lib/auth";
 import { duration } from "@/lib/export";
 import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord, OverviewStats } from "@/types";
 
 export default function OverviewPage() {
+  const canOperate = useCanOperate();
   const resource = useResource<OverviewStats>("/overview", 5000);
   const stations = useResource<ConnectionRecord[]>("/connections", 5000);
   const data = resource.data;
@@ -405,13 +407,15 @@ export default function OverviewPage() {
                     </td>
                     <td className="text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <Link
-                          className="button secondary sm"
-                          to={`/commands?target=${encodeURIComponent(station.identity)}`}
-                          title="Send command to charger"
-                        >
-                          <IconTerminal2 size={13} /> Command
-                        </Link>
+                        {canOperate && (
+                          <Link
+                            className="button secondary sm"
+                            to={`/commands?identity=${encodeURIComponent(station.identity)}`}
+                            title="Send command to charger"
+                          >
+                            <IconTerminal2 size={13} /> Command
+                          </Link>
+                        )}
                         <Link
                           className="button sm"
                           to={`/connection/view/${encodeURIComponent(station.identity)}`}

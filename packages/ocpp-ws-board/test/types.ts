@@ -2,6 +2,7 @@ import { OCPPServer } from "ocpp-ws-io";
 import type { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
 import type { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
 import type {
+  AuthResult,
   BoardEnvironment,
   BoardIncomingMessage,
   BoardStorageAdapter,
@@ -41,5 +42,20 @@ export function verifyAdapterTypes(): {
   user: BoardEnvironment["Variables"]["user"];
 } {
   const board = expressAdapter({ auth: { mode: "none" } });
-  return { handler: board.handler, user: { name: "admin" } };
+  return {
+    handler: board.handler,
+    user: { name: "admin", role: "operator" },
+  };
+}
+
+// P6: a validate written before roles still compiles; a role must be known.
+export function verifyAuthResultRoles(): AuthResult[] {
+  return [
+    false,
+    { name: "legacy" },
+    { id: "u1", name: "viewer", role: "viewer" },
+    { name: "operator", role: "operator" },
+    // @ts-expect-error "admin" is not a board role
+    { name: "typo", role: "admin" },
+  ];
 }

@@ -40,6 +40,7 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { api } from "@/lib/api";
+import { useCanOperate } from "@/lib/auth";
 import { time } from "@/lib/export";
 import { CHARGER_COLUMNS } from "@/lib/tabular";
 import { sentenceCase } from "@/lib/utils";
@@ -115,6 +116,7 @@ export default function ConnectionsPage() {
     setQuery(next);
   };
   const navigate = useNavigate();
+  const canOperate = useCanOperate();
   const [busyIdentity, setBusyIdentity] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
@@ -215,10 +217,12 @@ export default function ConnectionsPage() {
             Starred
           </Link>
         </div>
-        <Link className="button primary" to="/commands">
-          <IconTerminal2 size={18} />
-          Send command
-        </Link>
+        {canOperate && (
+          <Link className="button primary" to="/commands">
+            <IconTerminal2 size={18} />
+            Send command
+          </Link>
+        )}
       </PageHeading>
       {actionFeedback && (
         <div
@@ -570,15 +574,17 @@ export default function ConnectionsPage() {
                       onClick={(event) => event.stopPropagation()}
                     >
                       <div className="row-actions">
-                        <Link
-                          className="action-btn"
-                          aria-label={`Send command to ${station.identity}`}
-                          title={`Send command to ${station.identity}`}
-                          to={`/commands?identity=${encodeURIComponent(station.identity)}`}
-                        >
-                          <IconTerminal2 size={16} />
-                        </Link>
-                        {station.status === "online" && (
+                        {canOperate && (
+                          <Link
+                            className="action-btn"
+                            aria-label={`Send command to ${station.identity}`}
+                            title={`Send command to ${station.identity}`}
+                            to={`/commands?identity=${encodeURIComponent(station.identity)}`}
+                          >
+                            <IconTerminal2 size={16} />
+                          </Link>
+                        )}
+                        {canOperate && station.status === "online" && (
                           <button
                             type="button"
                             className="action-btn action-disconnect"
@@ -615,16 +621,18 @@ export default function ConnectionsPage() {
                             <DropdownMenuLabel>
                               {station.identity}
                             </DropdownMenuLabel>
-                            <DropdownMenuItem
-                              onClick={() =>
-                                navigate(
-                                  `/commands?identity=${encodeURIComponent(station.identity)}`,
-                                )
-                              }
-                            >
-                              <IconTerminal2 size={15} />
-                              Send command
-                            </DropdownMenuItem>
+                            {canOperate && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  navigate(
+                                    `/commands?identity=${encodeURIComponent(station.identity)}`,
+                                  )
+                                }
+                              >
+                                <IconTerminal2 size={15} />
+                                Send command
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               onClick={() =>
                                 navigate(
@@ -655,28 +663,29 @@ export default function ConnectionsPage() {
                               <IconRoute size={15} />
                               Diagnostics
                             </DropdownMenuItem>
-                            <DropdownMenuSeparator />
-                            {station.status === "online" ? (
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() =>
-                                  void handleDisconnect(station.identity)
-                                }
-                              >
-                                <IconPower size={15} />
-                                Disconnect charger
-                              </DropdownMenuItem>
-                            ) : (
-                              <DropdownMenuItem
-                                variant="destructive"
-                                onClick={() =>
-                                  void handlePurge(station.identity)
-                                }
-                              >
-                                <IconTrash size={15} />
-                                Remove charger records
-                              </DropdownMenuItem>
-                            )}
+                            {canOperate && <DropdownMenuSeparator />}
+                            {canOperate &&
+                              (station.status === "online" ? (
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() =>
+                                    void handleDisconnect(station.identity)
+                                  }
+                                >
+                                  <IconPower size={15} />
+                                  Disconnect charger
+                                </DropdownMenuItem>
+                              ) : (
+                                <DropdownMenuItem
+                                  variant="destructive"
+                                  onClick={() =>
+                                    void handlePurge(station.identity)
+                                  }
+                                >
+                                  <IconTrash size={15} />
+                                  Remove charger records
+                                </DropdownMenuItem>
+                              ))}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>

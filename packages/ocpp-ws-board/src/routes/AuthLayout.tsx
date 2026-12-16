@@ -68,7 +68,13 @@ export default function AuthLayout() {
       <div className="loading-state full-height">Opening your workspace...</div>
     );
   if (!session?.authenticated) return <Navigate to="/login" replace />;
-  return <Workspace user={session.user?.name ?? "Operator"} logout={logout} />;
+  const name = session.user?.name ?? "Operator";
+  return (
+    <Workspace
+      user={session.user?.role === "viewer" ? `${name} (viewer)` : name}
+      logout={logout}
+    />
+  );
 }
 
 function Workspace({
@@ -438,7 +444,7 @@ function Workspace({
               <div>
                 <AlertDialogTitle>Sign out of workspace?</AlertDialogTitle>
                 <span className="text-xs text-muted-foreground font-mono">
-                  Operator: {user}
+                  Signed in as {user}
                 </span>
               </div>
             </div>

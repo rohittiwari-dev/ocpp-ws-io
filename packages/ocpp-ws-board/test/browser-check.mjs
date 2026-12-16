@@ -520,6 +520,182 @@ try {
   checks.push(
     "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s",
   );
+  await page.goto(`${fixture.url}/integrations`);
+  await page
+    .getByRole("heading", { name: "Chargers through the proxy" })
+    .waitFor();
+  const bridgeRow = page.getByRole("row").filter({ hasText: "Bridge-16" });
+  assert.match(
+    (await bridgeRow.innerText()).replace(/\s+/g, " "),
+    /Bridge-16 ocpp1\.6 to ocpp2\.1 \d+ 1 1 /,
+    "charger, translation, translations, 1 error, 1 open transaction",
+  );
+  await page
+    .getByRole("button", {
+      name: "Show proxy details for Bridge-16",
+      exact: true,
+    })
+    .click();
+  const detail = page.locator(".proxy-session-detail");
+  await detail.waitFor();
+  const transactionRows = (
+    await detail.locator("tbody tr").allInnerTexts()
+  ).map((row) => row.replace(/\s+/g, " ").trim());
+  assert.equal(transactionRows.length, 2);
+  assert.match(
+    transactionRows[0],
+    /^[0-9a-f-]{36} \d+ 1 Updated /,
+    "running transaction, newest first",
+  );
+  assert.match(
+    transactionRows[1],
+    /^[0-9a-f-]{36} \d+ 2 Ended /,
+    "finished transaction",
+  );
+  await detail
+    .getByText("No mapper for ocpp1.6:DataTransfer vendor Acme", {
+      exact: true,
+    })
+    .waitFor();
+  const proxyPanel = await page
+    .getByRole("heading", { name: "Chargers through the proxy" })
+    .boundingBox();
+  await page.screenshot({
+    path: new URL("proxy-sessions.png", directory).pathname.slice(1),
+    clip: {
+      x: 240,
+      y: Math.max(0, proxyPanel.y - 24),
+      width: 1200,
+      height: 560,
+    },
+  });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
+  );
+  await page.goto(`${fixture.url}/overview`);
+  const overviewCommand = page.getByTitle("Send command to charger").first();
+  assert.match(
+    (await overviewCommand.getAttribute("href")) ?? "",
+    /\/commands\?identity=/,
+    "the overview's Command link names the charger the Command Center reads",
+  );
+  const viewer = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+    reducedMotion: "reduce",
+  });
+  viewer.on("pageerror", (error) => errors.push(error.message));
+  await viewer.goto(`${fixture.url}/connections`);
+  await viewer.getByLabel("Username", { exact: true }).fill("viewer");
+  await viewer.getByLabel("Password", { exact: true }).fill("viewer");
+  await viewer.getByRole("button", { name: "Sign in", exact: true }).click();
+  await viewer
+    .getByRole("link", { name: "Inspect Harbor-01", exact: true })
+    .waitFor();
+  const absent = async (locator, what) =>
+    assert.equal(await locator.count(), 0, `a viewer sees no ${what}`);
+  await absent(
+    viewer.getByRole("link", { name: "Send command", exact: true }),
+    "Send command button",
+  );
+  await absent(
+    viewer.getByLabel("Send command to Harbor-01", { exact: true }),
+    "row command link",
+  );
+  await absent(
+    viewer.getByLabel("Disconnect Harbor-01", { exact: true }),
+    "row disconnect button",
+  );
+  await viewer
+    .getByLabel("More actions for Harbor-01", { exact: true })
+    .click();
+  await viewer.getByRole("menuitem", { name: "Live messages" }).waitFor();
+  await absent(
+    viewer.getByRole("menuitem", {
+      name: /Send command|Disconnect charger|Remove charger records/,
+    }),
+    "operator menu items",
+  );
+  await viewer.keyboard.press("Escape");
+
+  await viewer.goto(`${fixture.url}/connection/view/Harbor-01?tab=commands`);
+  await viewer.getByRole("tab", { name: "Overview & Specs" }).waitFor();
+  assert.equal(
+    await viewer
+      .getByRole("tab", { name: "Overview & Specs" })
+      .getAttribute("aria-selected"),
+    "true",
+    "the Quick Commands tab falls back to the overview for a viewer",
+  );
+  await absent(
+    viewer.getByRole("tab", { name: "Quick Commands" }),
+    "Quick Commands tab",
+  );
+  await absent(
+    viewer.getByRole("link", { name: "Command center" }),
+    "Command center link",
+  );
+  await absent(
+    viewer.getByRole("button", { name: "Disconnect active socket" }),
+    "disconnect control",
+  );
+  await viewer.getByLabel("Charger actions menu", { exact: true }).click();
+  await viewer
+    .getByRole("menuitem", { name: "Open live message traffic" })
+    .waitFor();
+  await absent(
+    viewer.getByRole("menuitem", {
+      name: /quick command|Disconnect charger|Remove charger records/,
+    }),
+    "operator menu items",
+  );
+  await viewer.keyboard.press("Escape");
+  const refused = await viewer.evaluate(async (base) => {
+    const response = await fetch(
+      `${base}/api/connections/Harbor-01/disconnect`,
+      { method: "POST" },
+    );
+    return { status: response.status, body: await response.json() };
+  }, new URL(fixture.url).pathname);
+  assert.deepEqual(refused, {
+    status: 403,
+    body: {
+      error: "Viewers can only read. Sign in as an operator to do this.",
+    },
+  });
+
+  await viewer.goto(`${fixture.url}/commands`);
+  await viewer
+    .getByText("You are signed in as a viewer.", { exact: false })
+    .waitFor();
+  await viewer.getByRole("heading", { name: "Command history" }).waitFor();
+  await absent(
+    viewer.getByText("Command Composer", { exact: true }),
+    "command composer",
+  );
+  await viewer.getByRole("cell", { name: "TriggerMessage" }).first().waitFor();
+  await absent(
+    viewer.getByRole("button", { name: "Load into composer" }),
+    "Load into composer",
+  );
+  await viewer.screenshot({
+    path: new URL("viewer-commands.png", directory).pathname.slice(1),
+    fullPage: true,
+  });
+  await viewer.goto(`${fixture.url}/settings`);
+  await viewer
+    .getByText("Viewer session, read only", { exact: true })
+    .waitFor();
+  await viewer
+    .getByText("Viewer: reads pages and exports, changes nothing", {
+      exact: true,
+    })
+    .waitFor();
+  await viewer.close();
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger",
+  );
   assert.deepEqual(errors, []);
   await writeFile(
     new URL("browser-results.json", directory),

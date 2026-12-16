@@ -1488,6 +1488,12 @@ td:first-child:has(.star-button) {
   border: 1px solid color-mix(in srgb, var(--mint) 30%, transparent);
   color: var(--mint);
 }
+.action-banner.info {
+  justify-content: flex-start;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+}
 .action-banner.error {
   background: color-mix(in srgb, var(--rose) 12%, transparent);
   border: 1px solid color-mix(in srgb, var(--rose) 30%, transparent);
@@ -4532,4 +4538,39 @@ td:first-child:has(.star-button) {
 .meters-scale i.is-empty {
   margin-left: 12px;
   border: 1px solid var(--border);
+}
+
+/* ── Proxy sessions ─────────────────────────────────────────────── */
+.proxy-errors-count {
+  color: var(--rose);
+  font-weight: 600;
+}
+.proxy-session-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+  padding-top: 12px;
+}
+.proxy-session-detail h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.proxy-session-detail p {
+  margin: 0;
+  font-size: 12px;
+}
+.proxy-session-detail td code {
+  white-space: nowrap;
+}
+.proxy-session-errors {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+.proxy-session-errors li {
+  overflow-wrap: anywhere;
 }

@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { OCPPClient, OCPPServer } from "ocpp-ws-io";
+import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
 import { expressAdapter } from "../dist/index.js";
 
 /** Synthetic records exist only in this test fixture, never in the shipped UI. */
@@ -9,10 +10,13 @@ export async function startFixture() {
     basePath: "/ops/board",
     auth: {
       mode: "custom",
-      validate: (credentials) =>
-        credentials.username === "preview" && credentials.password === "preview"
-          ? { name: "Synthetic preview" }
-          : false,
+      validate: ({ username, password }) => {
+        if (username === "preview" && password === "preview")
+          return { name: "Synthetic preview" };
+        if (username === "viewer" && password === "viewer")
+          return { name: "Viewer", role: "viewer" };
+        return false;
+      },
     },
   });
   const core = new OCPPServer({
@@ -267,6 +271,73 @@ export async function startFixture() {
     details: { bufferedAmount: 524288 },
     timestamp: new Date().toISOString(),
   });
+  // A 1.6 charger behind the protocol proxy, in front of a 2.1 CSMS: one
+  // finished transaction, one running, and a translation error.
+  const csms = new OCPPServer({ protocols: ["ocpp2.1"], logging: false });
+  csms.on("client", (peer) => {
+    peer.handle("TransactionEvent", () => ({
+      idTokenInfo: { status: "Accepted" },
+    }));
+  });
+  const csmsHttp = await csms.listen(0);
+  const proxy = new OCPPProtocolProxy({
+    upstreamEndpoint: `ws://127.0.0.1:${csmsHttp.address().port}`,
+    upstreamProtocol: "ocpp2.1",
+    middlewares: [board.proxyMiddleware],
+  });
+  proxy.translate(presets.ocpp16_to_ocpp21);
+  board.connectProxy(proxy);
+  const proxyAdapter = new OcppWsIoAdapter({ port: 0, protocols: ["ocpp1.6"] });
+  await proxy.listenOnAdapter(proxyAdapter);
+  const bridged = new OCPPClient({
+    identity: "Bridge-16",
+    protocols: ["ocpp1.6"],
+    endpoint: `ws://127.0.0.1:${proxyAdapter.httpServer.address().port}`,
+    logging: false,
+    reconnect: false,
+  });
+  await bridged.connect();
+  const meter = (transactionId, value) =>
+    bridged.call("MeterValues", {
+      connectorId: 1,
+      transactionId,
+      meterValue: [
+        {
+          timestamp: new Date().toISOString(),
+          sampledValue: [{ value: String(value) }],
+        },
+      ],
+    });
+  const first = await bridged.call("StartTransaction", {
+    connectorId: 1,
+    idTag: "BRIDGE-TAG",
+    meterStart: 500,
+    timestamp: new Date().toISOString(),
+  });
+  await meter(first.transactionId, 900);
+  await bridged.call("StopTransaction", {
+    transactionId: first.transactionId,
+    meterStop: 1400,
+    timestamp: new Date().toISOString(),
+    reason: "EVDisconnected",
+  });
+  const second = await bridged.call("StartTransaction", {
+    connectorId: 2,
+    idTag: "BRIDGE-TAG",
+    meterStart: 2000,
+    timestamp: new Date().toISOString(),
+  });
+  await meter(second.transactionId, 2600);
+  proxy.emit(
+    "translationError",
+    new Error("No mapper for ocpp1.6:DataTransfer vendor Acme"),
+    { type: 2, messageId: "fixture-x", action: "DataTransfer", payload: {} },
+    {
+      identity: "Bridge-16",
+      sourceProtocol: "ocpp1.6",
+      targetProtocol: "ocpp2.1",
+    },
+  );
   // Like a real host app: only the mount path reaches the board.
   const http = createServer((req, res) => {
     if (req.url !== "/ops/board" && !req.url?.startsWith("/ops/board/")) {
@@ -284,6 +355,9 @@ export async function startFixture() {
     board,
     core,
     close: async () => {
+      await bridged.close({ force: true });
+      await proxy.close();
+      await csms.close({ force: true });
       await client.close({ force: true });
       await core.close({ force: true });
       board.cleanup();

@@ -40,7 +40,7 @@ Or for credentials mode:
 ```json
 {
   "success": true,
-  "user": { "name": "admin" }
+  "user": { "name": "admin", "role": "operator" }
 }
 ```
 
@@ -56,10 +56,12 @@ Get current session information.
 ```json
 {
   "authenticated": true,
-  "user": { "name": "admin" },
+  "user": { "name": "admin", "role": "operator" },
   "authMode": "token"
 }
 ```
+
+`role` is `"operator"` or `"viewer"`. A viewer gets 403 on every request that changes something. See [Roles](/docs/ocpp-ws-board#roles).
 
 ---
 
@@ -481,17 +483,59 @@ Get the smart charging engine's state, as the board last saw it.
 
 ### GET `/api/proxy`
 
-Get protocol proxy events.
+What the board recorded from an `OCPPProtocolProxy`. `board.proxyMiddleware` records each message the proxy translates. `board.connectProxy(proxy)` records translation and middleware errors. `connected` turns true when the first message passes through the middleware.
 
 **Response:**
 ```json
 {
   "connected": true,
   "events": [],
-  "totalTranslations": 0,
-  "translationErrors": 0
+  "totalTranslations": 11,
+  "translationErrors": 1,
+  "sessions": [
+    {
+      "identity": "Bridge-16",
+      "sourceProtocol": "ocpp1.6",
+      "targetProtocol": "ocpp2.1",
+      "translations": 11,
+      "errors": 1,
+      "lastSeen": "2026-12-16T11:16:04.112Z",
+      "transactions": [
+        {
+          "transactionId": "4f0c7f9e-3b2a-4d61-9a55-0d5c2e7b8a10",
+          "legacyId": 2,
+          "lastSeqNo": 1,
+          "eventType": "Updated",
+          "updatedAt": "2026-12-16T11:16:04.101Z"
+        }
+      ],
+      "recentErrors": [
+        {
+          "error": "No mapper for ocpp1.6:DataTransfer vendor Acme",
+          "timestamp": "2026-12-16T11:16:04.112Z"
+        }
+      ]
+    }
+  ]
 }
 ```
+
+| Field | Description |
+| --- | --- |
+| `events` | The retained proxy events, newest first. The store keeps `maxProxyEvents` of them (2000 by default) |
+| `totalTranslations` | The number of retained events, errors included |
+| `translationErrors` | The retained events that carry an `error` |
+| `sessions` | One entry per charger that talks through the proxy, the most recently seen first |
+| `sessions[].sourceProtocol`, `targetProtocol` | The charger's OCPP version, and the version the proxy speaks to the CSMS |
+| `sessions[].translations`, `errors` | The charger's share of `totalTranslations` and `translationErrors` |
+| `sessions[].transactions` | The charger's newest 20 transactions, newest first |
+| `transactions[].transactionId` | The 2.x `transactionId` |
+| `transactions[].legacyId` | The 1.6 `transactionId` it stands for. `null` until the board has seen both, and always when both sides speak 2.x |
+| `transactions[].lastSeqNo` | The highest `seqNo` among its TransactionEvents |
+| `transactions[].eventType` | Its newest TransactionEvent `eventType`: `Started`, `Updated` or `Ended` |
+| `sessions[].recentErrors` | The charger's newest 5 errors among the retained events |
+
+The board pairs the two IDs from what passes through `board.proxyMiddleware`: the TransactionEvent the proxy sends or receives, the 1.6 StartTransaction, MeterValues or StopTransaction on the other side, and the answer to StartTransaction, which carries the new 1.6 ID. It reads message payloads only. It keeps the pairs in memory, for at most 1000 chargers, and forgets them when the process restarts. Without `board.proxyMiddleware`, `transactions` stays empty and `sessions` lists only the chargers that `connectProxy` saw fail.
 
 ---
 
@@ -617,18 +661,24 @@ The fields a call requires, with placeholder values: the first enum value, the m
 All endpoints may return error responses:
 
 ### 401 Unauthorized
+
+No session, or the session expired. Sign in again.
+
 ```json
 {
-  "error": "Unauthorized"
+  "error": "Session expired. Sign in again."
 }
 ```
 
 ### 403 Forbidden
-```json
-{
-  "error": "Session expired"
-}
-```
+
+The request is not allowed for this user or this board:
+
+| `error` | When |
+| --- | --- |
+| `Viewers can only read. Sign in as an operator to do this.` | A viewer sends a command, or disconnects, reconnects or removes a charger |
+| `Commands are disabled for this board` | `commandsEnabled` is `false` |
+| `Cross-origin mutations are not allowed` | A non-`GET` request's `Origin` is not the board's origin |
 
 ### 404 Not Found
 ```json

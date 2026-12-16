@@ -56,22 +56,43 @@ export interface LoginCredentials {
   password?: string;
 }
 
-export type AuthResult = false | { id?: string; name: string };
+/**
+ * What a signed-in user may do. An operator sends commands and disconnects or
+ * removes chargers. A viewer reads every page and export but changes nothing:
+ * those requests get 403.
+ */
+export type BoardRole = "viewer" | "operator";
+
+/** A signed-in board user. */
+export interface BoardUser {
+  id?: string;
+  name: string;
+  role: BoardRole;
+}
+
+/**
+ * What `validate` returns in `custom` mode: `false` to refuse, or the user.
+ * `role` defaults to `"operator"`, so a `validate` written before roles
+ * keeps full access. Any value other than `"operator"` or `"viewer"` signs
+ * the user in as a viewer.
+ */
+export type AuthResult =
+  false | { id?: string; name: string; role?: BoardRole };
 
 export interface SessionInfo {
-  user: { id?: string; name: string };
+  user: BoardUser;
   expiresAt: number;
 }
 
 export interface SessionResponse {
   authenticated: boolean;
-  user?: { id?: string; name: string };
+  user?: BoardUser;
   authMode?: string;
 }
 
 export interface LoginResponse {
   success: boolean;
-  user?: { name: string };
+  user?: Pick<BoardUser, "name" | "role">;
   error?: string;
 }
 
@@ -181,11 +202,47 @@ export interface ProxyEvent {
   timestamp: string;
 }
 
+/** A transaction the protocol proxy carries, as `board.proxyMiddleware` saw it pass. */
+export interface ProxyTransaction {
+  /** The 2.x `transactionId`, a string such as a UUID. */
+  transactionId: string;
+  /**
+   * The 1.6 `transactionId` it stands for, once the board has seen both
+   * sides. `null` until then, and always when both sides speak 2.x.
+   */
+  legacyId: number | null;
+  /** The highest `seqNo` among its TransactionEvents. */
+  lastSeqNo: number | null;
+  /** The newest TransactionEvent `eventType`: `Started`, `Updated` or `Ended`. */
+  eventType: string | null;
+  /** When the board last saw a message of this transaction. */
+  updatedAt: string;
+}
+
+/** A charger that talks through the protocol proxy. */
+export interface ProxySession {
+  identity: string;
+  sourceProtocol: string;
+  targetProtocol: string;
+  /** Its retained proxy events, errors included, counted as `totalTranslations` counts them. */
+  translations: number;
+  /** Translation and middleware errors among the retained proxy events. */
+  errors: number;
+  /** Its newest proxy event or transaction message. */
+  lastSeen: string;
+  /** Its transactions, newest first, at most 20. */
+  transactions: ProxyTransaction[];
+  /** Its newest errors, newest first, at most 5. */
+  recentErrors: { error: string; timestamp: string }[];
+}
+
 export interface ProxyState {
   connected: boolean;
   events: ProxyEvent[];
   translationErrors: number;
   totalTranslations: number;
+  /** One entry per charger, the most recently seen first. */
+  sessions: ProxySession[];
 }
 
 // ─── Security Event Record ────────────────────────────────────────

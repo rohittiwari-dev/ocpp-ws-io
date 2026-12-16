@@ -9,6 +9,7 @@ import type {
   SmartChargingEngineEvents,
 } from "ocpp-ws-io/smart-charge";
 import { jsonValue } from "./plugin.js";
+import { createProxySessions } from "./proxy-sessions.js";
 import type { BoardStorageAdapter, SmartChargeSession } from "./types.js";
 
 export function createIntegrations(store: BoardStorageAdapter) {
@@ -16,6 +17,7 @@ export function createIntegrations(store: BoardStorageAdapter) {
   let detachProxy = () => {};
   let closed = false;
   const starts = new Map<string, number>();
+  const proxySessions = createProxySessions();
   const proxyMiddleware: ProxyMiddleware = async (
     message,
     context,
@@ -24,6 +26,12 @@ export function createIntegrations(store: BoardStorageAdapter) {
   ) => {
     if (closed) return undefined;
     store.proxyConnected = true;
+    if (direction === "upstream")
+      proxySessions.observeCall(context, message, phase);
+    else if (direction === "response")
+      proxySessions.observeAnswer(context, message, phase);
+    else if (direction === "error" && phase === "post")
+      proxySessions.forget(context.identity, message.messageId);
     const key = `${context.identity}:${direction}:${message.messageId}`;
     if (phase === "pre") {
       // Translation failures may not reach post; keep the timing map bounded.
@@ -167,11 +175,13 @@ export function createIntegrations(store: BoardStorageAdapter) {
     connectSmartCharge,
     connectProxy,
     proxyMiddleware,
+    proxySessions: proxySessions.sessions,
     cleanup() {
       closed = true;
       detachSmart();
       detachProxy();
       starts.clear();
+      proxySessions.clear();
     },
   };
 }

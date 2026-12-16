@@ -47,6 +47,10 @@ import Image from "next/image";
     description="Each charger's connector status, live power, energy per hour and charging sessions, read from its MeterValues and transaction messages."
   />
   <Card
+    title="🔀 Protocol Proxy"
+    description="Each charger behind an OCPPProtocolProxy, with every 1.6 transaction ID paired to its 2.x ID, the last seqNo and recent translation errors."
+  />
+  <Card
     title="📋 Server Logs Viewer"
     description="Terminal-style logs with auto-scroll, pause/resume, search, and export."
   />
@@ -114,6 +118,29 @@ Open a charger and pick **Meters & Energy**. The board reads the charger's store
 - Charging sessions with their start, end, duration, energy, stop reason and ID tag.
 
 It works for OCPP 1.6, 2.0.1 and 2.1. It sends nothing to the charger, and it covers only the messages still in the board's store. The API behind it is [GET `/api/connections/:identity/meters`](/docs/ocpp-ws-board/api-reference#get-apiconnectionsidentitymeters).
+
+### Protocol Proxy
+
+To watch an `OCPPProtocolProxy`, add `board.proxyMiddleware` to its middlewares and pass the proxy to `board.connectProxy`:
+
+```typescript
+import { OCPPProtocolProxy, presets } from "ocpp-ws-io/proxy";
+
+const proxy = new OCPPProtocolProxy({
+  upstreamEndpoint: "wss://csms.example.com/ocpp",
+  upstreamProtocol: "ocpp2.1",
+  middlewares: [board.proxyMiddleware],
+});
+proxy.translate(presets.ocpp16_to_ocpp21);
+board.connectProxy(proxy);
+```
+
+**Integrations** then shows the proxy's translation and error counts, and a table of the chargers that talk through it. Open a charger's row to see:
+
+- Each transaction's 2.x ID next to the 1.6 ID it stands for, its last `seqNo` and its state (`Started`, `Updated` or `Ended`).
+- The charger's newest translation and middleware errors.
+
+The middleware never changes a message. The board keeps the transaction pairs in memory, so a restart clears them. The API behind it is [GET `/api/proxy`](/docs/ocpp-ws-board/api-reference#get-apiproxy).
 
 ### Telemetry & Metrics
 
@@ -237,14 +264,32 @@ Monitor authentication failures, rate limiting, and policy violations.
       auth: {
         mode: "custom",
         validate: async (creds) => {
-          // Your custom validation
-          return { name: "admin" };
+          const user = await users.verify(creds.username, creds.password);
+          if (!user) return false;
+          return { id: user.id, name: user.name, role: user.canOperate ? "operator" : "viewer" };
         },
       },
     });
     ```
   </Tab>
 </Tabs>
+
+### Roles
+
+Every signed-in user has a role. An **operator** can do everything. A **viewer** reads every page and export but changes nothing.
+
+| Request | Operator | Viewer |
+| --- | --- | --- |
+| Pages, live streams, exports, `GET` routes | Yes | Yes |
+| `POST /api/commands/validate` (checks a payload, sends nothing) | Yes | Yes |
+| Send a command (`POST /api/commands`) | Yes | 403 |
+| Disconnect, reconnect or remove a charger | Yes | 403 |
+
+- Return `role` from `validate` in `custom` mode. Without `role`, the user is an operator, so a `validate` written before roles keeps full access.
+- A value other than `"operator"` or `"viewer"` signs the user in as a viewer.
+- `token` and `credentials` modes sign in operators.
+- The board hides the controls a viewer cannot use: the Command Center composer, Send command links, and the disconnect and remove actions. The server refuses the requests whatever the page shows.
+- `commandsEnabled: false` turns commands off for everyone, operators included.
 
 <Callout type="warning">
   For development only: `auth: { mode: "none" }` — never use in production!
