@@ -551,7 +551,7 @@ The board pairs the two IDs from what passes through `board.proxyMiddleware`: th
 
 The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, `commandsEnabled`, `retention` and `cluster`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
 
-`cluster` is `null` without the `cluster` option. With it, `cluster` names this board's `node` and lists the other boards it hears from in `nodes`, each `{ node, chargers, lastSeen }`.
+`cluster` is `null` without the `cluster` option. With it, `cluster` names this board's `node`, lists the other boards it hears from in `nodes`, each `{ node, chargers, lastSeen }`, and sets `duplicateNodeName` while another board announces itself with this board's name.
 
 `retention` holds the history limits: `commands` (200) and `store`, the limits the store reports, or `null` for a store that reports none.
 

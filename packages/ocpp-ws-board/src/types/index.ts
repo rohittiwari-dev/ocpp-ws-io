@@ -97,6 +97,11 @@ export interface BoardClusterOptions {
    * from the others' lists.
    */
   heartbeatMs?: number;
+  /**
+   * Called once for each other board found using this board's `nodeName`.
+   * Default: `console.warn`.
+   */
+  onError?: (error: Error) => void;
 }
 
 /** Another board in the cluster, as this board last heard from it. */
@@ -110,6 +115,8 @@ export interface ClusterNode {
 export interface ClusterInfo {
   /** This board's node name. */
   node: string;
+  /** True while another board announces itself with this board's node name. */
+  duplicateNodeName: boolean;
   /** The other boards it hears from. */
   nodes: ClusterNode[];
 }

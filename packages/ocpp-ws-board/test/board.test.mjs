@@ -2092,10 +2092,10 @@ test("the session cookie is Secure when the board is served over https (testing-
   assert.ok(attributes(plainLogin).includes("HttpOnly"));
 });
 
-async function clusterNode(t, adapter, nodeName) {
+async function clusterNode(t, adapter, nodeName, extra = {}) {
   const board = createBoard({
     auth: { mode: "none" },
-    cluster: { adapter, nodeName, heartbeatMs: 1000 },
+    cluster: { adapter, nodeName, heartbeatMs: 1000, ...extra },
   });
   const server = new OCPPServer({
     protocols: ["ocpp1.6"],
@@ -2218,13 +2218,19 @@ test("P8: roster messages are checked, a silent node expires and a leaving node 
     securityProfile: 0,
   };
   const roster = "ocpp-ws-board:roster";
+  const ghost = { v: 1, node: "ghost", instance: "ghost-run" };
   await adapter.publish(roster, "not an object");
-  await adapter.publish(roster, { v: 2, node: "ghost", type: "up", charger });
-  await adapter.publish(roster, { v: 1, node: "ghost", type: "__proto__" });
-  await adapter.publish(roster, { v: 1, node: "ghost", type: "toString" });
+  await adapter.publish(roster, { ...ghost, v: 2, type: "up", charger });
+  await adapter.publish(roster, { ...ghost, type: "__proto__" });
+  await adapter.publish(roster, { ...ghost, type: "toString" });
   await adapter.publish(roster, {
     v: 1,
-    node: "ghost",
+    node: "no-instance",
+    type: "up",
+    charger: { ...charger, identity: "NO-INSTANCE" },
+  });
+  await adapter.publish(roster, {
+    ...ghost,
     type: "snapshot",
     chargers: [
       { ...charger, identity: "x".repeat(300) },
@@ -2234,7 +2240,7 @@ test("P8: roster messages are checked, a silent node expires and a leaving node 
     ],
   });
   await adapter.publish(roster, {
-    v: 1,
+    ...ghost,
     node: "x".repeat(300),
     type: "up",
     charger: { ...charger, identity: "LONG-NODE" },
@@ -2253,6 +2259,76 @@ test("P8: roster messages are checked, a silent node expires and a leaving node 
 
   await b.board.cleanup();
   assert.equal(await listed(a.board, "CP-B"), undefined);
+  const info = await (await a.board.app.request("/api/server")).json();
+  assert.deepEqual(info.cluster.nodes, []);
+});
+
+test("P8b: boards sharing one adapter keep hearing the roster when one of them leaves", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  const c = await clusterNode(t, adapter, "node-c");
+  await c.board.cleanup();
+  await chargerAt(t, b.endpoint, "CP-LATE");
+  await waitFor(
+    async () => (await listed(a.board, "CP-LATE"))?.node === "node-b",
+  );
+  const info = await (await a.board.app.request("/api/server")).json();
+  assert.deepEqual(
+    info.cluster.nodes.map((peer) => peer.node),
+    ["node-b"],
+  );
+});
+
+test("P8c: two boards with one node name each report it once", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const warnings = [[], []];
+  const first = await clusterNode(t, adapter, "same", {
+    onError: (error) => warnings[0].push(error.message),
+  });
+  const second = await clusterNode(t, adapter, "same", {
+    onError: (error) => warnings[1].push(error.message),
+  });
+  await waitFor(() => warnings[0].length > 0 && warnings[1].length > 0);
+  // More announcements arrive; each board still reports the clash once.
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.deepEqual(
+    warnings.map((list) => list.length),
+    [1, 1],
+  );
+  assert.match(warnings[0][0], /another board also uses the node name "same"/);
+  const clashing = await (await first.board.app.request("/api/server")).json();
+  assert.equal(clashing.cluster.duplicateNodeName, true);
+  await second.board.cleanup();
+  const alone = await (await first.board.app.request("/api/server")).json();
+  assert.equal(alone.cluster.duplicateNodeName, false);
+});
+
+test("P8: a board that leaves announces nothing after its goodbye", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const store = new CompressedMemoryStore();
+  const listAll = store.getConnections.bind(store);
+  let release = null;
+  let calls = 0;
+  // The first heartbeat after start lists its chargers only when released.
+  store.getConnections = async () => {
+    calls += 1;
+    if (calls === 2) await new Promise((resolve) => (release = resolve));
+    return listAll();
+  };
+  const leaving = createBoard({
+    auth: { mode: "none" },
+    store,
+    cluster: { adapter, nodeName: "node-z", heartbeatMs: 1000 },
+  });
+  await leaving.ready;
+  for (let attempt = 0; attempt < 60 && !release; attempt++)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(release, "a heartbeat is waiting for the charger list");
+  await leaving.cleanup();
+  release();
+  await new Promise((resolve) => setTimeout(resolve, 50));
   const info = await (await a.board.app.request("/api/server")).json();
   assert.deepEqual(info.cluster.nodes, []);
 });

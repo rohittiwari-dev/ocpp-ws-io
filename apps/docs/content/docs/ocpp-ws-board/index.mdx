@@ -397,7 +397,8 @@ Each board announces its online chargers on the adapter's `ocpp-ws-board:roster`
 - **Disconnect and Remove stay on the charger's own node.** The board hides them for a charger on another node.
 - **Each board keeps its own history.** Messages, meters, events and commands stay with the board that recorded them. A charger on another node shows a note naming its node.
 - **A node that stops announcing is dropped** after three missed announcements, and at once when its board's `cleanup()` runs.
-- **Give each board its own `nodeName`.** A board ignores announcements carrying its own name.
+- **Give each board its own `nodeName`.** Two boards with one name do not list each other's chargers. Each reports the clash once through `cluster.onError` (`console.warn` by default), and its Settings page shows it.
+- **Several boards in one process can share one adapter.** They share one subscription, which ends when the last of them runs `cleanup()`.
 - **Settings shows the cluster.** The runtime section names this board's node and the nodes it hears from.
 
 ---

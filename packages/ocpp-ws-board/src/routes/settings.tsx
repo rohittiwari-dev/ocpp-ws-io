@@ -355,6 +355,12 @@ export default function SettingsPage() {
                       .join(", ")}`
                   : "No other boards heard yet"}
               </span>
+              {server.data.cluster.duplicateNodeName && (
+                <span className="env-sub text-rose" role="alert">
+                  Another board uses this node name, so neither lists the
+                  other's chargers. Give each board its own cluster.nodeName.
+                </span>
+              )}
             </div>
           )}
         </div>

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
 import { jsonValue } from "./plugin.js";
 import type {
@@ -26,14 +27,7 @@ type RosterCharger = Pick<
   "identity" | "protocol" | "remoteAddress" | "connectedAt" | "securityProfile"
 >;
 
-type RosterMessage =
-  | { type: "hello"; node: string }
-  | { type: "bye"; node: string }
-  | { type: "snapshot"; node: string; chargers: RosterCharger[] }
-  | { type: "up"; node: string; charger: RosterCharger }
-  | { type: "down"; node: string; identity: string };
-
-type Outgoing =
+type RosterBody =
   | { type: "hello" }
   | { type: "bye" }
   | { type: "snapshot"; chargers: RosterCharger[] }
@@ -78,38 +72,107 @@ function readCharger(value: JsonValue | undefined): RosterCharger | null {
   return { identity, protocol, remoteAddress, connectedAt, securityProfile };
 }
 
-const READERS: Record<
-  string,
-  (message: JsonObject, node: string) => RosterMessage | null
-> = {
-  hello: (_message, node) => ({ type: "hello", node }),
-  bye: (_message, node) => ({ type: "bye", node }),
-  snapshot: (message, node) => {
+/** A board's message: who sent it, which run of that board, and what it says. */
+interface RosterEnvelope {
+  node: string;
+  instance: string;
+  body: RosterBody;
+}
+
+type RosterHandler = (data: unknown) => void;
+
+interface SharedRoster {
+  handlers: Set<RosterHandler>;
+  joined: Promise<boolean>;
+}
+
+/**
+ * One roster subscription per adapter, shared by the boards of a process:
+ * `unsubscribe(channel)` drops every listener on a channel, so a board that
+ * left would silence the others.
+ */
+const sharedRosters = new WeakMap<ClusterSettings["adapter"], SharedRoster>();
+
+async function subscribeShared(
+  adapter: ClusterSettings["adapter"],
+  shared: SharedRoster,
+) {
+  try {
+    await adapter.subscribe(CHANNEL, (data) =>
+      shared.handlers.forEach((handler) => handler(data)),
+    );
+    return true;
+  } catch {
+    if (sharedRosters.get(adapter) === shared) sharedRosters.delete(adapter);
+    return false;
+  }
+}
+
+async function joinRoster(
+  adapter: ClusterSettings["adapter"],
+  handler: RosterHandler,
+) {
+  const existing = sharedRosters.get(adapter);
+  const shared = existing ?? {
+    handlers: new Set<RosterHandler>(),
+    joined: Promise.resolve(false),
+  };
+  if (!existing) {
+    sharedRosters.set(adapter, shared);
+    shared.joined = subscribeShared(adapter, shared);
+  }
+  shared.handlers.add(handler);
+  const joined = await shared.joined;
+  if (!joined) shared.handlers.delete(handler);
+  return joined;
+}
+
+async function leaveRoster(
+  adapter: ClusterSettings["adapter"],
+  handler: RosterHandler,
+) {
+  const shared = sharedRosters.get(adapter);
+  if (!shared?.handlers.delete(handler) || shared.handlers.size > 0) return;
+  sharedRosters.delete(adapter);
+  if (!(await shared.joined)) return;
+  try {
+    await adapter.unsubscribe(CHANNEL);
+  } catch {
+    // The adapter is going away with the process.
+  }
+}
+
+const READERS: Record<string, (message: JsonObject) => RosterBody | null> = {
+  hello: () => ({ type: "hello" }),
+  bye: () => ({ type: "bye" }),
+  snapshot: (message) => {
     const list = message.chargers;
     if (!Array.isArray(list) || list.length > MAX_CHARGERS_PER_NODE)
       return null;
     const chargers = list
       .map(readCharger)
       .filter((charger): charger is RosterCharger => charger !== null);
-    return { type: "snapshot", node, chargers };
+    return { type: "snapshot", chargers };
   },
-  up: (message, node) => {
+  up: (message) => {
     const charger = readCharger(message.charger);
-    return charger ? { type: "up", node, charger } : null;
+    return charger ? { type: "up", charger } : null;
   },
-  down: (message, node) => {
+  down: (message) => {
     const identity = text(message.identity);
-    return identity ? { type: "down", node, identity } : null;
+    return identity ? { type: "down", identity } : null;
   },
 };
 
 /** Another board's message, or `null` for anything this board does not understand. */
-function readMessage(value: JsonValue): RosterMessage | null {
+function readMessage(value: JsonValue): RosterEnvelope | null {
   if (!isObject(value) || value.v !== VERSION) return null;
   const node = text(value.node);
+  const instance = text(value.instance);
   const type = text(value.type);
-  if (!node || !type || !Object.hasOwn(READERS, type)) return null;
-  return READERS[type]?.(value, node) ?? null;
+  if (!node || !instance || !type || !Object.hasOwn(READERS, type)) return null;
+  const body = READERS[type]?.(value);
+  return body ? { node, instance, body } : null;
 }
 
 function toRoster(record: ConnectionRecord): RosterCharger {
@@ -132,6 +195,7 @@ export interface ClusterSettings {
   adapter: BoardClusterOptions["adapter"];
   node: string;
   heartbeatMs: number;
+  onError: (error: Error) => void;
 }
 
 /** Checks `cluster` before the board starts anything, so a bad option leaves nothing running. */
@@ -158,20 +222,33 @@ export function readClusterOptions(
     throw new TypeError(
       `cluster.nodeName must be 1 to ${MAX_TEXT} characters long`,
     );
-  return { adapter, node, heartbeatMs };
+  const onError =
+    options.onError ?? ((error: Error) => console.warn(error.message));
+  return { adapter, node, heartbeatMs, onError };
 }
 
 export function createClusterRoster(
-  { adapter, node, heartbeatMs }: ClusterSettings,
+  { adapter, node, heartbeatMs, onError }: ClusterSettings,
   localChargers: () => Promise<ConnectionRecord[]>,
 ) {
   const nodes = new Map<string, RemoteNode>();
+  /** This run's id, so a board can tell another board with its name from itself. */
+  const instance = randomUUID();
+  /** Other boards using this board's name, by instance, with when each was last heard. */
+  const namesakes = new Map<string, number>();
   let subscribed = false;
   let closed = false;
 
-  async function send(message: Outgoing) {
+  async function send(message: RosterBody) {
+    // A heartbeat still running when the board closed must not follow its goodbye.
+    if (closed && message.type !== "bye") return;
     try {
-      await adapter.publish(CHANNEL, { v: VERSION, node, ...message });
+      await adapter.publish(CHANNEL, {
+        v: VERSION,
+        node,
+        instance,
+        ...message,
+      });
     } catch {
       // The next announcement carries the full list again.
     }
@@ -198,15 +275,37 @@ export function createClusterRoster(
   }
 
   /** Another board's message, straight from the adapter: checked before use. */
-  function receive(data: unknown) {
-    if (closed || typeof data !== "object" || data === null) return;
-    const message = readMessage(jsonValue(data));
-    if (!message || message.node === node) return;
-    if (message.type === "bye") {
-      nodes.delete(message.node);
+  function namesake(other: string, leaving: boolean) {
+    if (leaving) {
+      namesakes.delete(other);
       return;
     }
-    const entry = seen(message.node);
+    const known = namesakes.has(other);
+    if (!known && namesakes.size >= MAX_NODES) return;
+    namesakes.set(other, Date.now());
+    if (!known)
+      onError(
+        new Error(
+          `ocpp-ws-board: another board also uses the node name "${node}", so these boards do not list each other's chargers. Give each board its own cluster.nodeName.`,
+        ),
+      );
+  }
+
+  function receive(data: unknown) {
+    if (closed || typeof data !== "object" || data === null) return;
+    const envelope = readMessage(jsonValue(data));
+    if (!envelope) return;
+    const { body: message } = envelope;
+    if (envelope.node === node) {
+      if (envelope.instance !== instance)
+        namesake(envelope.instance, message.type === "bye");
+      return;
+    }
+    if (message.type === "bye") {
+      nodes.delete(envelope.node);
+      return;
+    }
+    const entry = seen(envelope.node);
     if (!entry) return;
     if (message.type === "hello") void announce();
     else if (message.type === "snapshot")
@@ -226,16 +325,15 @@ export function createClusterRoster(
     [...nodes]
       .filter(([, entry]) => entry.lastSeen < cutoff)
       .forEach(([name]) => nodes.delete(name));
+    [...namesakes]
+      .filter(([, lastSeen]) => lastSeen < cutoff)
+      .forEach(([other]) => namesakes.delete(other));
   }
 
   async function start() {
     if (subscribed || closed) return;
-    try {
-      await adapter.subscribe(CHANNEL, receive);
-      subscribed = true;
-    } catch {
-      return;
-    }
+    subscribed = await joinRoster(adapter, receive);
+    if (!subscribed) return;
     await send({ type: "hello" });
     await announce();
   }
@@ -317,6 +415,7 @@ export function createClusterRoster(
       sweep();
       return {
         node,
+        duplicateNodeName: namesakes.size > 0,
         nodes: [...nodes].map(([name, entry]) => ({
           node: name,
           chargers: entry.chargers.size,
@@ -330,14 +429,9 @@ export function createClusterRoster(
       clearInterval(timer);
       await ready;
       await send({ type: "bye" });
-      if (subscribed) {
-        try {
-          await adapter.unsubscribe(CHANNEL);
-        } catch {
-          // The adapter is going away with the process.
-        }
-      }
+      if (subscribed) await leaveRoster(adapter, receive);
       nodes.clear();
+      namesakes.clear();
     },
   };
 }

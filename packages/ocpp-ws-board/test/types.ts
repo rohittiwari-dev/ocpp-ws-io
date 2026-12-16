@@ -89,7 +89,12 @@ export async function verifyPersistOptions() {
 export function verifyClusterOptions(record: ConnectionRecord) {
   const adapter = new InMemoryAdapter();
   const board = createBoard({
-    cluster: { adapter, nodeName: "edge-2", heartbeatMs: 5000 },
+    cluster: {
+      adapter,
+      nodeName: "edge-2",
+      heartbeatMs: 5000,
+      onError: (error: Error) => console.warn(error.message),
+    },
   });
   const ready: Promise<void> = board.ready;
   // @ts-expect-error the adapter is required
@@ -98,7 +103,11 @@ export function verifyClusterOptions(record: ConnectionRecord) {
   createBoard({ cluster: { adapter, nodeName: 2 } });
   const node: string | undefined = record.node;
   const remote: boolean | undefined = record.remote;
-  const info: ClusterInfo = { node: "core-1", nodes: [] };
+  const info: ClusterInfo = {
+    node: "core-1",
+    duplicateNodeName: false,
+    nodes: [],
+  };
   const peers: number[] = info.nodes.map((peer) => peer.chargers);
   return { ready, node, remote, peers };
 }
