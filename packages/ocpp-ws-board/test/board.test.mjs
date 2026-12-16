@@ -1,9 +1,18 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
-import { readFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { gunzipSync, gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { OCPPClient, OCPPServer } from "ocpp-ws-io";
 import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
@@ -13,6 +22,7 @@ import {
   createAuthLayer,
   createBoard,
   expressAdapter,
+  fileSnapshot,
 } from "../dist/index.js";
 
 const waitFor = async (predicate) => {
@@ -1600,6 +1610,343 @@ test("meters: connectors, power, sessions and energy per hour from a charger's s
   assert.equal(
     (await board.app.request("/api/connections/CP16/meters?offset=abc")).status,
     400,
+  );
+});
+
+const memorySnapshot = () => {
+  const storage = {
+    bytes: null,
+    saves: 0,
+    load: () => storage.bytes,
+    save: (bytes) => {
+      storage.bytes = bytes;
+      storage.saves++;
+    },
+  };
+  return storage;
+};
+const readSnapshot = (bytes) => JSON.parse(gunzipSync(bytes).toString("utf8"));
+const snapshotOf = (document) => gzipSync(JSON.stringify(document));
+const storedMessage = (id, identity) => ({
+  id,
+  identity,
+  direction: "IN",
+  type: "CALL",
+  method: "Heartbeat",
+  messageId: id,
+  params: {},
+  timestamp: new Date().toISOString(),
+  protocol: "ocpp1.6",
+  source: "ocpp-ws-io",
+});
+const charger = (identity, connectedAt) => ({
+  identity,
+  remoteAddress: "127.0.0.1",
+  protocol: "ocpp1.6",
+  connectedAt,
+  status: "online",
+  sessionData: {},
+  securityProfile: 0,
+});
+const emptyDocument = (overrides) => ({
+  format: "ocpp-ws-board",
+  version: 1,
+  savedAt: "2026-12-16T10:00:00.000Z",
+  connections: [],
+  messages: [],
+  securityEvents: [],
+  errors: [],
+  systemEvents: [],
+  proxyEvents: [],
+  smartChargeHistory: [],
+  commands: [],
+  ...overrides,
+});
+
+test("persist: the store's records and the command history survive a restart, and chargers come back offline (P13)", async (t) => {
+  const storage = memorySnapshot();
+  const { board, client } = await pair(t, "ocpp1.6", {
+    store: { persist: storage },
+  });
+  await board.ready;
+  client.handle("TriggerMessage", () => ({ status: "Accepted" }));
+  await board.store.addSecurityEvent({
+    id: "s1",
+    category: "AUTH_FAILED",
+    identity: "CP-BOARD",
+    message: "Bad password",
+    severity: "high",
+    timestamp: "2026-12-16T10:00:00.000Z",
+  });
+  await board.store.addError({
+    id: "e1",
+    identity: "CP-BOARD",
+    category: "PROTOCOL_ERROR",
+    message: "error",
+    timestamp: "2026-12-16T10:00:00.000Z",
+  });
+  await board.store.addProxyEvent({
+    identity: "CP-BOARD",
+    direction: "IN",
+    sourceProtocol: "ocpp1.6",
+    targetProtocol: "ocpp2.1",
+    timestamp: "2026-12-16T10:00:00.000Z",
+  });
+  const command = await (
+    await jsonRequest(board, "/api/commands", {
+      identity: "CP-BOARD",
+      protocol: "ocpp1.6",
+      method: "TriggerMessage",
+      params: { requestedMessage: "Heartbeat" },
+      timeoutMs: 1000,
+    })
+  ).json();
+  assert.equal(command.status, "succeeded");
+  await board.plugin.flush();
+  const read = async (target, path) => (await target.app.request(path)).json();
+  const before = await read(board, "/api/messages?limit=1000");
+  assert.ok(
+    before.length >= 2,
+    "the TriggerMessage call and its answer are stored",
+  );
+
+  await board.cleanup();
+  assert.equal(storage.saves, 1, "cleanup saves once");
+  const document = readSnapshot(storage.bytes);
+  assert.equal(document.format, "ocpp-ws-board");
+  assert.equal(document.version, 1);
+
+  const restarted = createBoard({
+    auth: { mode: "none" },
+    store: { persist: storage },
+  });
+  t.after(restarted.cleanup);
+  await restarted.ready;
+  const [restored] = await read(restarted, "/api/connections");
+  assert.equal(restored.identity, "CP-BOARD");
+  assert.equal(restored.status, "offline", "its socket did not survive");
+  assert.equal(restored.disconnectedAt, document.savedAt);
+  assert.deepEqual(
+    (await read(restarted, "/api/messages?limit=1000")).map((m) => m.id),
+    before.map((m) => m.id),
+  );
+  assert.deepEqual(
+    (await read(restarted, "/api/security-events")).events.map((e) => e.id),
+    ["s1"],
+  );
+  assert.ok(
+    (await read(restarted, "/api/errors")).errors.some((e) => e.id === "e1"),
+  );
+  assert.equal((await read(restarted, "/api/proxy")).events.length, 1);
+  const [history] = await read(restarted, "/api/commands");
+  assert.equal(history.id, command.id);
+  assert.equal(history.status, "succeeded");
+});
+
+test("persist: records made before the snapshot loads win, and saved records stay older (P13)", async (t) => {
+  const saved = memorySnapshot();
+  saved.bytes = snapshotOf(
+    emptyDocument({
+      connections: [charger("CP-A", "2026-12-16T09:00:00.000Z")],
+      messages: [storedMessage("old-1", "CP-A")],
+    }),
+  );
+  let release;
+  const gate = new Promise((resolve) => {
+    release = resolve;
+  });
+  const board = createBoard({
+    auth: { mode: "none" },
+    store: {
+      persist: {
+        load: async () => {
+          await gate;
+          return saved.bytes;
+        },
+        save: saved.save,
+      },
+    },
+  });
+  t.after(board.cleanup);
+  await board.store.addConnection(charger("CP-A", "2026-12-16T11:00:00.000Z"));
+  await board.store.addMessage(storedMessage("new-1", "CP-A"));
+  release();
+  await board.ready;
+  const live = await board.store.getConnection("CP-A");
+  assert.equal(live.status, "online");
+  assert.equal(live.connectedAt, "2026-12-16T11:00:00.000Z");
+  assert.deepEqual(
+    (await board.store.getMessages()).map((m) => m.id),
+    ["new-1", "old-1"],
+    "newest first",
+  );
+  await board.cleanup();
+  assert.deepEqual(
+    readSnapshot(saved.bytes).messages.map((m) => m.id),
+    ["old-1", "new-1"],
+    "a snapshot keeps each list oldest first",
+  );
+});
+
+test("persist: a snapshot the board cannot read is reported and never overwritten (P13)", async (t) => {
+  const cases = [
+    [
+      "not gzip",
+      () => Buffer.from("not a snapshot"),
+      /incorrect header check|unexpected end/i,
+    ],
+    [
+      "another program's file",
+      () => snapshotOf({ format: "other" }),
+      /not an ocpp-ws-board snapshot/,
+    ],
+    [
+      "a newer board's file",
+      () => snapshotOf(emptyDocument({ version: 2 })),
+      /version 2; this board reads version 1/,
+    ],
+    [
+      "a broken list",
+      () => snapshotOf(emptyDocument({ messages: "x" })),
+      /messages is not a list of records/,
+    ],
+    [
+      "load fails",
+      () => {
+        throw new Error("bucket unavailable");
+      },
+      /bucket unavailable/,
+    ],
+  ];
+  for (const [name, load, reason] of cases) {
+    const errors = [];
+    let saves = 0;
+    const board = createBoard({
+      auth: { mode: "none" },
+      store: {
+        persist: {
+          load,
+          save: () => {
+            saves++;
+          },
+          onError: (error) => errors.push(error.message),
+        },
+      },
+    });
+    t.after(board.cleanup);
+    await board.ready;
+    await board.store.addMessage(storedMessage("m1", "CP-A"));
+    await board.cleanup();
+    assert.equal(saves, 0, `${name}: nothing is saved over it`);
+    assert.equal(errors.length, 1, name);
+    assert.match(
+      errors[0],
+      /could not load its snapshot, so it will not save over it/,
+      name,
+    );
+    assert.match(errors[0], reason, name);
+  }
+});
+
+test("persist: a pending command comes back failed, save errors are reported, and options are checked (P13)", async (t) => {
+  const pending = {
+    id: "c1",
+    identity: "CP-A",
+    protocol: "ocpp1.6",
+    method: "Reset",
+    params: { type: "Soft" },
+    timeoutMs: 30000,
+    timestamp: "2026-12-16T10:00:00.000Z",
+    status: "pending",
+    operator: "Local operator",
+  };
+  const errors = [];
+  const board = createBoard({
+    auth: { mode: "none" },
+    store: {
+      persist: {
+        load: () => snapshotOf(emptyDocument({ commands: [pending] })),
+        save: () => {
+          throw new Error("disk full");
+        },
+        onError: (error) => errors.push(error.message),
+      },
+    },
+  });
+  t.after(board.cleanup);
+  await board.ready;
+  const [command] = await (await board.app.request("/api/commands")).json();
+  assert.equal(command.status, "failed");
+  assert.equal(
+    command.error,
+    "The board restarted before the charger answered.",
+  );
+  await board.cleanup();
+  assert.deepEqual(errors, [
+    "ocpp-ws-board could not save its snapshot: disk full",
+  ]);
+
+  const storage = memorySnapshot();
+  assert.throws(
+    () => createBoard({ store: { persist: { ...storage, intervalMs: 999 } } }),
+    /persist.intervalMs must be at least 1000 ms/,
+  );
+  assert.throws(
+    () => createBoard({ store: { persist: { save: storage.save } } }),
+    /persist needs load and save functions/,
+  );
+});
+
+test("persist: the board saves every intervalMs without being asked (P13)", async (t) => {
+  const storage = memorySnapshot();
+  const board = createBoard({
+    auth: { mode: "none" },
+    store: { persist: { ...storage, intervalMs: 1000 } },
+  });
+  t.after(board.cleanup);
+  await board.ready;
+  await board.store.addMessage(storedMessage("m1", "CP-A"));
+  const deadline = Date.now() + 3000;
+  while (storage.saves === 0 && Date.now() < deadline)
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.ok(storage.saves >= 1, "a timed save ran within 3 s");
+  assert.deepEqual(
+    readSnapshot(storage.bytes).messages.map((m) => m.id),
+    ["m1"],
+  );
+});
+
+test("fileSnapshot: saves through a temporary file, loads it back, and reads a missing file as none (P13)", async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), "board-snapshot-"));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, "nested", "board.snapshot");
+  const storage = fileSnapshot(path);
+  assert.equal(await storage.load(), null, "no file yet");
+
+  const board = createBoard({
+    auth: { mode: "none" },
+    store: { persist: storage },
+  });
+  await board.ready;
+  await board.store.addMessage(storedMessage("m1", "CP-A"));
+  await board.cleanup();
+  assert.deepEqual(
+    readdirSync(join(directory, "nested")),
+    ["board.snapshot"],
+    "no temporary file is left",
+  );
+  if (process.platform !== "win32")
+    assert.equal(statSync(path).mode & 0o777, 0o600, "owner only");
+
+  const restarted = createBoard({
+    auth: { mode: "none" },
+    store: { persist: fileSnapshot(path) },
+  });
+  t.after(restarted.cleanup);
+  await restarted.ready;
+  assert.deepEqual(
+    (await restarted.store.getMessages()).map((m) => m.id),
+    ["m1"],
   );
 });
 

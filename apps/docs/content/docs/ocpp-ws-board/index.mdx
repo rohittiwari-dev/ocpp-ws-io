@@ -313,6 +313,60 @@ const board = createBoard({
 });
 ```
 
+### Keep state across restarts
+
+By default the store lives in memory, so a restart empties every page. Add `persist` to keep a snapshot. `fileSnapshot(path)` keeps it in a file:
+
+```typescript
+import { createBoard, fileSnapshot } from "ocpp-ws-board";
+
+const board = createBoard({
+  store: {
+    persist: {
+      ...fileSnapshot("./data/board.snapshot"),
+      intervalMs: 60_000, // the default; at least 1000
+    },
+  },
+});
+await board.ready; // optional: settles once the snapshot is loaded
+
+process.on("SIGTERM", async () => {
+  await board.cleanup(); // saves one last time
+  process.exit(0);
+});
+```
+
+The board loads the snapshot at start, saves one every `intervalMs`, and saves again in `cleanup()`.
+
+| Saved | Not saved |
+| --- | --- |
+| Chargers, messages, security events, errors, system events, proxy events, smart charging history | Sign-in sessions, so a restart signs everyone out |
+| The command history | Telemetry counters and charts, which describe the current run |
+| | Proxy transaction pairs and the adapter backlog trend |
+
+- **Chargers come back offline.** Their sockets did not survive the restart, so each restored charger is offline from the time of the snapshot until it reconnects.
+- **Live data wins.** A charger that connects before the snapshot finishes loading keeps its live record. Saved messages stay older than the ones recorded since start.
+- **A command still waiting for its answer comes back failed**, with "The board restarted before the charger answered."
+- **The board never overwrites a snapshot it could not read.** If the snapshot is unreadable, comes from a newer board, or `load` throws, `onError` gets the reason (`console.warn` by default) and the board does not save until it restarts. Move or delete the snapshot to start a new one.
+- **The file holds charger messages, ID tags included.** `fileSnapshot` creates it readable by its owner only, and writes a temporary file first so a crash mid-save leaves the previous snapshot whole. Keep it in a folder only the board's user can read.
+- **One snapshot per board.** Two boards that share a snapshot overwrite each other.
+
+To keep the snapshot somewhere else, such as a database or object storage, pass your own `load` and `save`. The snapshot is a gzipped JSON document, as bytes:
+
+```typescript
+const board = createBoard({
+  store: {
+    persist: {
+      load: async () => (await db.get("board-snapshot")) ?? null, // Uint8Array or null
+      save: async (snapshot) => db.put("board-snapshot", snapshot),
+      onError: (error) => logger.warn(error.message),
+    },
+  },
+});
+```
+
+`persist` works with the default store. A custom `BoardStorageAdapter` keeps its own data.
+
 ---
 
 ## What's Next?

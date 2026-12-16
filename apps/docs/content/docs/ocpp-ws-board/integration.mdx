@@ -360,7 +360,8 @@ const board = createBoard({
 // - board.app: Hono app (REST API + static files)
 // - board.plugin: OCPP plugin
 // - board.store: In-memory store
-// - board.cleanup(): Cleanup function
+// - board.ready: settles once a persist snapshot is loaded
+// - board.cleanup(): stops timers and streams; with persist, resolves after the last save
 ```
 
 ### Manual Mounting
@@ -399,6 +400,7 @@ interface StoreOptions {
   maxMessages?: number;          // Default: 10000
   maxProxyEvents?: number;       // Default: 2000
   maxSmartChargeHistory?: number; // Default: 1000
+  persist?: BoardPersistOptions;  // Keep a snapshot across restarts
 }
 ```
 

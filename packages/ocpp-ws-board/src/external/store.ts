@@ -2,6 +2,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 import type {
   BoardRetentionLimits,
   BoardStorageAdapter,
+  BoardStoreSnapshot,
   ConnectionRecord,
   ErrorRecord,
   JsonObject,
@@ -70,6 +71,14 @@ class CompressedRingBuffer<T> {
       this.push(item);
     }
     return removed;
+  }
+
+  /** Puts `items` (oldest first) ahead of what the buffer holds, keeping the newest. */
+  prepend(items: T[]): void {
+    if (items.length === 0) return;
+    const kept = [...items, ...this.toArray()].slice(-this.capacity);
+    this.clear();
+    kept.forEach((item) => this.push(item));
   }
 
   get length(): number {
@@ -152,6 +161,45 @@ export class CompressedMemoryStore implements BoardStorageAdapter {
     this.systemEvents = new CompressedRingBuffer<SystemEvent>(
       this.limits.systemEvents,
     );
+  }
+
+  // ── Snapshot ─────────────────────────────────────────────────────
+
+  /** The records to save, each list oldest first. */
+  snapshot(): BoardStoreSnapshot {
+    return {
+      connections: [...this.connections.values()],
+      messages: this.messages.toArray(),
+      securityEvents: this.securityEvents.toArray(),
+      errors: this.errors.toArray(),
+      systemEvents: this.systemEvents.toArray(),
+      proxyEvents: this.proxyEvents.toArray(),
+      smartChargeHistory: this.smartChargeHistory.toArray(),
+    };
+  }
+
+  /**
+   * Adds saved records ahead of the ones recorded since start. A charger
+   * recorded since start keeps its live record. A saved charger that was
+   * online is offline now: its socket did not survive the restart.
+   */
+  restore(saved: BoardStoreSnapshot, savedAt: string): void {
+    saved.connections
+      .filter((record) => !this.connections.has(record.identity))
+      .forEach((record) =>
+        this.connections.set(
+          record.identity,
+          record.status === "online"
+            ? { ...record, status: "offline", disconnectedAt: savedAt }
+            : record,
+        ),
+      );
+    this.messages.prepend(saved.messages);
+    this.securityEvents.prepend(saved.securityEvents);
+    this.errors.prepend(saved.errors);
+    this.systemEvents.prepend(saved.systemEvents);
+    this.proxyEvents.prepend(saved.proxyEvents);
+    this.smartChargeHistory.prepend(saved.smartChargeHistory);
   }
 
   // ── Connections ──────────────────────────────────────────────────

@@ -29,6 +29,7 @@ import {
 } from "./auth.js";
 import { createIntegrations } from "./integrations.js";
 import { readMeters } from "./meters.js";
+import { createPersistence } from "./persist.js";
 import { createBoardPlugin, jsonValue } from "./plugin.js";
 import { requiredTemplate } from "./schema-template.js";
 import { SSEBroker } from "./sse.js";
@@ -107,6 +108,19 @@ export function createBoard(options: BoardOptions = {}) {
   const telemetryBroker = new SSEBroker(options.sseHeartbeatMs);
   const securityBroker = new SSEBroker(options.sseHeartbeatMs);
   const commands: CommandRecord[] = [];
+  const persistOptions =
+    options.store && !isBoardStorageAdapter(options.store)
+      ? options.store.persist
+      : undefined;
+  const persistence =
+    persistOptions && store instanceof CompressedMemoryStore
+      ? createPersistence(
+          store,
+          commands,
+          COMMAND_HISTORY_LIMIT,
+          persistOptions,
+        )
+      : null;
   let sampling = false;
   const telemetryInterval = setInterval(async () => {
     if (sampling) return;
@@ -625,7 +639,10 @@ export function createBoard(options: BoardOptions = {}) {
     connectSmartCharge: integrations.connectSmartCharge,
     connectProxy: integrations.connectProxy,
     proxyMiddleware: integrations.proxyMiddleware,
-    cleanup: () => {
+    /** Settles once a `persist` snapshot is loaded; at once without `persist`. Never rejects. */
+    ready: persistence?.ready ?? Promise.resolve(),
+    /** Stops the board's timers and streams. With `persist`, settles after the last save. */
+    cleanup: async () => {
       integrations.cleanup();
       adapterHealth.cleanup();
       auth.cleanup();
@@ -633,6 +650,7 @@ export function createBoard(options: BoardOptions = {}) {
       messageBroker.close();
       telemetryBroker.close();
       securityBroker.close();
+      await persistence?.close();
     },
   };
 }

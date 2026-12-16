@@ -13,6 +13,43 @@ export interface StoreOptions {
   maxProxyEvents?: number;
   /** Maximum number of smart charging history events retained. Default: 1000. */
   maxSmartChargeHistory?: number;
+  /**
+   * Keeps the store's records and the command history across restarts. The
+   * board loads a snapshot at start and saves one every `intervalMs` and on
+   * `cleanup()`. Sign-in sessions are never saved. Use `fileSnapshot(path)`
+   * for a file on disk.
+   */
+  persist?: BoardPersistOptions;
+}
+
+/** Where the board keeps its snapshot: a gzipped JSON document, as bytes. */
+export interface BoardSnapshotStorage {
+  /** The last saved snapshot, or `null` when there is none yet. */
+  load(): Promise<Uint8Array | null> | Uint8Array | null;
+  /** Replaces the saved snapshot. */
+  save(snapshot: Uint8Array): Promise<void> | void;
+}
+
+export interface BoardPersistOptions extends BoardSnapshotStorage {
+  /** How often to save, in milliseconds. At least 1000. Default: 60000. */
+  intervalMs?: number;
+  /**
+   * Called when a snapshot cannot be loaded or saved. Default: `console.warn`.
+   * After a failed load the board does not save, so it never overwrites a
+   * snapshot it could not read.
+   */
+  onError?: (error: Error) => void;
+}
+
+/** The records a `CompressedMemoryStore` saves, each list oldest first. */
+export interface BoardStoreSnapshot {
+  connections: ConnectionRecord[];
+  messages: StoredMessage[];
+  securityEvents: SecurityEventRecord[];
+  errors: ErrorRecord[];
+  systemEvents: SystemEvent[];
+  proxyEvents: ProxyEvent[];
+  smartChargeHistory: JsonValue[];
 }
 
 export interface BoardOptions {

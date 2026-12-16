@@ -5,6 +5,7 @@ export { expressAdapter } from "./adapters/express.js";
 export { honoAdapter } from "./adapters/hono.js";
 export { createAuthLayer } from "./auth.js";
 export { createBoard } from "./board.js";
+export { fileSnapshot } from "./persist.js";
 // ─── Connectors ───────────────────────────────────────────────────
 export type { BoardPluginCallbacks } from "./plugin.js";
 export { createBoardPlugin } from "./plugin.js";
@@ -19,8 +20,11 @@ export type {
   AuthResult,
   BoardAuthConfig,
   BoardOptions,
+  BoardPersistOptions,
   BoardRetentionLimits,
   BoardRole,
+  BoardSnapshotStorage,
+  BoardStoreSnapshot,
   BoardUser,
   ChargerMeters,
   ChargingSession,

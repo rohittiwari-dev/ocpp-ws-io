@@ -5,10 +5,12 @@ import type {
   AuthResult,
   BoardEnvironment,
   BoardIncomingMessage,
+  BoardPersistOptions,
+  BoardSnapshotStorage,
   BoardStorageAdapter,
   JsonValue,
 } from "../dist/index.js";
-import { createBoard, expressAdapter } from "../dist/index.js";
+import { createBoard, expressAdapter, fileSnapshot } from "../dist/index.js";
 export function verifyBindings(
   store: BoardStorageAdapter,
   engine: SmartChargingEngine,
@@ -58,4 +60,26 @@ export function verifyAuthResultRoles(): AuthResult[] {
     // @ts-expect-error "admin" is not a board role
     { name: "typo", role: "admin" },
   ];
+}
+
+export async function verifyPersistOptions() {
+  const storage: BoardSnapshotStorage = fileSnapshot("./board.snapshot");
+  const persist: BoardPersistOptions = {
+    ...storage,
+    intervalMs: 30_000,
+    onError: (error: Error) => error.message,
+  };
+  const board = createBoard({ store: { maxMessages: 5000, persist } });
+  const ready: Promise<void> = board.ready;
+  await ready;
+  const closed: Promise<void> = board.cleanup();
+  await closed;
+  createBoard({
+    store: {
+      persist: {
+        load: () => null,
+        save: (snapshot: Uint8Array) => void snapshot.byteLength,
+      },
+    },
+  });
 }
