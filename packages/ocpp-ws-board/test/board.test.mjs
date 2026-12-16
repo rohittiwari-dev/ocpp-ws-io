@@ -8,7 +8,7 @@ import {
   statSync,
 } from "node:fs";
 import { createServer } from "node:http";
-import { createRequire } from "node:module";
+import { createRequire, syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -1947,6 +1947,83 @@ test("fileSnapshot: saves through a temporary file, loads it back, and reads a m
   assert.deepEqual(
     (await restarted.store.getMessages()).map((m) => m.id),
     ["m1"],
+  );
+});
+
+test("sign-in compares secrets in constant time, checks both credentials, and refuses empty secrets (A1)", async (t) => {
+  // Seam: response timing is too noisy to assert, so the test wraps
+  // node:crypto's timingSafeEqual and syncs it into the board's ES import.
+  const cryptoExports = createRequire(import.meta.url)("node:crypto");
+  const original = cryptoExports.timingSafeEqual;
+  const compared = [];
+  cryptoExports.timingSafeEqual = (a, b) => {
+    compared.push([a.length, b.length]);
+    return original(a, b);
+  };
+  syncBuiltinESMExports();
+  t.after(() => {
+    cryptoExports.timingSafeEqual = original;
+    syncBuiltinESMExports();
+  });
+  const login = (board, body) => jsonRequest(board, "/api/auth/login", body);
+
+  const tokenBoard = createBoard({
+    auth: { mode: "token", token: "a-long-board-token" },
+  });
+  t.after(tokenBoard.cleanup);
+  assert.equal((await login(tokenBoard, { token: "x" })).status, 401);
+  assert.deepEqual(
+    compared,
+    [[32, 32]],
+    "a short guess is still compared over two 32-byte digests",
+  );
+  assert.equal((await login(tokenBoard, {})).status, 401);
+  assert.equal(
+    (await login(tokenBoard, { token: "a-long-board-token" })).status,
+    200,
+  );
+
+  compared.length = 0;
+  const credentialsBoard = createBoard({
+    auth: { mode: "credentials", username: "ops", password: "pw-1" },
+  });
+  t.after(credentialsBoard.cleanup);
+  assert.equal(
+    (await login(credentialsBoard, { username: "nobody", password: "pw-1" }))
+      .status,
+    401,
+  );
+  assert.equal(
+    compared.length,
+    2,
+    "a wrong username still compares the password",
+  );
+  assert.equal(
+    (await login(credentialsBoard, { username: "ops", password: "wrong" }))
+      .status,
+    401,
+  );
+  const signedIn = await login(credentialsBoard, {
+    username: "ops",
+    password: "pw-1",
+  });
+  assert.equal(signedIn.status, 200);
+  assert.equal((await signedIn.json()).user.name, "ops");
+
+  assert.throws(
+    () => createBoard({ auth: { mode: "token", token: "" } }),
+    /auth\.token must be a non-empty string; an empty one lets anyone sign in/,
+  );
+  assert.throws(
+    () =>
+      createBoard({
+        auth: { mode: "credentials", username: "ops", password: "" },
+      }),
+    /auth\.password must be a non-empty string/,
+  );
+  assert.throws(
+    () => expressAdapter({ auth: { mode: "token", token: "" } }),
+    /auth\.token must be a non-empty string/,
   );
 });
 

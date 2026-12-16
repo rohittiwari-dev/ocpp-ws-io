@@ -274,6 +274,8 @@ Monitor authentication failures, rate limiting, and policy violations.
   </Tab>
 </Tabs>
 
+The board compares the token, username and password in constant time, and checks both credentials on every attempt, so the response time does not reveal how close a guess was. It refuses to start with an empty `token` or `password`: `createBoard` throws `auth.token must be a non-empty string`, so an unset environment variable cannot leave the board open to an empty sign-in. In `custom` mode, `validate` compares secrets itself; use `crypto.timingSafeEqual` there too.
+
 ### Roles
 
 Every signed-in user has a role. An **operator** can do everything. A **viewer** reads every page and export but changes nothing.

@@ -39,6 +39,7 @@
 
 ### Security
 
+- **Sign-in compares secrets in constant time, and an empty secret is refused.** The token, username and password were compared with `===`, and a wrong username skipped the password check, so response times could reveal how much of a secret matched and whether a username was right. They are now compared with `timingSafeEqual` on SHA-256 digests, and both credentials are checked on every attempt. A `token` or `password` set to an empty string, such as an unset environment variable, let an empty sign-in in as an operator; `createBoard` now throws `auth.token must be a non-empty string` (or `auth.password`) instead of starting.
 - **The session cookie is `Secure` when the board is served over HTTPS** (BD1). The `board-session` cookie had no `Secure` flag, so a browser could send it over plain HTTP. It is `Secure` when `publicOrigin` is `https://`, or, without `publicOrigin`, when the request arrived over HTTPS. Login and logout both set it.
 - **`hono` is required at 4.13.26 or later.** The board's server runs on `hono`, and versions before 4.13.16 carry five moderate advisories. The dependency range was `^4.13.12`; it is now `^4.13.26`.
 
