@@ -15,9 +15,10 @@
     "Light theme, 390px station and command layouts, mobile navigation",
     "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s",
     "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
+    "Cluster: a charger on another node is listed with its node, has no Disconnect, shows the node note, takes a command from this board, and Settings names the nodes",
     "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger"
   ],
   "pageErrors": [],
   "fixture": "Synthetic station records; real core RPC client and authenticated board HTTP adapter",
-  "timestamp": "2026-12-16T11:55:15.290Z"
+  "timestamp": "2026-12-16T12:23:24.443Z"
 }

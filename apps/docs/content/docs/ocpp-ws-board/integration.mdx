@@ -392,6 +392,19 @@ fastify.register(fastifyHttpProxy, {
 | `auth` | `BoardAuthConfig` | Required | Authentication configuration |
 | `store` | `StoreOptions` | `{}` | Ring buffer sizes |
 | `sseHeartbeatMs` | `number` | `15000` | SSE keepalive interval |
+| `publicOrigin` | `string` | | The board's external origin behind a TLS-terminating reverse proxy |
+| `commandsEnabled` | `boolean` | `true` | `false` turns commands off for everyone, operators included |
+| `cluster` | `BoardClusterOptions` | | Lists the chargers of every node. See [See every node of a cluster](/docs/ocpp-ws-board#see-every-node-of-a-cluster) |
+
+### Cluster Options
+
+```typescript
+interface BoardClusterOptions {
+  adapter: EventAdapterInterface; // the adapter passed to server.setAdapter(); the board uses publish, subscribe and unsubscribe
+  nodeName?: string;              // Default: `${hostname}:${pid}`; 1 to 256 characters, one per board
+  heartbeatMs?: number;           // Default: 15000; at least 1000
+}
+```
 
 ### Store Options
 

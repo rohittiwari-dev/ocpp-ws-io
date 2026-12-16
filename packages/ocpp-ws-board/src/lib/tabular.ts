@@ -139,6 +139,7 @@ export const CHARGER_COLUMNS: readonly Column<ConnectionRecord>[] = [
   { header: "identity", value: (c) => c.identity },
   { header: "status", value: (c) => c.status },
   { header: "protocol", value: (c) => c.protocol },
+  { header: "node", value: (c) => c.node ?? "" },
   { header: "securityProfile", value: (c) => c.securityProfile },
   { header: "remoteAddress", value: (c) => c.remoteAddress },
   { header: "connectedAt", value: (c) => c.connectedAt },

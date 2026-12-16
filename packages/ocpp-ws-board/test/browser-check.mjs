@@ -8,6 +8,13 @@ const { chromium } = await import(
     ? pathToFileURL(process.env.PLAYWRIGHT_MODULE).href
     : "playwright"
 );
+const waitUntil = async (predicate) => {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  throw new Error("Condition did not become true");
+};
 const fixture = await startFixture();
 const browser = await chromium.launch({
   headless: true,
@@ -160,6 +167,8 @@ try {
     .filter({ hasText: "3 stream read failures" })
     .waitFor();
   await page.getByRole("alert").filter({ hasText: "ECONNRESET" }).waitFor();
+  // Later checks route commands across the cluster.
+  await fixture.core.setAdapter(fixture.cluster);
   await page.goto(`${fixture.url}/settings`);
   await page.getByText("10,000 frames", { exact: true }).waitFor();
   await page.getByText("200 commands", { exact: true }).waitFor();
@@ -572,6 +581,74 @@ try {
   console.log("check", checks.length + 1);
   checks.push(
     "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
+  );
+  await page.goto(`${fixture.url}/connections`);
+  await page.getByRole("columnheader", { name: "Node", exact: true }).waitFor();
+  await page.getByLabel("Search chargers or IP address...").fill("Depot-21");
+  const depotRow = page.locator("tbody tr").filter({ hasText: "Depot-21" });
+  assert.match(
+    (await depotRow.innerText()).replace(/\s+/g, " "),
+    /Depot-21 .*Online ocpp2\.0\.1 edge-2 /,
+    "a charger on another node is listed online with its node",
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Disconnect Depot-21", exact: true })
+      .count(),
+    0,
+    "no Disconnect for a charger on another node",
+  );
+  await page.getByLabel("Search chargers or IP address...").fill("Harbor-01");
+  assert.match(
+    await page.locator("tbody tr").filter({ hasText: "Harbor-01" }).innerText(),
+    /core-1/,
+  );
+  await page.goto(`${fixture.url}/connection/view/Depot-21`);
+  assert.match(
+    await page.getByRole("note").innerText(),
+    /Connected to node edge-2\./,
+  );
+  await page.screenshot({
+    path: new URL("cluster-charger.png", directory).pathname.slice(1),
+    clip: { x: 240, y: 0, width: 1200, height: 360 },
+  });
+  await page.goto(`${fixture.url}/commands?identity=Depot-21`);
+  await page.getByRole("heading", { name: "Command center" }).waitFor();
+  await page
+    .getByText("I reviewed the target charger and parameters.", {
+      exact: false,
+    })
+    .check();
+  await page.getByRole("button", { name: "Send command", exact: true }).click();
+  await waitUntil(async () => {
+    const [latest] = await (
+      await page.request.get(`${fixture.url}/api/commands`)
+    ).json();
+    return latest?.identity === "Depot-21" && latest.status !== "pending";
+  });
+  const [crossNode] = await (
+    await page.request.get(`${fixture.url}/api/commands`)
+  ).json();
+  assert.equal(crossNode.status, "succeeded", crossNode.error);
+  assert.deepEqual(crossNode.result, { status: "Accepted" });
+  await page.goto(`${fixture.url}/settings`);
+  await page.getByText("Cluster node", { exact: true }).waitFor();
+  const clusterCard = page
+    .locator(".workspace-env-card")
+    .filter({ hasText: "Cluster node" });
+  assert.match(
+    (await clusterCard.innerText()).replace(/\s+/g, " "),
+    /core-1 Hears from edge-2 \(1 charger\)/,
+  );
+  await page.goto(`${fixture.url}/connections`);
+  await page.locator("tbody tr").filter({ hasText: "Depot-21" }).waitFor();
+  await page.screenshot({
+    path: new URL("cluster-chargers.png", directory).pathname.slice(1),
+    clip: { x: 240, y: 0, width: 1200, height: 520 },
+  });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Cluster: a charger on another node is listed with its node, has no Disconnect, shows the node note, takes a command from this board, and Settings names the nodes",
   );
   await page.goto(`${fixture.url}/overview`);
   const overviewCommand = page.getByTitle("Send command to charger").first();

@@ -1,13 +1,16 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
-import { OCPPClient, OCPPServer } from "ocpp-ws-io";
+import { InMemoryAdapter, OCPPClient, OCPPServer } from "ocpp-ws-io";
 import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
-import { expressAdapter } from "../dist/index.js";
+import { createBoard, expressAdapter } from "../dist/index.js";
 
 /** Synthetic records exist only in this test fixture, never in the shipped UI. */
 export async function startFixture() {
+  // Two nodes on one adapter, as two processes share Redis.
+  const cluster = new InMemoryAdapter();
   const board = expressAdapter({
     basePath: "/ops/board",
+    cluster: { adapter: cluster, nodeName: "core-1", heartbeatMs: 1000 },
     auth: {
       mode: "custom",
       validate: ({ username, password }) => {
@@ -23,8 +26,27 @@ export async function startFixture() {
     protocols: ["ocpp1.6", "ocpp2.0.1", "ocpp2.1"],
     logging: false,
   });
+  await core.setAdapter(cluster);
   core.plugin(board.plugin);
   const coreHttp = await core.listen(0);
+  const edgeBoard = createBoard({
+    auth: { mode: "none" },
+    cluster: { adapter: cluster, nodeName: "edge-2", heartbeatMs: 1000 },
+  });
+  const edge = new OCPPServer({ protocols: ["ocpp2.0.1"], logging: false });
+  await edge.setAdapter(cluster);
+  edge.plugin(edgeBoard.plugin);
+  const edgeHttp = await edge.listen(0);
+  await Promise.all([board.ready, edgeBoard.ready]);
+  const depot = new OCPPClient({
+    identity: "Depot-21",
+    protocols: ["ocpp2.0.1"],
+    endpoint: `ws://127.0.0.1:${edgeHttp.address().port}`,
+    logging: false,
+    reconnect: false,
+  });
+  depot.handle("TriggerMessage", () => ({ status: "Accepted" }));
+  await depot.connect();
   const client = new OCPPClient({
     identity: "Harbor-01",
     protocols: ["ocpp1.6"],
@@ -354,13 +376,17 @@ export async function startFixture() {
     url: `http://127.0.0.1:${http.address().port}/ops/board`,
     board,
     core,
+    cluster,
     close: async () => {
       await bridged.close({ force: true });
       await proxy.close();
       await csms.close({ force: true });
       await client.close({ force: true });
       await core.close({ force: true });
-      board.cleanup();
+      await depot.close({ force: true });
+      await edge.close({ force: true });
+      await edgeBoard.cleanup();
+      await board.cleanup();
       http.closeAllConnections();
       await new Promise((resolve) => http.close(resolve));
     },

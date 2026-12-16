@@ -27,6 +27,7 @@ import {
   parseSessionCookie,
   sessionCookieHeader,
 } from "./auth.js";
+import { createClusterRoster, readClusterOptions } from "./cluster.js";
 import { createIntegrations } from "./integrations.js";
 import { readMeters } from "./meters.js";
 import { createPersistence } from "./persist.js";
@@ -96,6 +97,9 @@ const DEFAULT_METER_SCAN = 10_000;
 const LOCAL_OPERATOR: BoardUser = { name: "Local operator", role: "operator" };
 
 export function createBoard(options: BoardOptions = {}) {
+  const clusterSettings = options.cluster
+    ? readClusterOptions(options.cluster)
+    : null;
   const basePath = normalizeBasePath(options.basePath);
   const store = !options.store
     ? new CompressedMemoryStore()
@@ -136,9 +140,14 @@ export function createBoard(options: BoardOptions = {}) {
     }
   }, 2000);
   telemetryInterval.unref();
+  const cluster = clusterSettings
+    ? createClusterRoster(clusterSettings, async () => store.getConnections())
+    : null;
   const plugin = createBoardPlugin(store, {
     onMessage: (message) => messageBroker.emit("message", message),
     onSecurityEvent: (event) => securityBroker.emit("security", event),
+    onConnection: (record) => cluster?.up(record),
+    onDisconnect: (identity) => cluster?.down(identity),
   });
   const adapterHealth = createAdapterHealth(async () => {
     const server = plugin.serverRef;
@@ -242,11 +251,13 @@ export function createBoard(options: BoardOptions = {}) {
   app.get("/api/overview", async (c) => c.json(await store.getOverview()));
   app.get("/api/connections", async (c) => {
     await plugin.flush();
-    return c.json(await store.getConnections());
+    const local = await store.getConnections();
+    return c.json(cluster ? cluster.merge(local) : local);
   });
   app.get("/api/connections/:identity", async (c) => {
     const identity = c.req.param("identity");
-    const connection = await store.getConnection(identity);
+    const stored = await store.getConnection(identity);
+    const connection = cluster ? cluster.one(identity, stored) : stored;
     if (!connection) return c.json({ error: "Station record not found" }, 404);
     return c.json({
       ...connection,
@@ -442,6 +453,7 @@ export function createBoard(options: BoardOptions = {}) {
         commands: COMMAND_HISTORY_LIMIT,
         store: store.limits ?? null,
       },
+      cluster: cluster?.info() ?? null,
     });
   });
   app.get("/api/adapter-health", async (c) =>
@@ -523,9 +535,17 @@ export function createBoard(options: BoardOptions = {}) {
         400,
       );
     const client = server.getLocalClient(body.identity);
-    if (!client)
-      return c.json({ error: "Station is not connected on this node" }, 409);
-    if (client.protocol !== body.protocol)
+    const remote = client ? undefined : cluster?.find(body.identity);
+    if (!client && !remote)
+      return c.json(
+        {
+          error: cluster
+            ? "Station is not connected to any node"
+            : "Station is not connected on this node",
+        },
+        409,
+      );
+    if ((client ? client.protocol : remote?.protocol) !== body.protocol)
       return c.json(
         { error: "Station protocol changed. Refresh before sending." },
         409,
@@ -639,8 +659,11 @@ export function createBoard(options: BoardOptions = {}) {
     connectSmartCharge: integrations.connectSmartCharge,
     connectProxy: integrations.connectProxy,
     proxyMiddleware: integrations.proxyMiddleware,
-    /** Settles once a `persist` snapshot is loaded; at once without `persist`. Never rejects. */
-    ready: persistence?.ready ?? Promise.resolve(),
+    /**
+     * Settles once a `persist` snapshot is loaded and, with `cluster`, once
+     * the board has joined the roster channel. Never rejects.
+     */
+    ready: allReady(persistence?.ready, cluster?.ready),
     /** Stops the board's timers and streams. With `persist`, settles after the last save. */
     cleanup: async () => {
       integrations.cleanup();
@@ -650,9 +673,13 @@ export function createBoard(options: BoardOptions = {}) {
       messageBroker.close();
       telemetryBroker.close();
       securityBroker.close();
+      await cluster?.close();
       await persistence?.close();
     },
   };
+}
+async function allReady(...steps: (Promise<void> | undefined)[]) {
+  await Promise.all(steps);
 }
 function bounded(value: string | undefined, fallback: number, max: number) {
   if (value === undefined) return fallback;

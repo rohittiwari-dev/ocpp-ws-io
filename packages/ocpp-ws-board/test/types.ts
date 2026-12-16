@@ -1,4 +1,4 @@
-import { OCPPServer } from "ocpp-ws-io";
+import { InMemoryAdapter, OCPPServer } from "ocpp-ws-io";
 import type { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
 import type { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
 import type {
@@ -8,6 +8,8 @@ import type {
   BoardPersistOptions,
   BoardSnapshotStorage,
   BoardStorageAdapter,
+  ClusterInfo,
+  ConnectionRecord,
   JsonValue,
 } from "../dist/index.js";
 import { createBoard, expressAdapter, fileSnapshot } from "../dist/index.js";
@@ -82,4 +84,21 @@ export async function verifyPersistOptions() {
       },
     },
   });
+}
+
+export function verifyClusterOptions(record: ConnectionRecord) {
+  const adapter = new InMemoryAdapter();
+  const board = createBoard({
+    cluster: { adapter, nodeName: "edge-2", heartbeatMs: 5000 },
+  });
+  const ready: Promise<void> = board.ready;
+  // @ts-expect-error the adapter is required
+  createBoard({ cluster: { nodeName: "edge-2" } });
+  // @ts-expect-error the node name is a string
+  createBoard({ cluster: { adapter, nodeName: 2 } });
+  const node: string | undefined = record.node;
+  const remote: boolean | undefined = record.remote;
+  const info: ClusterInfo = { node: "core-1", nodes: [] };
+  const peers: number[] = info.nodes.map((peer) => peer.chargers);
+  return { ready, node, remote, peers };
 }

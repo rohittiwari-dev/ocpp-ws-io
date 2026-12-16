@@ -1,3 +1,4 @@
+import type { EventAdapterInterface } from "ocpp-ws-io";
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | JsonObject;
 export interface JsonObject {
@@ -70,6 +71,47 @@ export interface BoardOptions {
   sseHeartbeatMs?: number;
   /** Disable operator RPC commands for read-only deployments. Default: true. */
   commandsEnabled?: boolean;
+  /**
+   * Shows the chargers of every node in a cluster. Each board announces its
+   * chargers over the cluster adapter, lists the other boards' chargers with
+   * their node, and sends commands to them through `server.sendToClient`.
+   */
+  cluster?: BoardClusterOptions;
+}
+
+export interface BoardClusterOptions {
+  /**
+   * The adapter the server uses, as passed to `server.setAdapter()`, such as
+   * a `RedisAdapter`. The board uses one channel of it,
+   * `ocpp-ws-board:roster`.
+   */
+  adapter: Pick<EventAdapterInterface, "publish" | "subscribe" | "unsubscribe">;
+  /**
+   * This board's name in the Node column. Every board needs its own.
+   * Default: `${hostname}:${pid}`.
+   */
+  nodeName?: string;
+  /**
+   * How often this board announces its chargers, in milliseconds. At least
+   * 1000. Default: 15000. A board that misses three announcements is dropped
+   * from the others' lists.
+   */
+  heartbeatMs?: number;
+}
+
+/** Another board in the cluster, as this board last heard from it. */
+export interface ClusterNode {
+  node: string;
+  /** Chargers connected to it. */
+  chargers: number;
+  lastSeen: string;
+}
+
+export interface ClusterInfo {
+  /** This board's node name. */
+  node: string;
+  /** The other boards it hears from. */
+  nodes: ClusterNode[];
 }
 
 export type BoardAuthConfig =
@@ -145,6 +187,13 @@ export interface ConnectionRecord {
   sessionData: JsonObject;
   securityProfile: number;
   errorCount?: number;
+  /** With `cluster`: the node the charger is connected to. */
+  node?: string;
+  /**
+   * With `cluster`: true when the charger is connected to another node. That
+   * node's board stores its messages, meters and events.
+   */
+  remote?: boolean;
 }
 
 // ─── Stored Message ───────────────────────────────────────────────

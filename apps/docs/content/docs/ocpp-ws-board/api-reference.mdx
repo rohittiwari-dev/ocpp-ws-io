@@ -107,11 +107,7 @@ Get dashboard overview statistics.
 
 ### GET `/api/connections`
 
-List all connections (active and historical).
-
-**Query Parameters:**
-- `status` (optional): Filter by status (`online`, `offline`, `all`)
-- `protocol` (optional): Filter by protocol version
+Every charger the board knows, online or not. With `cluster`, the list also holds the chargers online on other nodes.
 
 **Response:**
 ```json
@@ -121,19 +117,29 @@ List all connections (active and historical).
     "remoteAddress": "192.168.1.100",
     "protocol": "ocpp1.6",
     "connectedAt": "2026-04-13T10:00:00Z",
-    "disconnectedAt": null,
     "status": "online",
-    "messageCount": 1520,
-    "lastMessageAt": "2026-04-13T16:30:00Z"
+    "sessionData": {},
+    "securityProfile": 1,
+    "errorCount": 0,
+    "node": "core-1"
   }
 ]
 ```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `online`, `offline` or `evicted` |
+| `disconnectedAt` | When an offline or evicted charger left |
+| `securityProfile` | The OCPP security profile it connected with, 0 to 3 |
+| `errorCount` | Errors recorded for it |
+| `node` | With `cluster`: the node it is connected to, or last connected to |
+| `remote` | With `cluster`: `true` when it is connected to another node. That node's board holds its messages, meters and events |
 
 ---
 
 ### GET `/api/connections/:identity`
 
-Get detailed information about a specific connection.
+One charger's record, as in the list above, with its newest 100 messages in `messages`. A charger the board does not know gets 404.
 
 **Response:**
 ```json
@@ -143,9 +149,9 @@ Get detailed information about a specific connection.
   "protocol": "ocpp1.6",
   "connectedAt": "2026-04-13T10:00:00Z",
   "status": "online",
-  "messageCount": 1520,
-  "lastMessageAt": "2026-04-13T16:30:00Z",
-  "recentMessages": [...]
+  "sessionData": {},
+  "securityProfile": 1,
+  "messages": [...]
 }
 ```
 
@@ -222,7 +228,7 @@ Close a station's connection on this node.
 }
 ```
 
-A station that is not connected to this node gets 409. The board cannot close a connection held by another node.
+A station that is not connected to this node gets 409, with or without `cluster`. The board cannot close a connection held by another node.
 
 ---
 
@@ -543,7 +549,9 @@ The board pairs the two IDs from what passes through `board.proxyMiddleware`: th
 
 ### GET `/api/server`
 
-The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, `commandsEnabled`, and `retention`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
+The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, `commandsEnabled`, `retention` and `cluster`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
+
+`cluster` is `null` without the `cluster` option. With it, `cluster` names this board's `node` and lists the other boards it hears from in `nodes`, each `{ node, chargers, lastSeen }`.
 
 `retention` holds the history limits: `commands` (200) and `store`, the limits the store reports, or `null` for a store that reports none.
 
@@ -610,7 +618,7 @@ Send a call to a station connected to this node, and wait for its answer.
 }
 ```
 
-`timeoutMs` is a whole number from 1000 to 120000. The response is the command record. The board answers 403 when `commandsEnabled` is false, 503 with no attached server, 400 for a bad body, 409 when the station is not on this node or its protocol changed, and 429 with 20 commands pending.
+`timeoutMs` is a whole number from 1000 to 120000. The response is the command record. The board answers 403 when `commandsEnabled` is false, 503 with no attached server, 400 for a bad body, 409 when the station is not connected (to this node, or with `cluster` to any node) or its protocol changed, and 429 with 20 commands pending.
 
 The board sends a payload that breaks its schema when asked to. A conformance test does that on purpose. Use the validate route below to check it first.
 

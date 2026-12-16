@@ -478,8 +478,8 @@ export default function ConnectionPage() {
                 <IconAlertTriangle size={15} style={{ marginRight: 8 }} />
                 Inspect diagnostics & errors
               </DropdownMenuItem>
-              {canOperate && <DropdownMenuSeparator />}
-              {canOperate && (
+              {canOperate && !connection?.remote && <DropdownMenuSeparator />}
+              {canOperate && !connection?.remote && (
                 <DropdownMenuItem
                   disabled={connection?.status !== "online" || busy}
                   onClick={() => setConfirmation("disconnect")}
@@ -491,7 +491,7 @@ export default function ConnectionPage() {
                   Disconnect charger
                 </DropdownMenuItem>
               )}
-              {canOperate && (
+              {canOperate && !connection?.remote && (
                 <DropdownMenuItem
                   disabled={busy}
                   onClick={() => setConfirmation("purge")}
@@ -592,6 +592,14 @@ export default function ConnectionPage() {
           style={{ marginBottom: "20px" }}
         >
           {error}
+        </p>
+      )}
+
+      {connection?.remote && (
+        <p className="remote-node-note" role="note">
+          Connected to node <strong>{connection.node}</strong>. Its messages,
+          meters and events are on that node's board. Commands sent from here
+          reach the charger through the cluster.
         </p>
       )}
 

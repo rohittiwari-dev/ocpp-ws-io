@@ -7,6 +7,7 @@ import type {
 import type { BoardPluginInstance } from "../types/operations.js";
 import type {
   BoardStorageAdapter,
+  ConnectionRecord,
   ErrorRecord,
   JsonValue,
   SecurityEventRecord,
@@ -17,6 +18,10 @@ import type {
 export interface BoardPluginCallbacks {
   onMessage?: (message: StoredMessage) => void;
   onSecurityEvent?: (event: SecurityEventRecord) => void;
+  /** After a charger's connection is stored. */
+  onConnection?: (record: ConnectionRecord) => void;
+  /** After a charger's disconnection is stored. */
+  onDisconnect?: (identity: string) => void;
 }
 
 /** JSON boundary for public core objects; never exposes server options or TLS material. */
@@ -89,25 +94,30 @@ export function createBoardPlugin(
     onConnection(client) {
       active.set(client.identity, client);
       const session = jsonValue(client.session);
-      return write(() =>
-        store.addConnection({
-          identity: client.identity,
-          remoteAddress: client.handshake.remoteAddress ?? "",
-          protocol: client.protocol ?? "",
-          connectedAt: new Date().toISOString(),
-          status: "online",
-          sessionData:
-            session && typeof session === "object" && !Array.isArray(session)
-              ? session
-              : {},
-          securityProfile: client.securityProfile,
-        }),
-      );
+      const record: ConnectionRecord = {
+        identity: client.identity,
+        remoteAddress: client.handshake.remoteAddress ?? "",
+        protocol: client.protocol ?? "",
+        connectedAt: new Date().toISOString(),
+        status: "online",
+        sessionData:
+          session && typeof session === "object" && !Array.isArray(session)
+            ? session
+            : {},
+        securityProfile: client.securityProfile,
+      };
+      return write(async () => {
+        await store.addConnection(record);
+        callbacks?.onConnection?.(record);
+      });
     },
     onDisconnect(client, code, reason) {
       if (active.get(client.identity) !== client) return;
       active.delete(client.identity);
-      return write(() => store.removeConnection(client.identity, code, reason));
+      return write(async () => {
+        await store.removeConnection(client.identity, code, reason);
+        callbacks?.onDisconnect?.(client.identity);
+      });
     },
     onEviction(evicted, replacement) {
       return system(

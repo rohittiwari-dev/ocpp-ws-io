@@ -4541,6 +4541,26 @@ td:first-child:has(.star-button) {
 }
 
 /* ── Proxy sessions ─────────────────────────────────────────────── */
+.node-label {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: var(--foreground);
+}
+.remote-node-note {
+  margin: 14px 0 0;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--blue);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.6;
+}
+.remote-node-note strong {
+  color: var(--foreground);
+  font-weight: 600;
+}
 .proxy-errors-count {
   color: var(--rose);
   font-weight: 600;

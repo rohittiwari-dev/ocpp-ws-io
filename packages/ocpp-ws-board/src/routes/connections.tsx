@@ -117,6 +117,10 @@ export default function ConnectionsPage() {
   };
   const navigate = useNavigate();
   const canOperate = useCanOperate();
+  // Only a board with `cluster` reports nodes.
+  const showNode = (resource.data ?? []).some(
+    (station) => station.node !== undefined,
+  );
   const [busyIdentity, setBusyIdentity] = useState<string | null>(null);
   const [actionFeedback, setActionFeedback] = useState<{
     type: "success" | "error";
@@ -463,6 +467,7 @@ export default function ConnectionsPage() {
                 <th>Charger</th>
                 <th>Status</th>
                 <th>Protocol</th>
+                {showNode && <th>Node</th>}
                 <th>Security</th>
                 <th>Errors</th>
                 <th>Connected</th>
@@ -550,6 +555,20 @@ export default function ConnectionsPage() {
                         {station.protocol || "Not negotiated"}
                       </span>
                     </td>
+                    {showNode && (
+                      <td>
+                        <span
+                          className={station.remote ? "node-label" : "muted"}
+                          title={
+                            station.remote
+                              ? "Connected to another node"
+                              : "Connected to this node"
+                          }
+                        >
+                          {station.node}
+                        </span>
+                      </td>
+                    )}
                     <td>
                       <Status
                         tone={station.securityProfile >= 2 ? "blue" : "yellow"}
@@ -584,20 +603,22 @@ export default function ConnectionsPage() {
                             <IconTerminal2 size={16} />
                           </Link>
                         )}
-                        {canOperate && station.status === "online" && (
-                          <button
-                            type="button"
-                            className="action-btn action-disconnect"
-                            aria-label={`Disconnect ${station.identity}`}
-                            title={`Disconnect ${station.identity}`}
-                            disabled={busyIdentity === station.identity}
-                            onClick={() =>
-                              void handleDisconnect(station.identity)
-                            }
-                          >
-                            <IconPower size={16} />
-                          </button>
-                        )}
+                        {canOperate &&
+                          station.status === "online" &&
+                          !station.remote && (
+                            <button
+                              type="button"
+                              className="action-btn action-disconnect"
+                              aria-label={`Disconnect ${station.identity}`}
+                              title={`Disconnect ${station.identity}`}
+                              disabled={busyIdentity === station.identity}
+                              onClick={() =>
+                                void handleDisconnect(station.identity)
+                              }
+                            >
+                              <IconPower size={16} />
+                            </button>
+                          )}
                         <Link
                           className="action-btn"
                           aria-label={`Inspect ${station.identity}`}
@@ -663,8 +684,11 @@ export default function ConnectionsPage() {
                               <IconRoute size={15} />
                               Diagnostics
                             </DropdownMenuItem>
-                            {canOperate && <DropdownMenuSeparator />}
+                            {canOperate && !station.remote && (
+                              <DropdownMenuSeparator />
+                            )}
                             {canOperate &&
+                              !station.remote &&
                               (station.status === "online" ? (
                                 <DropdownMenuItem
                                   variant="destructive"

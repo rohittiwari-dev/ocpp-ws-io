@@ -338,6 +338,25 @@ export default function SettingsPage() {
               kept by the server across reconnects
             </span>
           </div>
+
+          {server.data?.cluster && (
+            <div className="workspace-env-card">
+              <span className="env-label">Cluster node</span>
+              <strong className="env-val node-label">
+                {server.data.cluster.node}
+              </strong>
+              <span className="env-sub text-muted-foreground">
+                {server.data.cluster.nodes.length
+                  ? `Hears from ${server.data.cluster.nodes
+                      .map(
+                        (peer) =>
+                          `${peer.node} (${plural(peer.chargers, "charger")})`,
+                      )
+                      .join(", ")}`
+                  : "No other boards heard yet"}
+              </span>
+            </div>
+          )}
         </div>
       </section>
 

@@ -523,7 +523,8 @@ export default function CommandsPage() {
                       ) : (
                         onlineChargers.map((item) => (
                           <SelectItem key={item.identity} value={item.identity}>
-                            {item.identity} ({item.protocol})
+                            {item.identity} ({item.protocol}
+                            {item.remote ? `, node ${item.node}` : ""})
                           </SelectItem>
                         ))
                       )}

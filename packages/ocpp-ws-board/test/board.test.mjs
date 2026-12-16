@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Hono } from "hono";
-import { OCPPClient, OCPPServer } from "ocpp-ws-io";
+import { InMemoryAdapter, OCPPClient, OCPPServer } from "ocpp-ws-io";
 import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
 import { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
 import {
@@ -2090,4 +2090,185 @@ test("the session cookie is Secure when the board is served over https (testing-
   });
   assert.ok(!attributes(plainLogin).includes("Secure"));
   assert.ok(attributes(plainLogin).includes("HttpOnly"));
+});
+
+async function clusterNode(t, adapter, nodeName) {
+  const board = createBoard({
+    auth: { mode: "none" },
+    cluster: { adapter, nodeName, heartbeatMs: 1000 },
+  });
+  const server = new OCPPServer({
+    protocols: ["ocpp1.6"],
+    logging: false,
+    pingIntervalMs: 0,
+  });
+  await server.setAdapter(adapter);
+  server.plugin(board.plugin);
+  const http = await server.listen(0);
+  await board.ready;
+  t.after(async () => {
+    await server.close({ force: true });
+    await board.cleanup();
+  });
+  return { board, server, endpoint: `ws://127.0.0.1:${http.address().port}` };
+}
+
+async function chargerAt(t, endpoint, identity) {
+  const client = new OCPPClient({
+    endpoint,
+    identity,
+    protocols: ["ocpp1.6"],
+    reconnect: false,
+    logging: false,
+  });
+  t.after(() => client.close({ force: true }).catch(() => {}));
+  await client.connect();
+  return client;
+}
+
+const listed = async (board, identity) =>
+  (await (await board.app.request("/api/connections")).json()).find(
+    (record) => record.identity === identity,
+  );
+
+test("P8: each board lists the chargers of every node and commands reach them", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  await chargerAt(t, a.endpoint, "CP-A");
+  const remote = await chargerAt(t, b.endpoint, "CP-B");
+  remote.handle("TriggerMessage", ({ params }) => ({
+    status: params.requestedMessage === "Heartbeat" ? "Accepted" : "Rejected",
+  }));
+
+  await waitFor(async () => (await listed(a.board, "CP-B"))?.remote === true);
+  const onA = await listed(a.board, "CP-B");
+  assert.equal(onA.node, "node-b");
+  assert.equal(onA.status, "online");
+  assert.equal(onA.protocol, "ocpp1.6");
+  const localOnA = await listed(a.board, "CP-A");
+  assert.equal(localOnA.node, "node-a");
+  assert.equal(localOnA.remote, undefined);
+  await waitFor(async () => (await listed(b.board, "CP-A"))?.node === "node-a");
+
+  const detail = await a.board.app.request("/api/connections/CP-B");
+  assert.equal(detail.status, 200);
+  assert.equal((await detail.json()).node, "node-b");
+
+  const sent = await jsonRequest(a.board, "/api/commands", {
+    identity: "CP-B",
+    protocol: "ocpp1.6",
+    method: "TriggerMessage",
+    params: { requestedMessage: "Heartbeat" },
+    timeoutMs: 5000,
+  });
+  assert.equal(sent.status, 200);
+  const record = await sent.json();
+  assert.equal(record.status, "succeeded", record.error);
+  assert.deepEqual(record.result, { status: "Accepted" });
+
+  const wrongProtocol = await jsonRequest(a.board, "/api/commands", {
+    identity: "CP-B",
+    protocol: "ocpp2.0.1",
+    method: "TriggerMessage",
+    params: { requestedMessage: "Heartbeat" },
+    timeoutMs: 5000,
+  });
+  assert.equal(wrongProtocol.status, 409);
+
+  const disconnect = await jsonRequest(
+    a.board,
+    "/api/connections/CP-B/disconnect",
+    {},
+  );
+  assert.equal(disconnect.status, 409);
+
+  const info = await (await a.board.app.request("/api/server")).json();
+  assert.equal(info.cluster.node, "node-a");
+  assert.deepEqual(
+    info.cluster.nodes.map((peer) => [peer.node, peer.chargers]),
+    [["node-b", 1]],
+  );
+
+  await remote.close({ force: true });
+  await waitFor(async () => (await listed(a.board, "CP-B")) === undefined);
+  const gone = await jsonRequest(a.board, "/api/commands", {
+    identity: "CP-B",
+    protocol: "ocpp1.6",
+    method: "TriggerMessage",
+    params: { requestedMessage: "Heartbeat" },
+    timeoutMs: 5000,
+  });
+  assert.equal(gone.status, 409);
+  assert.match((await gone.json()).error, /not connected to any node/);
+});
+
+test("P8: roster messages are checked, a silent node expires and a leaving node is dropped", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  await chargerAt(t, b.endpoint, "CP-B");
+  await waitFor(async () => (await listed(a.board, "CP-B"))?.remote === true);
+
+  const charger = {
+    identity: "GHOST-1",
+    protocol: "ocpp1.6",
+    remoteAddress: "",
+    connectedAt: "2026-01-01T00:00:00.000Z",
+    securityProfile: 0,
+  };
+  const roster = "ocpp-ws-board:roster";
+  await adapter.publish(roster, "not an object");
+  await adapter.publish(roster, { v: 2, node: "ghost", type: "up", charger });
+  await adapter.publish(roster, { v: 1, node: "ghost", type: "__proto__" });
+  await adapter.publish(roster, { v: 1, node: "ghost", type: "toString" });
+  await adapter.publish(roster, {
+    v: 1,
+    node: "ghost",
+    type: "snapshot",
+    chargers: [
+      { ...charger, identity: "x".repeat(300) },
+      { ...charger, identity: "BAD-PROFILE", securityProfile: 9 },
+      { ...charger, identity: "NO-DATE", connectedAt: 7 },
+      { ...charger, identity: "GHOST-1" },
+    ],
+  });
+  await adapter.publish(roster, {
+    v: 1,
+    node: "x".repeat(300),
+    type: "up",
+    charger: { ...charger, identity: "LONG-NODE" },
+  });
+  const all = await (await a.board.app.request("/api/connections")).json();
+  assert.deepEqual(all.map((record) => record.identity).sort(), [
+    "CP-B",
+    "GHOST-1",
+  ]);
+  assert.equal(Object.hasOwn(Object.prototype, "node"), false);
+
+  // Three missed 1000 ms beats.
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  assert.equal(await listed(a.board, "GHOST-1"), undefined);
+  assert.equal((await listed(a.board, "CP-B"))?.node, "node-b");
+
+  await b.board.cleanup();
+  assert.equal(await listed(a.board, "CP-B"), undefined);
+  const info = await (await a.board.app.request("/api/server")).json();
+  assert.deepEqual(info.cluster.nodes, []);
+});
+
+test("P8: cluster options are checked", () => {
+  const adapter = new InMemoryAdapter();
+  assert.throws(
+    () => createBoard({ cluster: { adapter, heartbeatMs: 999 } }),
+    /cluster.heartbeatMs must be at least 1000 ms/,
+  );
+  assert.throws(
+    () => createBoard({ cluster: { adapter, nodeName: "" } }),
+    /cluster.nodeName must be 1 to 256 characters long/,
+  );
+  assert.throws(
+    () => createBoard({ cluster: { adapter: {} } }),
+    /cluster.adapter needs publish, subscribe and unsubscribe functions/,
+  );
 });

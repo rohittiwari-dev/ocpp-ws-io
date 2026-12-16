@@ -8,6 +8,7 @@ import type {
 import type {
   BoardRetentionLimits,
   BoardUser,
+  ClusterInfo,
   JsonObject,
   JsonValue,
 } from "./index.js";
@@ -67,6 +68,8 @@ export interface ServerInfo {
     commands: number;
     store: BoardRetentionLimits | null;
   };
+  /** With `cluster`: this board's node and the boards it hears from. */
+  cluster: ClusterInfo | null;
 }
 export interface CommandPreset {
   name: string;
