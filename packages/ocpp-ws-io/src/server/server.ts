@@ -26,7 +26,11 @@ import type {
   AuthCallback,
   ConnectionMiddleware,
 } from "../types/auth.js";
-import type { CallOptions, CloseOptions } from "../types/calls.js";
+import type {
+  CallOptions,
+  CloseOptions,
+  DisconnectClientOptions,
+} from "../types/calls.js";
 import type {
   BroadcastBatchResult,
   SecurityEvent,
@@ -63,6 +67,11 @@ import type { PersistedSession, SessionData } from "../types/session.js";
 import { ADAPTER_CLOSE_STEP_MS, adapterCallWithin } from "./adapter-call.js";
 import { AdaptiveLimiter } from "./adaptive-limiter.js";
 import { checkCORS } from "./cors.js";
+import {
+  handleRemoteDisconnect,
+  isDisconnectRequest,
+  routeDisconnect,
+} from "./disconnect.js";
 import { EventEmitterBase } from "./emitter-base.js";
 import { assertHealthEndpointAuth } from "./health-auth.js";
 import {
@@ -644,6 +653,14 @@ export class OCPPServer<
    */
   get state(): "OPEN" | "CLOSING" | "CLOSED" {
     return this._state;
+  }
+
+  /**
+   * The cluster adapter passed to `setAdapter()`, or `null` when the server
+   * has none: before `setAdapter()`, and after `close()` detaches it.
+   */
+  get adapter(): EventAdapterInterface | null {
+    return this._adapter;
   }
 
   /**
@@ -2059,6 +2076,21 @@ export class OCPPServer<
     return await routeCall(this._messaging, args);
   }
 
+  /**
+   * Close a charger's connection, on this node or, with an adapter, on the
+   * node that holds it. Resolves `true` when a connection was closed and
+   * `false` when no node holds one. Rejects when the owning node does not
+   * answer within `timeoutMs` (else `callTimeoutMs`) plus a short grace,
+   * or cannot close it. Every node needs ocpp-ws-io 3.2.1 or later; an older
+   * owning node answers that the charger is not found, and the call rejects.
+   */
+  async disconnectClient(
+    identity: string,
+    options: DisconnectClientOptions = {},
+  ): Promise<boolean> {
+    return await routeDisconnect(this._messaging, identity, options);
+  }
+
   // ─── Safe SendToClient (Best Effort) ──────────────────────────
 
   // Same overloads as sendToClient; see there.
@@ -2368,6 +2400,10 @@ export class OCPPServer<
 
   /** Test seam: see handleUnicastMessage in server/messaging.ts. */
   private _onUnicast(msg: unknown): void {
+    if (isDisconnectRequest(msg)) {
+      void handleRemoteDisconnect(this._messaging, msg);
+      return;
+    }
     handleUnicastMessage(this._messaging, msg);
   }
 

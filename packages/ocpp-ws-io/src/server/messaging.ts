@@ -82,7 +82,7 @@ function parseSendToClientArgs(args: SendToClientArgs): {
  * the shipped Redis adapter can take ~1s per direction. Overridable via
  * ServerOptions.remoteCallGraceMs.
  */
-const REMOTE_RESPONSE_GRACE_MS = 2000;
+export const REMOTE_RESPONSE_GRACE_MS = 2000;
 
 /** The call timeout when the server has none set: ServerOptions.callTimeoutMs. */
 const DEFAULT_CALL_TIMEOUT_MS = 30_000;
@@ -682,7 +682,7 @@ export function handleUnicastMessage<P extends AnyOCPPProtocol>(
  * that error at once; otherwise its timer would reject with nobody listening.
  * Never rejects.
  */
-async function publishRemoteCall<P extends AnyOCPPProtocol>(
+export async function publishRemoteCall<P extends AnyOCPPProtocol>(
   ctx: MessagingContext<P>,
   nodeId: string,
   correlationId: string,

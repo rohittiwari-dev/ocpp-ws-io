@@ -218,7 +218,7 @@ The report covers only the messages still in the board's store. The default stor
 
 ### POST `/api/connections/:identity/disconnect`
 
-Close a station's connection on this node.
+Close a station's connection on whichever node holds it. The station gets close code 1000 with the reason `Board operator disconnect`, and a station that does not answer the close frame is dropped after 5 seconds.
 
 **Response:**
 ```json
@@ -228,7 +228,7 @@ Close a station's connection on this node.
 }
 ```
 
-A station that is not connected to this node gets 409, with or without `cluster`. The board cannot close a connection held by another node.
+A station no node holds gets 409. When the node holding it does not answer, or cannot close it, the board answers 502 with that node's error. Closing a station on another node needs a cluster adapter and ocpp-ws-io 3.2.1 or later on every node; before 3.2.1 only a station on this node can be closed.
 
 ---
 
@@ -551,7 +551,7 @@ The board pairs the two IDs from what passes through `board.proxyMiddleware`: th
 
 The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, `commandsEnabled`, `retention` and `cluster`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
 
-`cluster` is `null` without the `cluster` option. With it, `cluster` names this board's `node`, lists the other boards it hears from in `nodes`, each `{ node, chargers, lastSeen }`, and sets `duplicateNodeName` while another board announces itself with this board's name.
+`cluster` is `null` without the `cluster` option. With it, `cluster` names this board's `node`, lists the other boards it hears from in `nodes`, each `{ node, chargers, lastSeen }`, sets `listening` while the board listens on a cluster adapter (false while the server it reads the adapter from has none), and sets `duplicateNodeName` while another board announces itself with this board's name.
 
 `retention` holds the history limits: `commands` (200) and `store`, the limits the store reports, or `null` for a store that reports none.
 

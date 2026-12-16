@@ -31,7 +31,8 @@ export async function startFixture() {
   const coreHttp = await core.listen(0);
   const edgeBoard = createBoard({
     auth: { mode: "none" },
-    cluster: { adapter: cluster, nodeName: "edge-2", heartbeatMs: 1000 },
+    // No adapter: the board reads the edge server's own (P8f).
+    cluster: { nodeName: "edge-2", heartbeatMs: 1000 },
   });
   const edge = new OCPPServer({ protocols: ["ocpp2.0.1"], logging: false });
   await edge.setAdapter(cluster);
@@ -377,6 +378,7 @@ export async function startFixture() {
     board,
     core,
     cluster,
+    depot,
     close: async () => {
       await bridged.close({ force: true });
       await proxy.close();

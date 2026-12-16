@@ -81,11 +81,15 @@ export interface BoardOptions {
 
 export interface BoardClusterOptions {
   /**
-   * The adapter the server uses, as passed to `server.setAdapter()`, such as
-   * a `RedisAdapter`. The board uses one channel of it,
-   * `ocpp-ws-board:roster`.
+   * The adapter the boards talk over. The board uses one channel of it,
+   * `ocpp-ws-board:roster`. Default: the adapter of the server the board is
+   * plugged into, `server.adapter` (ocpp-ws-io 3.2.1 or later), followed when
+   * `setAdapter()` replaces it.
    */
-  adapter: Pick<EventAdapterInterface, "publish" | "subscribe" | "unsubscribe">;
+  adapter?: Pick<
+    EventAdapterInterface,
+    "publish" | "subscribe" | "unsubscribe"
+  >;
   /**
    * This board's name in the Node column. Every board needs its own.
    * Default: `${hostname}:${pid}`.
@@ -115,6 +119,11 @@ export interface ClusterNode {
 export interface ClusterInfo {
   /** This board's node name. */
   node: string;
+  /**
+   * True while the board listens on a cluster adapter. False while the server
+   * it reads the adapter from has none.
+   */
+  listening: boolean;
   /** True while another board announces itself with this board's node name. */
   duplicateNodeName: boolean;
   /** The other boards it hears from. */

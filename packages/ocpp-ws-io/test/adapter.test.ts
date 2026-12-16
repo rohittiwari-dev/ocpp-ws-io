@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { InMemoryAdapter } from "../src/adapters/adapter.js";
+import { OCPPServer } from "../src/server/server.js";
 
 describe("InMemoryAdapter", () => {
   it("should publish and receive messages", async () => {
@@ -84,5 +85,21 @@ describe("InMemoryAdapter", () => {
     // Should not throw
     await adapter.publish("ch", "data");
     expect(secondCalled).toBe(true);
+  });
+});
+
+describe("server.adapter (P8f)", () => {
+  it("is the adapter given to setAdapter, and null before it and after close", async () => {
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    expect(server.adapter).toBeNull();
+    const adapter = new InMemoryAdapter();
+    await server.setAdapter(adapter);
+    expect(server.adapter).toBe(adapter);
+    const replacement = new InMemoryAdapter();
+    await server.setAdapter(replacement);
+    expect(server.adapter).toBe(replacement);
+    await server.listen(0);
+    await server.close({ force: true });
+    expect(server.adapter).toBeNull();
   });
 });

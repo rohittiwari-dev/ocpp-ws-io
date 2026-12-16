@@ -23,6 +23,16 @@ import { useAuth, useCanOperate } from "@/lib/auth";
 import { plural } from "@/lib/utils";
 import type { ServerInfo } from "@/types/operations";
 
+/** What the cluster card says about the other boards. */
+function clusterPeers(cluster: NonNullable<ServerInfo["cluster"]>) {
+  if (!cluster.listening) return "Waiting for the server's cluster adapter";
+  if (!cluster.nodes.length) return "No other boards heard yet";
+  const peers = cluster.nodes.map(
+    (peer) => `${peer.node} (${plural(peer.chargers, "charger")})`,
+  );
+  return `Hears from ${peers.join(", ")}`;
+}
+
 interface RetentionRow {
   name: string;
   description: string;
@@ -346,14 +356,7 @@ export default function SettingsPage() {
                 {server.data.cluster.node}
               </strong>
               <span className="env-sub text-muted-foreground">
-                {server.data.cluster.nodes.length
-                  ? `Hears from ${server.data.cluster.nodes
-                      .map(
-                        (peer) =>
-                          `${peer.node} (${plural(peer.chargers, "charger")})`,
-                      )
-                      .join(", ")}`
-                  : "No other boards heard yet"}
+                {clusterPeers(server.data.cluster)}
               </span>
               {server.data.cluster.duplicateNodeName && (
                 <span className="env-sub text-rose" role="alert">

@@ -603,22 +603,20 @@ export default function ConnectionsPage() {
                             <IconTerminal2 size={16} />
                           </Link>
                         )}
-                        {canOperate &&
-                          station.status === "online" &&
-                          !station.remote && (
-                            <button
-                              type="button"
-                              className="action-btn action-disconnect"
-                              aria-label={`Disconnect ${station.identity}`}
-                              title={`Disconnect ${station.identity}`}
-                              disabled={busyIdentity === station.identity}
-                              onClick={() =>
-                                void handleDisconnect(station.identity)
-                              }
-                            >
-                              <IconPower size={16} />
-                            </button>
-                          )}
+                        {canOperate && station.status === "online" && (
+                          <button
+                            type="button"
+                            className="action-btn action-disconnect"
+                            aria-label={`Disconnect ${station.identity}`}
+                            title={`Disconnect ${station.identity}`}
+                            disabled={busyIdentity === station.identity}
+                            onClick={() =>
+                              void handleDisconnect(station.identity)
+                            }
+                          >
+                            <IconPower size={16} />
+                          </button>
+                        )}
                         <Link
                           className="action-btn"
                           aria-label={`Inspect ${station.identity}`}
@@ -684,11 +682,10 @@ export default function ConnectionsPage() {
                               <IconRoute size={15} />
                               Diagnostics
                             </DropdownMenuItem>
-                            {canOperate && !station.remote && (
-                              <DropdownMenuSeparator />
-                            )}
                             {canOperate &&
-                              !station.remote &&
+                              (station.status === "online" ||
+                                !station.remote) && <DropdownMenuSeparator />}
+                            {canOperate &&
                               (station.status === "online" ? (
                                 <DropdownMenuItem
                                   variant="destructive"
@@ -700,15 +697,17 @@ export default function ConnectionsPage() {
                                   Disconnect charger
                                 </DropdownMenuItem>
                               ) : (
-                                <DropdownMenuItem
-                                  variant="destructive"
-                                  onClick={() =>
-                                    void handlePurge(station.identity)
-                                  }
-                                >
-                                  <IconTrash size={15} />
-                                  Remove charger records
-                                </DropdownMenuItem>
+                                !station.remote && (
+                                  <DropdownMenuItem
+                                    variant="destructive"
+                                    onClick={() =>
+                                      void handlePurge(station.identity)
+                                    }
+                                  >
+                                    <IconTrash size={15} />
+                                    Remove charger records
+                                  </DropdownMenuItem>
+                                )
                               ))}
                           </DropdownMenuContent>
                         </DropdownMenu>

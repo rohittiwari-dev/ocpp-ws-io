@@ -97,14 +97,18 @@ export function verifyClusterOptions(record: ConnectionRecord) {
     },
   });
   const ready: Promise<void> = board.ready;
-  // @ts-expect-error the adapter is required
+  // Without an adapter, the board reads the server's own.
   createBoard({ cluster: { nodeName: "edge-2" } });
+  createBoard({ cluster: {} });
+  // @ts-expect-error the adapter needs publish, subscribe and unsubscribe
+  createBoard({ cluster: { adapter: { publish: adapter.publish } } });
   // @ts-expect-error the node name is a string
   createBoard({ cluster: { adapter, nodeName: 2 } });
   const node: string | undefined = record.node;
   const remote: boolean | undefined = record.remote;
   const info: ClusterInfo = {
     node: "core-1",
+    listening: true,
     duplicateNodeName: false,
     nodes: [],
   };

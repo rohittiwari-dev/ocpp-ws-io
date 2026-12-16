@@ -115,6 +115,7 @@ export {
   type ConnectionMiddleware,
   type ConnectionOf,
   ConnectionState,
+  type DisconnectClientOptions,
   type DuplicateConnectionPolicy,
   type EventAdapterInterface,
   type HandlerContext,

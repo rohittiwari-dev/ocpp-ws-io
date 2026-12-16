@@ -74,3 +74,13 @@ export interface CloseOptions {
    */
   timeoutMs?: number;
 }
+
+/**
+ * How `server.disconnectClient()` closes a charger's connection, on this node
+ * or on the node that holds it. Each field means what it means for
+ * `close()`.
+ */
+export type DisconnectClientOptions = Pick<
+  CloseOptions,
+  "code" | "reason" | "awaitPending" | "force" | "timeoutMs"
+>;

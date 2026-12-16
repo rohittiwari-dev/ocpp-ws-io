@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { hostname } from "node:os";
+import type { OCPPServer } from "ocpp-ws-io";
 import { jsonValue } from "./plugin.js";
 import type {
   BoardClusterOptions,
@@ -20,6 +21,8 @@ const MAX_NODES = 256;
 const MAX_CHARGERS_PER_NODE = 50_000;
 const MAX_TEXT = 256;
 const MAX_SECURITY_PROFILE = 3;
+
+type RosterAdapter = NonNullable<BoardClusterOptions["adapter"]>;
 
 /** What a board tells the others about one of its chargers. */
 type RosterCharger = Pick<
@@ -91,12 +94,9 @@ interface SharedRoster {
  * `unsubscribe(channel)` drops every listener on a channel, so a board that
  * left would silence the others.
  */
-const sharedRosters = new WeakMap<ClusterSettings["adapter"], SharedRoster>();
+const sharedRosters = new WeakMap<RosterAdapter, SharedRoster>();
 
-async function subscribeShared(
-  adapter: ClusterSettings["adapter"],
-  shared: SharedRoster,
-) {
+async function subscribeShared(adapter: RosterAdapter, shared: SharedRoster) {
   try {
     await adapter.subscribe(CHANNEL, (data) =>
       shared.handlers.forEach((handler) => handler(data)),
@@ -108,10 +108,7 @@ async function subscribeShared(
   }
 }
 
-async function joinRoster(
-  adapter: ClusterSettings["adapter"],
-  handler: RosterHandler,
-) {
+async function joinRoster(adapter: RosterAdapter, handler: RosterHandler) {
   const existing = sharedRosters.get(adapter);
   const shared = existing ?? {
     handlers: new Set<RosterHandler>(),
@@ -127,10 +124,7 @@ async function joinRoster(
   return joined;
 }
 
-async function leaveRoster(
-  adapter: ClusterSettings["adapter"],
-  handler: RosterHandler,
-) {
+async function leaveRoster(adapter: RosterAdapter, handler: RosterHandler) {
   const shared = sharedRosters.get(adapter);
   if (!shared?.handlers.delete(handler) || shared.handlers.size > 0) return;
   sharedRosters.delete(adapter);
@@ -192,15 +186,43 @@ function toRoster(record: ConnectionRecord): RosterCharger {
  * that recorded them.
  */
 export interface ClusterSettings {
-  adapter: BoardClusterOptions["adapter"];
+  /** The adapter to listen on now, or null while there is none. */
+  adapter: () => RosterAdapter | null;
   node: string;
   heartbeatMs: number;
   onError: (error: Error) => void;
 }
 
+/** The server's adapter; `adapter` is absent before ocpp-ws-io 3.2.1. */
+type ServerWithAdapter = Partial<Pick<OCPPServer, "adapter">>;
+
+/** Reads the adapter of the server the board is plugged into, each time. */
+function serverAdapter(
+  server: () => ServerWithAdapter | undefined,
+  onError: (error: Error) => void,
+) {
+  let warned = false;
+  return (): RosterAdapter | null => {
+    const current = server();
+    if (!current) return null;
+    if (!("adapter" in current)) {
+      if (!warned)
+        onError(
+          new Error(
+            "ocpp-ws-board: cluster without an adapter reads server.adapter, which needs ocpp-ws-io 3.2.1 or later. Upgrade ocpp-ws-io, or pass cluster.adapter.",
+          ),
+        );
+      warned = true;
+      return null;
+    }
+    return current.adapter ?? null;
+  };
+}
+
 /** Checks `cluster` before the board starts anything, so a bad option leaves nothing running. */
 export function readClusterOptions(
   options: BoardClusterOptions,
+  server: () => ServerWithAdapter | undefined,
 ): ClusterSettings {
   const { adapter } = options;
   const methods = [
@@ -208,7 +230,10 @@ export function readClusterOptions(
     adapter?.subscribe,
     adapter?.unsubscribe,
   ] as const;
-  if (!methods.every((method) => typeof method === "function"))
+  if (
+    adapter !== undefined &&
+    !methods.every((method) => typeof method === "function")
+  )
     throw new TypeError(
       "cluster.adapter needs publish, subscribe and unsubscribe functions",
     );
@@ -224,11 +249,16 @@ export function readClusterOptions(
     );
   const onError =
     options.onError ?? ((error: Error) => console.warn(error.message));
-  return { adapter, node, heartbeatMs, onError };
+  return {
+    adapter: adapter ? () => adapter : serverAdapter(server, onError),
+    node,
+    heartbeatMs,
+    onError,
+  };
 }
 
 export function createClusterRoster(
-  { adapter, node, heartbeatMs, onError }: ClusterSettings,
+  { adapter: currentAdapter, node, heartbeatMs, onError }: ClusterSettings,
   localChargers: () => Promise<ConnectionRecord[]>,
 ) {
   const nodes = new Map<string, RemoteNode>();
@@ -236,12 +266,16 @@ export function createClusterRoster(
   const instance = randomUUID();
   /** Other boards using this board's name, by instance, with when each was last heard. */
   const namesakes = new Map<string, number>();
-  let subscribed = false;
+  /** The adapter this board listens on, or null while it has none. */
+  let joined: RosterAdapter | null = null;
+  let following: Promise<void> | null = null;
   let closed = false;
 
   async function send(message: RosterBody) {
     // A heartbeat still running when the board closed must not follow its goodbye.
     if (closed && message.type !== "bye") return;
+    const adapter = joined;
+    if (!adapter) return;
     try {
       await adapter.publish(CHANNEL, {
         v: VERSION,
@@ -330,18 +364,48 @@ export function createClusterRoster(
       .forEach(([other]) => namesakes.delete(other));
   }
 
-  async function start() {
-    if (subscribed || closed) return;
-    subscribed = await joinRoster(adapter, receive);
-    if (!subscribed) return;
+  /** Announces on the current adapter, moving to it first when it changed. */
+  async function step() {
+    if (closed) return;
+    const adapter = currentAdapter();
+    if (adapter && adapter === joined) {
+      await announce();
+      return;
+    }
+    const left = joined;
+    joined = null;
+    // The boards heard so far were heard on the adapter being left.
+    nodes.clear();
+    namesakes.clear();
+    if (left) await leaveRoster(left, receive);
+    if (!adapter || closed || !(await joinRoster(adapter, receive))) return;
+    if (closed) {
+      await leaveRoster(adapter, receive);
+      return;
+    }
+    joined = adapter;
     await send({ type: "hello" });
     await announce();
   }
 
-  const ready = start();
+  async function followOnce() {
+    try {
+      await step();
+    } finally {
+      following = null;
+    }
+  }
+
+  /** One step at a time: a slow adapter never has two joins in flight. */
+  function follow() {
+    following ??= followOnce();
+    return following;
+  }
+
+  const ready = follow();
   const timer = setInterval(() => {
     sweep();
-    void (subscribed ? announce() : start());
+    void follow();
   }, heartbeatMs);
   timer.unref();
 
@@ -415,6 +479,7 @@ export function createClusterRoster(
       sweep();
       return {
         node,
+        listening: joined !== null,
         duplicateNodeName: namesakes.size > 0,
         nodes: [...nodes].map(([name, entry]) => ({
           node: name,
@@ -425,11 +490,14 @@ export function createClusterRoster(
     },
     /** Tells the other boards this one is leaving, then stops listening. */
     async close() {
+      // An announce in flight is not waited for: a slow store must not hold up
+      // cleanup. A join in flight sees `closed` and leaves again.
       closed = true;
       clearInterval(timer);
-      await ready;
+      const adapter = joined;
       await send({ type: "bye" });
-      if (subscribed) await leaveRoster(adapter, receive);
+      joined = null;
+      if (adapter) await leaveRoster(adapter, receive);
       nodes.clear();
       namesakes.clear();
     },

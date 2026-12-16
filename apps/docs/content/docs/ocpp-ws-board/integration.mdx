@@ -400,7 +400,7 @@ fastify.register(fastifyHttpProxy, {
 
 ```typescript
 interface BoardClusterOptions {
-  adapter: EventAdapterInterface; // the adapter passed to server.setAdapter(); the board uses publish, subscribe and unsubscribe
+  adapter?: EventAdapterInterface; // Default: the server's own, server.adapter (ocpp-ws-io 3.2.1+), followed across setAdapter(); the board uses publish, subscribe and unsubscribe
   nodeName?: string;              // Default: `${hostname}:${pid}`; 1 to 256 characters, one per board
   heartbeatMs?: number;           // Default: 15000; at least 1000
   onError?: (error: Error) => void; // Default: console.warn; called once per other board using this nodeName

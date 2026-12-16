@@ -653,6 +653,25 @@ It resolves with a `BroadcastBatchResult` that puts each identity in one list:
 
 Each adapter step (the presence lookup, then the publish) waits at most `options.timeoutMs`, or `callTimeoutMs` without it. A step that fails or runs over puts the identities it was for under `failed`, with its error, and the promise still resolves: the chargers on this node already have the call, and the result says so. `broadcast()` waits as long for its publish, then resolves with `remotePublished: false`, and `publish()` rejects with a `TimeoutError`.
 
+#### `disconnectClient(identity, options?)`
+
+Closes a charger's connection, on this node or, with an adapter, on the node that holds it. `options` takes `code`, `reason`, `awaitPending`, `force` and `timeoutMs`, which mean what they mean for `close()`.
+
+```typescript
+const closed = await server.disconnectClient('CP-001', {
+	code: 4001,
+	reason: 'Maintenance',
+	awaitPending: false,
+	timeoutMs: 5000,
+});
+// true: a connection was closed. false: no node holds one.
+```
+
+- It resolves `true` once the connection is closed, and `false` when no node holds one.
+- The node that holds the charger closes it. The call rejects with a `TimeoutError` when that node does not answer within `options.timeoutMs` (else `callTimeoutMs`) plus `remoteCallGraceMs`, and with that node's error when the close fails there. `close()` rejects a call still waiting.
+- `force: true` drops the socket without a close frame, so the charger sees 1006 and never gets `code` or `reason`. To send them and still bound the wait, pass `awaitPending: false` with `timeoutMs`.
+- Every node needs ocpp-ws-io 3.2.1 or later. An older node that holds the charger answers that it is not found, and the call rejects.
+
 #### `stats()`
 
 Returns instantaneous observability metrics about the server's local node status. This is deeply integrated with standard Node.js internals to supply immediate health checks for Prometheus and Loki collection.
@@ -688,6 +707,10 @@ The server's logger: the one `logging` configures, with `component: "OCPPServer"
 ```typescript
 server.log.warn('Unrecognized protocol attempted', { requested: 'ocpp1.5' });
 ```
+
+#### `adapter`
+
+The adapter given to `setAdapter()`, or `null` before it and after `close()`, which detaches it. Read-only: change it with `setAdapter()`.
 
 ## Protocol Constants
 

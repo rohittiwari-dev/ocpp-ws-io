@@ -478,8 +478,8 @@ export default function ConnectionPage() {
                 <IconAlertTriangle size={15} style={{ marginRight: 8 }} />
                 Inspect diagnostics & errors
               </DropdownMenuItem>
-              {canOperate && !connection?.remote && <DropdownMenuSeparator />}
-              {canOperate && !connection?.remote && (
+              {canOperate && <DropdownMenuSeparator />}
+              {canOperate && (
                 <DropdownMenuItem
                   disabled={connection?.status !== "online" || busy}
                   onClick={() => setConfirmation("disconnect")}
@@ -598,8 +598,9 @@ export default function ConnectionPage() {
       {connection?.remote && (
         <p className="remote-node-note" role="note">
           Connected to node <strong>{connection.node}</strong>. Its messages,
-          meters and events are on that node's board. Commands sent from here
-          reach the charger through the cluster.
+          meters and events are on that node's board. Commands and Disconnect
+          sent from here reach the charger through the cluster. Its records can
+          be removed only on that node's board.
         </p>
       )}
 
@@ -859,9 +860,9 @@ export default function ConnectionPage() {
                         lineHeight: 1.5,
                       }}
                     >
-                      Disconnect safely terminates the local socket connection.
-                      Physical chargers automatically initiate reconnect
-                      according to internal timers.
+                      Disconnect closes the charger's connection, on whichever
+                      node holds it. Physical chargers reconnect on their own
+                      retry timers.
                     </p>
 
                     <div
@@ -886,20 +887,22 @@ export default function ConnectionPage() {
                         <span>Disconnect active socket</span>
                       </button>
 
-                      <button
-                        className="button danger"
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          justifyContent: "center",
-                          gap: "8px",
-                        }}
-                        disabled={busy}
-                        onClick={() => setConfirmation("purge")}
-                      >
-                        <IconTrash size={16} />
-                        <span>Remove charger records</span>
-                      </button>
+                      {!connection.remote && (
+                        <button
+                          className="button danger"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "8px",
+                          }}
+                          disabled={busy}
+                          onClick={() => setConfirmation("purge")}
+                        >
+                          <IconTrash size={16} />
+                          <span>Remove charger records</span>
+                        </button>
+                      )}
 
                       <Link
                         className="button"

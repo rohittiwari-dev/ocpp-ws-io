@@ -26,7 +26,12 @@ export type {
   ConnectionMiddleware,
   RoutePattern,
 } from "./auth.js";
-export type { CallOptions, CloseOptions, NoReplyCallOptions } from "./calls.js";
+export type {
+  CallOptions,
+  CloseOptions,
+  DisconnectClientOptions,
+  NoReplyCallOptions,
+} from "./calls.js";
 export type { ClientOptions } from "./client.js";
 export type { ConnectionOf } from "./connection.js";
 export type {

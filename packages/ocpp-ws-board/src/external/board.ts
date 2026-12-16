@@ -93,12 +93,21 @@ const OCPP_ACTION = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
 const MAX_UTC_OFFSET_MINUTES = 840;
 /** Messages read for a charger's meters when the store reports no limit: the default store's size. */
 const DEFAULT_METER_SCAN = 10_000;
+/**
+ * How the board closes a charger: the close frame goes out at once, so the
+ * charger gets the code and reason, and a peer that never answers it is
+ * dropped after the timeout.
+ */
+const OPERATOR_CLOSE_TIMEOUT_MS = 5000;
+const NORMAL_CLOSURE = 1000;
+const HTTP_CONFLICT = 409;
+const HTTP_BAD_GATEWAY = 502;
 /** The user when the board runs without auth (`mode: "none"`). */
 const LOCAL_OPERATOR: BoardUser = { name: "Local operator", role: "operator" };
 
 export function createBoard(options: BoardOptions = {}) {
   const clusterSettings = options.cluster
-    ? readClusterOptions(options.cluster)
+    ? readClusterOptions(options.cluster, () => plugin.serverRef)
     : null;
   const basePath = normalizeBasePath(options.basePath);
   const store = !options.store
@@ -140,15 +149,17 @@ export function createBoard(options: BoardOptions = {}) {
     }
   }, 2000);
   telemetryInterval.unref();
-  const cluster = clusterSettings
-    ? createClusterRoster(clusterSettings, async () => store.getConnections())
-    : null;
+  // The callbacks run once a server has the plugin, after createBoard returns.
   const plugin = createBoardPlugin(store, {
     onMessage: (message) => messageBroker.emit("message", message),
     onSecurityEvent: (event) => securityBroker.emit("security", event),
     onConnection: (record) => cluster?.up(record),
     onDisconnect: (identity) => cluster?.down(identity),
   });
+  // After the plugin: the roster reads plugin.serverRef as it starts.
+  const cluster = clusterSettings
+    ? createClusterRoster(clusterSettings, async () => store.getConnections())
+    : null;
   const adapterHealth = createAdapterHealth(async () => {
     const server = plugin.serverRef;
     return server ? jsonValue(await server.adapterMetrics()) : null;
@@ -290,19 +301,53 @@ export function createBoard(options: BoardOptions = {}) {
   async function closeClient(identity: string, reason: string) {
     const client = plugin.serverRef?.getLocalClient(identity);
     if (!client) return false;
-    await client.close({ code: 1000, reason, force: true });
+    await client.close({
+      code: NORMAL_CLOSURE,
+      reason,
+      awaitPending: false,
+      timeoutMs: OPERATOR_CLOSE_TIMEOUT_MS,
+    });
     await plugin.flush();
     return true;
   }
+  /**
+   * Closes the charger's connection on whichever node holds it. Before
+   * ocpp-ws-io 3.2.1 the server has no disconnectClient, and only a charger
+   * on this node can be closed.
+   */
+  async function disconnectAnywhere(identity: string, reason: string) {
+    const server = plugin.serverRef;
+    if (!server?.disconnectClient) return closeClient(identity, reason);
+    const closed = await server.disconnectClient(identity, {
+      code: NORMAL_CLOSURE,
+      reason,
+      awaitPending: false,
+      timeoutMs: OPERATOR_CLOSE_TIMEOUT_MS,
+    });
+    if (closed) await plugin.flush();
+    return closed;
+  }
   app.post("/api/connections/:identity/disconnect", operatorOnly, async (c) => {
     const identity = c.req.param("identity");
-    if (!(await closeClient(identity, "Board operator disconnect")))
+    try {
+      if (!(await disconnectAnywhere(identity, "Board operator disconnect")))
+        return c.json(
+          {
+            error: cluster
+              ? "Station is not connected to any node"
+              : "Station is not connected on this node",
+          },
+          HTTP_CONFLICT,
+        );
+    } catch (error: unknown) {
+      const failure = error instanceof Error ? error : new Error(String(error));
       return c.json(
         {
-          error: "No local connection. Remote-node disconnect is unavailable.",
+          error: `The node holding the station did not close it: ${failure.message}`,
         },
-        409,
+        HTTP_BAD_GATEWAY,
       );
+    }
     return c.json({ success: true, disconnected: true });
   });
   app.post("/api/connections/:identity/reconnect", operatorOnly, (c) =>

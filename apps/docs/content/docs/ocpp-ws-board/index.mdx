@@ -371,7 +371,7 @@ const board = createBoard({
 
 ### See every node of a cluster
 
-In a cluster, each process holds its own chargers, and a board lists only the chargers of the process it runs in. Give each board the cluster adapter as `cluster.adapter`, and every board lists the chargers of every node:
+In a cluster, each process holds its own chargers, and a board lists only the chargers of the process it runs in. Set `cluster`, and every board lists the chargers of every node. The board talks over the server's own adapter, `server.adapter` (ocpp-ws-io 3.2.1 or later), and follows it when `setAdapter()` replaces it:
 
 ```typescript
 import { OCPPServer } from "ocpp-ws-io";
@@ -383,18 +383,20 @@ await server.setAdapter(adapter);
 
 const board = createBoard({
   cluster: {
-    adapter, // the adapter passed to server.setAdapter()
     nodeName: process.env.HOSTNAME, // the Node column; default `${hostname}:${pid}`
   },
 });
 server.plugin(board.plugin);
 ```
 
+Pass `cluster.adapter` to talk over another adapter, or with ocpp-ws-io before 3.2.1, which has no `server.adapter`. Without either, the board reports it once through `cluster.onError`. Settings shows "Waiting for the server's cluster adapter" while the server has none.
+
 Each board announces its online chargers on the adapter's `ocpp-ws-board:roster` channel every `heartbeatMs` (15000 by default, at least 1000), and each connect and disconnect as it happens.
 
 - **The chargers page gains a Node column.** A charger on another node is listed online, with that node's name.
 - **Commands reach chargers on any node.** The Command Center sends through `server.sendToClient`, which routes the call to the node that holds the charger and returns its answer. This needs the server to use the same adapter.
-- **Disconnect and Remove stay on the charger's own node.** The board hides them for a charger on another node.
+- **Disconnect reaches chargers on any node.** It goes through `server.disconnectClient` (ocpp-ws-io 3.2.1 or later). The node that holds the charger closes the connection with code 1000 and the reason "Board operator disconnect".
+- **Remove stays on the charger's own node,** where its records are. The board hides it for a charger on another node.
 - **Each board keeps its own history.** Messages, meters, events and commands stay with the board that recorded them. A charger on another node shows a note naming its node.
 - **A node that stops announcing is dropped** after three missed announcements, and at once when its board's `cleanup()` runs.
 - **Give each board its own `nodeName`.** Two boards with one name do not list each other's chargers. Each reports the clash once through `cluster.onError` (`console.warn` by default), and its Settings page shows it.

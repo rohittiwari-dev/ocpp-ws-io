@@ -2176,13 +2176,6 @@ test("P8: each board lists the chargers of every node and commands reach them", 
   });
   assert.equal(wrongProtocol.status, 409);
 
-  const disconnect = await jsonRequest(
-    a.board,
-    "/api/connections/CP-B/disconnect",
-    {},
-  );
-  assert.equal(disconnect.status, 409);
-
   const info = await (await a.board.app.request("/api/server")).json();
   assert.equal(info.cluster.node, "node-a");
   assert.deepEqual(
@@ -2331,6 +2324,165 @@ test("P8: a board that leaves announces nothing after its goodbye", async (t) =>
   await new Promise((resolve) => setTimeout(resolve, 50));
   const info = await (await a.board.app.request("/api/server")).json();
   assert.deepEqual(info.cluster.nodes, []);
+});
+
+/** Polls until the predicate holds, for up to `ms` (heartbeats take a second). */
+async function until(predicate, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (await predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  throw new Error("Condition did not become true");
+}
+
+const clusterInfo = async (board) =>
+  (await (await board.app.request("/api/server")).json()).cluster;
+
+test("P8e: Disconnect reaches a charger on another node", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  const remote = await chargerAt(t, b.endpoint, "CP-B");
+  const closed = new Promise((resolve) => remote.once("close", resolve));
+  await waitFor(async () => (await listed(a.board, "CP-B"))?.remote === true);
+
+  const disconnect = await jsonRequest(
+    a.board,
+    "/api/connections/CP-B/disconnect",
+    {},
+  );
+  assert.equal(disconnect.status, 200);
+  assert.deepEqual(await disconnect.json(), {
+    success: true,
+    disconnected: true,
+  });
+  assert.deepEqual(await closed, {
+    code: 1000,
+    reason: "Board operator disconnect",
+  });
+  await waitFor(
+    async () => (await listed(b.board, "CP-B"))?.status === "offline",
+  );
+  await waitFor(async () => (await listed(a.board, "CP-B")) === undefined);
+
+  const again = await jsonRequest(
+    a.board,
+    "/api/connections/CP-B/disconnect",
+    {},
+  );
+  assert.equal(again.status, 409);
+  assert.match((await again.json()).error, /not connected to any node/);
+  const purge = await jsonRequest(a.board, "/api/connections/CP-B/purge", {});
+  assert.equal(purge.status, 404);
+
+  const stuck = await chargerAt(t, b.endpoint, "CP-STUCK");
+  assert.ok(stuck);
+  await waitFor(
+    async () => (await listed(a.board, "CP-STUCK"))?.remote === true,
+  );
+  // Seam: the owning node failing to answer is the server's to report.
+  a.server.disconnectClient = async () => {
+    throw new Error("Remote disconnect timed out");
+  };
+  const failed = await jsonRequest(
+    a.board,
+    "/api/connections/CP-STUCK/disconnect",
+    {},
+  );
+  assert.equal(failed.status, 502);
+  assert.match(
+    (await failed.json()).error,
+    /did not close it: Remote disconnect timed out/,
+  );
+});
+
+test("P8f: a cluster without an adapter follows the server's adapter", async (t) => {
+  const nodes = await Promise.all(
+    ["node-a", "node-b"].map(async (nodeName) => {
+      const board = createBoard({
+        auth: { mode: "none" },
+        cluster: { nodeName, heartbeatMs: 1000 },
+      });
+      const server = new OCPPServer({
+        protocols: ["ocpp1.6"],
+        logging: false,
+        pingIntervalMs: 0,
+      });
+      server.plugin(board.plugin);
+      const http = await server.listen(0);
+      t.after(async () => {
+        await server.close({ force: true });
+        await board.cleanup();
+      });
+      return {
+        board,
+        server,
+        endpoint: `ws://127.0.0.1:${http.address().port}`,
+      };
+    }),
+  );
+  const [a, b] = nodes;
+  assert.equal((await clusterInfo(a.board)).listening, false);
+
+  const first = new InMemoryAdapter();
+  await a.server.setAdapter(first);
+  await b.server.setAdapter(first);
+  await chargerAt(t, b.endpoint, "CP-B");
+  await until(
+    async () => (await listed(a.board, "CP-B"))?.node === "node-b",
+    3000,
+  );
+  assert.equal((await clusterInfo(a.board)).listening, true);
+
+  const second = new InMemoryAdapter();
+  await a.server.setAdapter(second);
+  await b.server.setAdapter(second);
+  await until(async () => {
+    await first.publish("ocpp-ws-board:roster", {
+      v: 1,
+      node: "old-adapter",
+      instance: "old-run",
+      type: "up",
+      charger: {
+        identity: "CP-OLD",
+        protocol: "ocpp1.6",
+        remoteAddress: "",
+        connectedAt: "2026-01-01T00:00:00.000Z",
+        securityProfile: 0,
+      },
+    });
+    const info = await clusterInfo(a.board);
+    return info.nodes.length === 1 && info.nodes[0].node === "node-b";
+  }, 3000);
+  assert.equal((await listed(a.board, "CP-B"))?.node, "node-b");
+  assert.equal(await listed(a.board, "CP-OLD"), undefined);
+
+  await a.server.close({ force: true });
+  await until(
+    async () => (await clusterInfo(a.board)).listening === false,
+    3000,
+  );
+});
+
+test("P8f: before ocpp-ws-io 3.2.1 a cluster without an adapter says so once", async (t) => {
+  const errors = [];
+  const board = createBoard({
+    auth: { mode: "none" },
+    cluster: {
+      nodeName: "old-server",
+      heartbeatMs: 1000,
+      onError: (error) => errors.push(error.message),
+    },
+  });
+  t.after(() => board.cleanup());
+  // Seam: a 3.2.0 server, which has no adapter getter.
+  board.plugin.onInit({});
+  await until(() => errors.length > 0, 3000);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.deepEqual(errors, [
+    "ocpp-ws-board: cluster without an adapter reads server.adapter, which needs ocpp-ws-io 3.2.1 or later. Upgrade ocpp-ws-io, or pass cluster.adapter.",
+  ]);
 });
 
 test("P8: cluster options are checked", () => {

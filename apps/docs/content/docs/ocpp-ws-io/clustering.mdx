@@ -73,6 +73,17 @@ When you use `server.safeSendToClient()`, the adapter:
 await server.safeSendToClient("CP001", "ocpp1.6", "Reset", { type: "Hard" });
 ```
 
+### Closing a connection on any node (`disconnectClient`)
+
+`server.disconnectClient(identity, options?)` closes a charger's connection wherever it is. The node that holds it closes it with the `code` and `reason` given and answers when the socket is closed. The call resolves `true`, or `false` when no node holds the charger. Every node needs ocpp-ws-io 3.2.1 or later. See the [API reference](/docs/ocpp-ws-io/api-reference#disconnectclientidentity-options).
+
+```typescript
+// Works from ANY node in the cluster
+await server.disconnectClient("CP001", { reason: "Maintenance", awaitPending: false, timeoutMs: 5000 });
+```
+
+`server.adapter` returns the adapter passed to `setAdapter()`, so code that needs it, such as the board's cluster view, can read it from the server.
+
 ### Reliability & Rehydration
 
 A node reads its stream from the newest entry there when it subscribes. An adapter swapped in with `setAdapter()` therefore never handles an entry the previous one already read. Each server process picks a new node ID when it starts, so a restarted node reads a new, empty stream. Entries left in the old stream are not read by any node, and the key expires `streamTtlSeconds` after the last write. There are no consumer groups.

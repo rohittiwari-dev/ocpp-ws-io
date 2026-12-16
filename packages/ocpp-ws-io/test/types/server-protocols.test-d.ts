@@ -1,4 +1,5 @@
 import { expectTypeOf } from "vitest";
+import type { EventAdapterInterface } from "../../src/types/index.js";
 import {
   combineAuth,
   createPlugin,
@@ -214,4 +215,12 @@ export function plainServerAsBefore() {
     expectTypeOf(c).toEqualTypeOf<OCPPServerClient>();
     c.handle("ocpp1.6", "Heartbeat", () => ({ currentTime: "" }));
   });
+}
+
+// P8f: the adapter is readable, and only through setAdapter can it change.
+{
+  const server = new OCPPServer({ protocols: ["ocpp1.6"] });
+  expectTypeOf(server.adapter).toEqualTypeOf<EventAdapterInterface | null>();
+  // @ts-expect-error read-only: use setAdapter()
+  server.adapter = null;
 }

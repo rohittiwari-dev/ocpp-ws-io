@@ -10,6 +10,8 @@ Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1
 
 ### Added
 
+- **`server.disconnectClient(identity, options?)` closes a charger's connection on any node.** A charger on this node is closed directly. With an adapter, a charger on another node is closed by that node, which answers once the socket is closed. It resolves `true`, or `false` when no node holds the charger, and rejects with a `TimeoutError` when the owning node does not answer within `timeoutMs` (else `callTimeoutMs`) plus `remoteCallGraceMs`. `options` takes `code`, `reason`, `awaitPending`, `force` and `timeoutMs`, typed as the new `DisconnectClientOptions`. Every node needs 3.2.1: an older node that holds the charger answers that it is not found.
+- **`server.adapter`.** A read-only getter for the adapter passed to `setAdapter()`, or `null` before it and after `close()` detaches it.
 - **`Validator.check()` and `Validator.schemaFor()`.** `check(schemaId, params)` returns every problem a payload has against its schema as a `ValidationIssue`: a JSON Pointer `path` to the field, the schema `keyword`, a `message` that names the allowed values for an enum, and the `errorCode` a CALLERROR carries in that version. It never throws. `schemaFor(schemaId)` returns a copy of a registered schema. Both take the ids strict mode uses, `urn:<Action>.req` and `urn:<Action>.conf`, and work on the validators `getStandardValidator()` and `createValidator()` return. `validate()` is unchanged. The ocpp-ws-board Command Center uses them to check a payload field by field before it is sent.
 
 ### Fixed

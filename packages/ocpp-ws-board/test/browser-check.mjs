@@ -595,8 +595,8 @@ try {
     await page
       .getByRole("button", { name: "Disconnect Depot-21", exact: true })
       .count(),
-    0,
-    "no Disconnect for a charger on another node",
+    1,
+    "a charger on another node has Disconnect",
   );
   await page.getByLabel("Search chargers or IP address...").fill("Harbor-01");
   assert.match(
@@ -646,9 +646,29 @@ try {
     path: new URL("cluster-chargers.png", directory).pathname.slice(1),
     clip: { x: 240, y: 0, width: 1200, height: 520 },
   });
+  const depotClosed = new Promise((resolve) =>
+    fixture.depot.once("close", resolve),
+  );
+  await page
+    .getByRole("button", { name: "Disconnect Depot-21", exact: true })
+    .click();
+  await page
+    .getByText("Charger Depot-21 disconnected successfully.", { exact: true })
+    .waitFor();
+  assert.deepEqual(await depotClosed, {
+    code: 1000,
+    reason: "Board operator disconnect",
+  });
+  await waitUntil(
+    async () =>
+      (await page
+        .locator("tbody tr")
+        .filter({ hasText: "Depot-21" })
+        .count()) === 0,
+  );
   console.log("check", checks.length + 1);
   checks.push(
-    "Cluster: a charger on another node is listed with its node, has no Disconnect, shows the node note, takes a command from this board, and Settings names the nodes",
+    "Cluster: a charger on another node is listed with its node, shows the node note, takes a command and a Disconnect from this board, and Settings names the nodes",
   );
   await page.goto(`${fixture.url}/overview`);
   const overviewCommand = page.getByTitle("Send command to charger").first();
