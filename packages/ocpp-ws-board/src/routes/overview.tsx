@@ -12,6 +12,7 @@ import {
   IconShieldExclamation,
   IconTerminal2,
 } from "@tabler/icons-react";
+
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { TrafficTable } from "@/components/traffic-table";
@@ -26,6 +27,7 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { duration } from "@/lib/export";
+import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord, OverviewStats } from "@/types";
 
 export default function OverviewPage() {
@@ -214,21 +216,18 @@ export default function OverviewPage() {
               <IconServer size={16} className="text-lavender" />
               <span>Board uptime</span>
             </div>
-            <span className="telemetry-kpi-tag tag-mint">Stable</span>
           </div>
           <div className="overview-kpi-card-body">
             <span className="overview-kpi-card-value text-xl">
               {data ? duration(data.uptimeSeconds) : "—"}
             </span>
           </div>
-          <div className="overview-progress-track">
-            <div
-              className="overview-progress-bar bar-lavender"
-              style={{ width: "100%" }}
-            />
-          </div>
           <div className="overview-kpi-card-footer">
-            <span>Zero downtime recorded</span>
+            <span>
+              {data
+                ? `Since ${new Date(Date.now() - data.uptimeSeconds * 1000).toLocaleTimeString()}`
+                : "—"}
+            </span>
             <Link to="/diagnostics?tab=system" className="overview-kpi-link">
               View lifecycle <IconArrowRight size={13} />
             </Link>
@@ -392,7 +391,7 @@ export default function OverviewPage() {
                               : "rose"
                         }
                       >
-                        {station.status}
+                        {sentenceCase(station.status)}
                       </Status>
                     </td>
                     <td>

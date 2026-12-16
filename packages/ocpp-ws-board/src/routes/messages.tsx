@@ -29,7 +29,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -41,6 +41,7 @@ import {
 import { useResource } from "@/hooks/use-resource";
 import { time } from "@/lib/export";
 import { useSSE } from "@/lib/sse";
+import { MESSAGE_COLUMNS } from "@/lib/tabular";
 import type { CorrelatedExchange, StoredMessage } from "@/types";
 
 type ViewMode = "all" | "exchanges" | "errors" | "chargers";
@@ -146,6 +147,13 @@ export default function MessagesPage() {
     }
     return Array.from(set).sort();
   }, [allMessages]);
+  const actionItems = useMemo(
+    () => ({
+      all: "All actions",
+      ...Object.fromEntries(actionOptions.map((act) => [act, act])),
+    }),
+    [actionOptions],
+  );
 
   // Apply filters
   const filteredMessages = useMemo(() => {
@@ -441,7 +449,11 @@ export default function MessagesPage() {
           )}
         </button>
         <Refresh onClick={resource.refresh} />
-        <Export data={filteredMessages} name="messages" />
+        <ExportRows
+          rows={filteredMessages}
+          name="messages"
+          columns={MESSAGE_COLUMNS}
+        />
       </PageHeading>
 
       <Feedback {...resource} retry={resource.refresh} />
@@ -639,6 +651,7 @@ export default function MessagesPage() {
 
           {/* Direction Filter */}
           <Select
+            items={DIRECTION_OPTIONS}
             value={direction || "all"}
             onValueChange={(val) => {
               setDirection(val === "all" ? "" : (val ?? ""));
@@ -649,7 +662,7 @@ export default function MessagesPage() {
               className="w-36 text-xs"
               aria-label="Message direction"
             >
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(DIRECTION_OPTIONS).map(([k, label]) => (
@@ -662,6 +675,7 @@ export default function MessagesPage() {
 
           {/* Message Type Filter */}
           <Select
+            items={MESSAGE_TYPE_OPTIONS}
             value={type || "all"}
             onValueChange={(val) => {
               setType(val === "all" ? "" : (val ?? ""));
@@ -669,7 +683,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-34 text-xs" aria-label="Message type">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(MESSAGE_TYPE_OPTIONS).map(([k, label]) => (
@@ -682,6 +696,7 @@ export default function MessagesPage() {
 
           {/* Protocol Filter */}
           <Select
+            items={PROTOCOL_OPTIONS}
             value={protocol || "all"}
             onValueChange={(val) => {
               setProtocol(val === "all" ? "" : (val ?? ""));
@@ -689,7 +704,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-34 text-xs" aria-label="OCPP protocol">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(PROTOCOL_OPTIONS).map(([k, label]) => (
@@ -702,6 +717,7 @@ export default function MessagesPage() {
 
           {/* Action Filter */}
           <Select
+            items={actionItems}
             value={action || "all"}
             onValueChange={(val) => {
               setAction(val === "all" ? "" : (val ?? ""));
@@ -709,7 +725,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-42 text-xs" aria-label="OCPP action">
-              <SelectValue placeholder="All actions" className={"capitalize"} />
+              <SelectValue placeholder="All actions" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All actions</SelectItem>
@@ -723,6 +739,7 @@ export default function MessagesPage() {
 
           {/* Latency Threshold Filter */}
           <Select
+            items={LATENCY_OPTIONS}
             value={latencyMin || "all"}
             onValueChange={(val) => {
               setLatencyMin(val === "all" ? "" : (val ?? ""));
@@ -730,7 +747,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-32 text-xs" aria-label="Latency filter">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(LATENCY_OPTIONS).map(([k, label]) => (

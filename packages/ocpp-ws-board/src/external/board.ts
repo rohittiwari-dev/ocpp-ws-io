@@ -5,11 +5,20 @@ import { clearInterval, setInterval } from "node:timers";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { unchecked } from "ocpp-ws-io";
+import {
+  EXPORT_MEDIA_TYPES,
+  type ExportFormat,
+  encodeRows,
+  isExportFormat,
+  MESSAGE_COLUMNS,
+  SECURITY_EVENT_COLUMNS,
+} from "../lib/tabular.js";
 import type {
   BoardEnvironment,
   CommandRecord,
   CommandRequest,
 } from "../types/operations.js";
+import { createAdapterHealth } from "./adapter-health.js";
 import {
   clearSessionCookieHeader,
   createAuthLayer,
@@ -38,6 +47,25 @@ function isBoardStorageAdapter(
     typeof candidate.getMessages === "function"
   );
 }
+
+/** Rows one export may hold, whatever a custom store retains. */
+const EXPORT_ROW_LIMIT = 100_000;
+const EXPORT_FORMAT_ERROR = "format must be csv, ndjson or json";
+
+/** A download of encoded rows. CSV starts with a BOM so spreadsheets read UTF-8. */
+function attachment(format: ExportFormat, name: string, body: string) {
+  const date = new Date().toISOString().slice(0, 10);
+  return new Response(format === "csv" ? `\uFEFF${body}` : body, {
+    headers: {
+      "Content-Type": EXPORT_MEDIA_TYPES[format],
+      "Content-Disposition": `attachment; filename="${name}-${date}.${format}"`,
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
+/** Commands kept in the history; pending commands are never dropped. */
+const COMMAND_HISTORY_LIMIT = 200;
 
 /** `basePath` as the board uses it: `"/a/b"`, or `""` for the root. */
 export function normalizeBasePath(basePath: string | undefined): string {
@@ -77,6 +105,10 @@ export function createBoard(options: BoardOptions = {}) {
   const plugin = createBoardPlugin(store, {
     onMessage: (message) => messageBroker.emit("message", message),
     onSecurityEvent: (event) => securityBroker.emit("security", event),
+  });
+  const adapterHealth = createAdapterHealth(async () => {
+    const server = plugin.serverRef;
+    return server ? jsonValue(await server.adapterMetrics()) : null;
   });
   const app = new Hono<BoardEnvironment>();
   app.onError((error, c) =>
@@ -234,6 +266,22 @@ export function createBoard(options: BoardOptions = {}) {
       }),
     ),
   );
+  app.get("/api/messages/export", async (c) => {
+    const format = c.req.query("format") ?? "ndjson";
+    if (!isExportFormat(format))
+      return c.json({ error: EXPORT_FORMAT_ERROR }, 400);
+    const rows = await store.getMessages({
+      limit: EXPORT_ROW_LIMIT,
+      identity: c.req.query("identity"),
+      method: c.req.query("method"),
+      direction: c.req.query("direction"),
+    });
+    return attachment(
+      format,
+      "messages",
+      encodeRows(format, rows, MESSAGE_COLUMNS),
+    );
+  });
   app.get("/api/messages/stream", () => streamSSE(messageBroker));
   app.get("/api/telemetry", async (c) => c.json(await store.getTelemetry()));
   app.get("/api/telemetry/history", async (c) =>
@@ -251,6 +299,21 @@ export function createBoard(options: BoardOptions = {}) {
       totalCount: await store.getSecurityEventCount(),
     }),
   );
+  app.get("/api/security-events/export", async (c) => {
+    const format = c.req.query("format") ?? "ndjson";
+    if (!isExportFormat(format))
+      return c.json({ error: EXPORT_FORMAT_ERROR }, 400);
+    const rows = await store.getSecurityEvents({
+      limit: EXPORT_ROW_LIMIT,
+      category: c.req.query("category"),
+      identity: c.req.query("identity"),
+    });
+    return attachment(
+      format,
+      "security-events",
+      encodeRows(format, rows, SECURITY_EVENT_COLUMNS),
+    );
+  });
   app.get("/api/security-events/stream", () => streamSSE(securityBroker));
   app.get("/api/errors", async (c) =>
     c.json({
@@ -306,8 +369,15 @@ export function createBoard(options: BoardOptions = {}) {
         ),
       ],
       commandsEnabled: options.commandsEnabled !== false && Boolean(server),
+      retention: {
+        commands: COMMAND_HISTORY_LIMIT,
+        store: store.limits ?? null,
+      },
     });
   });
+  app.get("/api/adapter-health", async (c) =>
+    c.json(await adapterHealth.report()),
+  );
   app.get("/api/commands", (c) => c.json(commands));
   app.post("/api/commands", async (c) => {
     if (options.commandsEnabled === false)
@@ -373,7 +443,7 @@ export function createBoard(options: BoardOptions = {}) {
       operator: c.get("user").name,
     };
     commands.unshift(record);
-    if (commands.length > 200) {
+    if (commands.length > COMMAND_HISTORY_LIMIT) {
       const index = commands
         .map((entry) => entry.status !== "pending")
         .lastIndexOf(true);
@@ -463,6 +533,7 @@ export function createBoard(options: BoardOptions = {}) {
     proxyMiddleware: integrations.proxyMiddleware,
     cleanup: () => {
       integrations.cleanup();
+      adapterHealth.cleanup();
       auth.cleanup();
       clearInterval(telemetryInterval);
       messageBroker.close();

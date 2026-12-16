@@ -899,7 +899,6 @@ td:first-child:has(.star-button) {
   padding: 5px 9px;
   font-size: 12px;
   white-space: nowrap;
-  text-transform: capitalize;
   background: var(--muted);
   color: var(--muted-foreground);
 }
@@ -1331,6 +1330,10 @@ td:first-child:has(.star-button) {
   border: 1px solid color-mix(in srgb, var(--rose) 30%, transparent);
   color: var(--rose);
   font-size: 13px;
+}
+.message-error-callout > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
 }
 .message-error-callout strong {
   display: block;
@@ -3286,6 +3289,17 @@ td:first-child:has(.star-button) {
   font-weight: 700;
   color: var(--foreground);
 }
+.integration-metric-pill .metric-val.is-alert {
+  color: var(--rose);
+}
+.integration-sparkline {
+  color: var(--blue);
+}
+.integration-sparkline .sparkline {
+  display: block;
+  width: 100%;
+  height: 36px;
+}
 .integration-protocols-row {
   display: flex;
   align-items: center;
@@ -3308,16 +3322,12 @@ td:first-child:has(.star-button) {
   overflow: auto;
   max-height: 280px;
 }
+/* Columns stay wide enough for a 70-character snippet line at 11px. */
 .integration-snippets-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 540px), 1fr));
   gap: 16px;
   margin-top: 14px;
-}
-@media (max-width: 1100px) {
-  .integration-snippets-grid {
-    grid-template-columns: 1fr;
-  }
 }
 .integration-snippet-card {
   background: var(--card);

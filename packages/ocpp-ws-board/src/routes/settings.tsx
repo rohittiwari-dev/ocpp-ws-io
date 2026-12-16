@@ -20,7 +20,63 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { useAuth } from "@/lib/auth";
+import { plural } from "@/lib/utils";
 import type { ServerInfo } from "@/types/operations";
+
+interface RetentionRow {
+  name: string;
+  description: string;
+  limit: number | null;
+  unit: string;
+}
+
+/** Rows for the retention list, from the limits the server reports. */
+function retentionRows(retention: ServerInfo["retention"] | undefined) {
+  const store = retention?.store ?? null;
+  const rows: RetentionRow[] = [
+    {
+      name: "Messages",
+      description:
+        "OCPP CALL, CALLRESULT and CALLERROR frames, both directions.",
+      limit: store?.messages ?? null,
+      unit: "frames",
+    },
+    {
+      name: "Command history",
+      description:
+        "Commands sent from this board, with timing and responses. Pending commands are never dropped.",
+      limit: retention?.commands ?? null,
+      unit: "commands",
+    },
+    {
+      name: "Security events",
+      description:
+        "Authentication failures, rate limits, anomalies, protocol violations and policy rejections.",
+      limit: store?.securityEvents ?? null,
+      unit: "events",
+    },
+    {
+      name: "Errors",
+      description: "Validation failures, bad frames and handler exceptions.",
+      limit: store?.errors ?? null,
+      unit: "records",
+    },
+    {
+      name: "Server lifecycle events",
+      description:
+        "Evictions, backpressure, pong timeouts, reconfigures, shutdown and TLS updates.",
+      limit: store?.systemEvents ?? null,
+      unit: "events",
+    },
+    {
+      name: "Proxy translations",
+      description: "Frames translated by a connected protocol proxy.",
+      limit: store?.proxyEvents ?? null,
+      unit: "events",
+    },
+  ];
+  return rows;
+}
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
@@ -239,12 +295,12 @@ export default function SettingsPage() {
           <div className="workspace-env-card">
             <span className="env-label">Negotiated Protocols</span>
             <strong className="env-val">
-              {server.data?.protocols && server.data.protocols.length > 0
+              {server.data?.protocols.length
                 ? server.data.protocols.join(", ")
-                : "ocpp1.6, ocpp2.0.1"}
+                : "None yet"}
             </strong>
             <span className="env-sub text-muted-foreground">
-              Dual-protocol compatibility active
+              Versions in use by connected chargers
             </span>
           </div>
 
@@ -265,12 +321,16 @@ export default function SettingsPage() {
           </div>
 
           <div className="workspace-env-card">
-            <span className="env-label">Live Connection Nodes</span>
+            <span className="env-label">Connected to this server</span>
             <strong className="env-val text-teal">
-              {server.data?.stats?.connectedClients ?? 0} Chargers
+              {plural(server.data?.stats?.connectedClients ?? 0, "charger")}
             </strong>
             <span className="env-sub text-muted-foreground">
-              {server.data?.stats?.activeSessions ?? 0} active charging sessions
+              {plural(
+                server.data?.stats?.activeSessions ?? 0,
+                "session record",
+              )}{" "}
+              kept by the server across reconnects
             </span>
           </div>
         </div>
@@ -290,44 +350,21 @@ export default function SettingsPage() {
 
         <div className="workspace-retention-panel">
           <div className="retention-policies-list">
-            <div className="retention-item">
-              <div className="retention-item-info">
-                <strong>Live Messages Buffer</strong>
-                <p>
-                  Stores recent inbound and outbound OCPP CALL, CALLRESULT, and
-                  CALLERROR frames.
-                </p>
+            {retentionRows(server.data?.retention).map((row) => (
+              <div className="retention-item" key={row.name}>
+                <div className="retention-item-info">
+                  <strong>{row.name}</strong>
+                  <p>{row.description}</p>
+                </div>
+                <div className="retention-badge">
+                  <span className="font-mono text-xs">
+                    {row.limit === null
+                      ? "Not reported"
+                      : `${row.limit.toLocaleString()} ${row.unit}`}
+                  </span>
+                </div>
               </div>
-              <div className="retention-badge">
-                <span className="font-mono text-xs">1,000 frames</span>
-              </div>
-            </div>
-
-            <div className="retention-item">
-              <div className="retention-item-info">
-                <strong>RPC Command Execution Audit Log</strong>
-                <p>
-                  Records operator-dispatched commands with latency and response
-                  payloads.
-                </p>
-              </div>
-              <div className="retention-badge">
-                <span className="font-mono text-xs">200 executions</span>
-              </div>
-            </div>
-
-            <div className="retention-item">
-              <div className="retention-item-info">
-                <strong>Security & Diagnostic Ring Buffer</strong>
-                <p>
-                  Logs authentication challenges, protocol errors, and lifecycle
-                  events.
-                </p>
-              </div>
-              <div className="retention-badge">
-                <span className="font-mono text-xs">500 events</span>
-              </div>
-            </div>
+            ))}
           </div>
 
           <div className="retention-cache-footer">

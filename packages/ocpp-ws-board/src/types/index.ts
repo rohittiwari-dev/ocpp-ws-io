@@ -245,9 +245,51 @@ export interface SystemEvent {
   timestamp: string;
 }
 
+// ─── Adapter Health ───────────────────────────────────────────────
+
+/** One reading of the cluster adapter's counters. `null` when the adapter does not report it. */
+export interface AdapterHealthSample {
+  at: string;
+  pendingMessages: number | null;
+  pollErrors: number | null;
+  streamOverruns: number | null;
+}
+
+export type AdapterWarningKind =
+  "pollErrors" | "streamOverruns" | "lastPollError" | "streamLength";
+
+export interface AdapterWarning {
+  kind: AdapterWarningKind;
+  message: string;
+}
+
+/** What `GET /api/adapter-health` returns. */
+export interface AdapterHealthReport {
+  /** False when no adapter is attached, or the adapter has no `metrics()`. */
+  available: boolean;
+  /** The adapter's last `metrics()` result, as it reported it. */
+  latest: JsonObject | null;
+  /** Up to the last 10 minutes, one sample per 10 seconds, oldest first. */
+  samples: AdapterHealthSample[];
+  warnings: AdapterWarning[];
+}
+
 // ─── Storage Adapter ──────────────────────────────────────────────
 
+/** How many records of each kind a store keeps before it drops the oldest. */
+export interface BoardRetentionLimits {
+  messages: number;
+  securityEvents: number;
+  errors: number;
+  systemEvents: number;
+  proxyEvents: number;
+  smartChargeHistory: number;
+}
+
 export interface BoardStorageAdapter {
+  /** Optional. The Workspace page shows these limits when a store reports them. */
+  readonly limits?: BoardRetentionLimits;
+
   // Connections
   addConnection(conn: ConnectionRecord): Promise<void> | void;
   removeConnection(

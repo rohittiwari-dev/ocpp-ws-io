@@ -1,13 +1,40 @@
-export function downloadJson<T>(name: string, data: T) {
-  const blob = new Blob([JSON.stringify(data, null, 2)], {
-    type: "application/json",
-  });
-  const url = URL.createObjectURL(blob);
+import {
+  type Column,
+  EXPORT_MEDIA_TYPES,
+  type ExportFormat,
+  encodeRows,
+} from "@/lib/tabular";
+
+function download(fileName: string, type: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
   const anchor = document.createElement("a");
   anchor.href = url;
-  anchor.download = `${name}-${new Date().toISOString().slice(0, 10)}.json`;
+  anchor.download = fileName;
   anchor.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** Downloads rows as JSON, CSV or NDJSON. CSV starts with a BOM so spreadsheets read UTF-8. */
+export function downloadRows<Row>(
+  name: string,
+  format: ExportFormat,
+  rows: readonly Row[],
+  columns: readonly Column<Row>[],
+) {
+  const body = encodeRows(format, rows, columns);
+  download(
+    `${name}-${new Date().toISOString().slice(0, 10)}.${format}`,
+    EXPORT_MEDIA_TYPES[format],
+    format === "csv" ? `\uFEFF${body}` : body,
+  );
+}
+
+export function downloadJson<T>(name: string, data: T) {
+  download(
+    `${name}-${new Date().toISOString().slice(0, 10)}.json`,
+    EXPORT_MEDIA_TYPES.json,
+    JSON.stringify(data, null, 2),
+  );
 }
 export function time(value: string) {
   const date = new Date(value);

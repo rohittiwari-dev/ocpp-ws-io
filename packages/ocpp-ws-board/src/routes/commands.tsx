@@ -34,7 +34,7 @@ import {
 } from "@/components/ui/select";
 import {
   Empty,
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -46,7 +46,8 @@ import {
 import { useResource } from "@/hooks/use-resource";
 import { api } from "@/lib/api";
 import { time } from "@/lib/export";
-import { cn } from "@/lib/utils";
+import { COMMAND_COLUMNS } from "@/lib/tabular";
+import { cn, sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord, JsonValue } from "@/types";
 import type { CommandRecord, ServerInfo } from "@/types/operations";
 import { COMMAND_PRESETS } from "@/types/presets";
@@ -123,6 +124,13 @@ function validateJson(text: string): {
     };
   }
 }
+
+const HISTORY_STATUS_ITEMS = {
+  all: "All outcomes",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  pending: "Pending",
+};
 
 export default function CommandsPage() {
   const [query] = useSearchParams();
@@ -312,7 +320,11 @@ export default function CommandsPage() {
         description="Compose requests, choose online chargers, and inspect real-time RPC responses."
       >
         <Refresh onClick={history.refresh} />
-        <Export data={history.data ?? []} name="command-history" />
+        <ExportRows
+          rows={history.data ?? []}
+          name="command-history"
+          columns={COMMAND_COLUMNS}
+        />
       </PageHeading>
 
       <Feedback {...stations} retry={stations.refresh} />
@@ -396,10 +408,7 @@ export default function CommandsPage() {
                   }}
                 >
                   <SelectTrigger className="w-full" aria-label="Target charger">
-                    <SelectValue
-                      placeholder="Choose an online charger"
-                      className={"capitalize"}
-                    />
+                    <SelectValue placeholder="Choose an online charger" />
                   </SelectTrigger>
                   <SelectContent>
                     {onlineChargers.length === 0 ? (
@@ -447,7 +456,6 @@ export default function CommandsPage() {
                             ? "No compatible presets"
                             : "Choose compatible preset"
                       }
-                      className={"capitalize"}
                     />
                   </SelectTrigger>
                   <SelectContent>
@@ -668,7 +676,7 @@ export default function CommandsPage() {
                 style={{ display: "flex", alignItems: "center", gap: "8px" }}
               >
                 <Status tone={result.status === "succeeded" ? "mint" : "rose"}>
-                  {result.status}
+                  {sentenceCase(result.status)}
                 </Status>
                 {result.durationMs != null && (
                   <span className="badge-tag flex items-center justify-center gap-1 latency-tag">
@@ -816,6 +824,7 @@ export default function CommandsPage() {
           placeholder="Filter by charger, action, or operator..."
         />
         <Select
+          items={HISTORY_STATUS_ITEMS}
           value={historyStatus}
           onValueChange={(val) => {
             setHistoryStatus(val ?? "all");
@@ -823,13 +832,14 @@ export default function CommandsPage() {
           }}
         >
           <SelectTrigger className="w-36.25" aria-label="Filter status">
-            <SelectValue placeholder="All outcomes" className={"capitalize"} />
+            <SelectValue placeholder="All outcomes" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All outcomes</SelectItem>
-            <SelectItem value="succeeded">Succeeded</SelectItem>
-            <SelectItem value="failed">Failed</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
+            {Object.entries(HISTORY_STATUS_ITEMS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -931,7 +941,7 @@ export default function CommandsPage() {
                                   : "yellow"
                             }
                           >
-                            {entry.status}
+                            {sentenceCase(entry.status)}
                           </Status>
                         </td>
                         <td
@@ -1030,7 +1040,7 @@ export default function CommandsPage() {
                                           : "yellow"
                                     }
                                   >
-                                    {entry.status}
+                                    {sentenceCase(entry.status)}
                                   </Status>
                                   <span className="meta-pill">
                                     <span className="meta-pill-label">

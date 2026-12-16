@@ -1,5 +1,6 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import type {
+  BoardRetentionLimits,
   BoardStorageAdapter,
   ConnectionRecord,
   ErrorRecord,
@@ -85,6 +86,7 @@ class CompressedRingBuffer<T> {
 // ─── Compressed Memory Store ──────────────────────────────────────
 
 export class CompressedMemoryStore implements BoardStorageAdapter {
+  readonly limits: BoardRetentionLimits;
   protected connections = new Map<string, ConnectionRecord>();
   private readonly messages: CompressedRingBuffer<StoredMessage>;
   private readonly proxyEvents: CompressedRingBuffer<ProxyEvent>;
@@ -130,14 +132,26 @@ export class CompressedMemoryStore implements BoardStorageAdapter {
       maxMessages = optionsOrMaxMessages;
     }
 
+    this.limits = {
+      messages: maxMessages,
+      securityEvents: 1000,
+      errors: 2000,
+      systemEvents: 1000,
+      proxyEvents: maxProxyEvents,
+      smartChargeHistory: maxSmartChargeHistory,
+    };
     this.messages = new CompressedRingBuffer<StoredMessage>(maxMessages);
     this.proxyEvents = new CompressedRingBuffer<ProxyEvent>(maxProxyEvents);
     this.smartChargeHistory = new CompressedRingBuffer<JsonValue>(
       maxSmartChargeHistory,
     );
-    this.securityEvents = new CompressedRingBuffer<SecurityEventRecord>(1000);
-    this.errors = new CompressedRingBuffer<ErrorRecord>(2000);
-    this.systemEvents = new CompressedRingBuffer<SystemEvent>(1000);
+    this.securityEvents = new CompressedRingBuffer<SecurityEventRecord>(
+      this.limits.securityEvents,
+    );
+    this.errors = new CompressedRingBuffer<ErrorRecord>(this.limits.errors);
+    this.systemEvents = new CompressedRingBuffer<SystemEvent>(
+      this.limits.systemEvents,
+    );
   }
 
   // ── Connections ──────────────────────────────────────────────────

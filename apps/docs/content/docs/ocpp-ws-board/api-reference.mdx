@@ -194,12 +194,11 @@ An unknown station gets 404. A station still online on another node gets 409; di
 Query message history with filtering and pagination.
 
 **Query Parameters:**
-- `limit` (optional, default: 100): Number of messages to return
+- `limit` (optional, default: 100, at most 1000): Number of messages to return, newest first
 - `offset` (optional, default: 0): Pagination offset
 - `identity` (optional): Filter by station identity
-- `method` (optional): Filter by OCPP method
+- `method` (optional): Filter by OCPP action
 - `direction` (optional): Filter by direction (`IN`, `OUT`)
-- `type` (optional): Filter by message type (`CALL`, `CALLRESULT`, `CALLERROR`)
 
 **Response:**
 ```json
@@ -207,17 +206,40 @@ Query message history with filtering and pagination.
   {
     "id": "msg-123",
     "identity": "CP-001",
-    "method": "BootNotification",
     "direction": "IN",
     "type": "CALL",
+    "method": "BootNotification",
+    "messageId": "19223201",
+    "protocol": "ocpp1.6",
+    "source": "ocpp-ws-io",
     "timestamp": "2026-04-13T16:30:00Z",
-    "payload": {
+    "params": {
       "chargePointVendor": "Vendor",
       "chargePointModel": "Model"
-    },
-    "responseTime": 12
+    }
   }
 ]
+```
+
+`latencyMs` is set on a CALLRESULT or CALLERROR: the time from the CALL to its answer.
+
+---
+
+### GET `/api/messages/export`
+
+Downloads every retained message that matches the filters, as a file. The UI's export menu downloads only the rows a page has loaded; this route reads the whole store (up to 100,000 rows), so it can return more.
+
+**Query Parameters:**
+- `format` (optional, default: `ndjson`): `csv`, `ndjson` or `json`. Any other value returns 400.
+- `identity`, `method`, `direction` (optional): The same filters as `GET /api/messages`
+
+**Response:** `Content-Disposition: attachment; filename="messages-YYYY-MM-DD.csv"` (or `.ndjson`, `.json`), with `Content-Type` `text/csv; charset=utf-8`, `application/x-ndjson` or `application/json`.
+
+- **CSV** has a header row and CRLF line endings, and starts with a UTF-8 byte order mark so spreadsheets read it as UTF-8. The columns are `timestamp`, `identity`, `direction`, `type`, `action`, `messageId`, `protocol`, `latencyMs`, `source`, `params` and `payload`; the last two hold JSON. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run a charger-supplied value as a formula.
+- **NDJSON** has one message object per line, in the shape `GET /api/messages` returns.
+
+```bash
+curl -b "board-session=…" -OJ "https://ops.example.com/board/api/messages/export?format=csv&identity=CP-001"
 ```
 
 ---
@@ -327,6 +349,12 @@ Get security event history, newest first.
 
 ---
 
+### GET `/api/security-events/export`
+
+Downloads every retained security event that matches the filters. It takes `format` like `GET /api/messages/export`, and the `category` and `identity` filters of `GET /api/security-events`. The CSV columns are `timestamp`, `identity`, `category`, `severity`, `message` and `details` (JSON).
+
+---
+
 ### GET `/api/security-events/stream`
 
 Server-Sent Events stream for live security events.
@@ -412,7 +440,49 @@ Get protocol proxy events.
 
 ### GET `/api/server`
 
-The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, and `commandsEnabled`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
+The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, `commandsEnabled`, and `retention`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
+
+`retention` holds the history limits: `commands` (200) and `store`, the limits the store reports, or `null` for a store that reports none.
+
+```json
+"retention": {
+  "commands": 200,
+  "store": {
+    "messages": 10000,
+    "securityEvents": 1000,
+    "errors": 2000,
+    "systemEvents": 1000,
+    "proxyEvents": 2000,
+    "smartChargeHistory": 1000
+  }
+}
+```
+
+---
+
+### GET `/api/adapter-health`
+
+The cluster adapter's health, from its `metrics()`. The board reads the metrics every 10 seconds and keeps the last 10 minutes. A request that arrives when the newest reading is 10 seconds old reads the metrics first. The Integrations page shows this report on its Cluster & Event Adapter card.
+
+**Response:**
+- `available`: `false` when no server is attached, the adapter has no `metrics()`, or the read failed.
+- `latest`: the last `metrics()` result, every key as the adapter returned it, or `null`.
+- `samples`: up to 60 readings, oldest first, each `{ at, pendingMessages, pollErrors, streamOverruns }`. A counter the adapter does not report is `null`.
+- `warnings`: each `{ kind, message }`. `kind` is `pollErrors` (stream reads failed, so messages from other nodes are not arriving), `streamOverruns` (the node fell a whole stream behind, so messages may have been trimmed unread), `lastPollError`, or `streamLength` (the adapter could not read a stream's length).
+
+The counters are the ones `RedisAdapter.metrics()` reports. Another adapter's keys appear in `latest` only.
+
+```json
+{
+  "available": true,
+  "latest": { "pendingMessages": 12, "activeStreams": 2, "streamDetails": { "ocpp:node:a": 12 }, "pollErrors": 3, "lastPollError": "ECONNRESET", "streamOverruns": 0 },
+  "samples": [{ "at": "2026-12-16T10:00:00.000Z", "pendingMessages": 12, "pollErrors": 3, "streamOverruns": 0 }],
+  "warnings": [
+    { "kind": "pollErrors", "message": "3 stream read failures since the adapter started: messages from other nodes are not reaching this one." },
+    { "kind": "lastPollError", "message": "Last stream read error: ECONNRESET" }
+  ]
+}
+```
 
 ---
 

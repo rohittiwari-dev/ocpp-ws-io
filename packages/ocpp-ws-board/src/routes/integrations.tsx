@@ -1,4 +1,5 @@
 import {
+  IconAlertTriangle,
   IconBolt,
   IconCheck,
   IconChevronDown,
@@ -10,6 +11,7 @@ import {
   IconServer,
 } from "@tabler/icons-react";
 import { useState } from "react";
+import { Sparkline } from "@/components/sparkline";
 import {
   Export,
   Feedback,
@@ -19,35 +21,83 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import type { ProxyState, SmartChargeState } from "@/types";
+import type {
+  AdapterHealthReport,
+  ProxyState,
+  SmartChargeState,
+} from "@/types";
+
+type HealthState = "unavailable" | "degraded" | "healthy";
+const HEALTH_LABEL: Record<HealthState, string> = {
+  unavailable: "Not reported",
+  degraded: "Degraded",
+  healthy: "Healthy",
+};
+const HEALTH_TONE: Record<HealthState, "neutral" | "rose" | "mint"> = {
+  unavailable: "neutral",
+  degraded: "rose",
+  healthy: "mint",
+};
+
 import type { ServerInfo } from "@/types/operations";
 
 const SETUP_SNIPPETS = {
   plugin: `import { OCPPServer } from "ocpp-ws-io";
 import { createBoard } from "ocpp-ws-board";
 
-const server = new OCPPServer({ port: 9000 });
-const board = createBoard({ port: 3000 });
+const server = new OCPPServer({
+  protocols: ["ocpp1.6", "ocpp2.0.1"],
+});
+const token = process.env.BOARD_TOKEN;
+if (!token) throw new Error("Set BOARD_TOKEN");
+const board = createBoard({ auth: { mode: "token", token } });
 
-// Attach board monitoring plugin to the OCPP server
-server.registerPlugin(board.plugin);
-await server.listen();`,
+server.plugin(board.plugin);
+await server.listen(9000);
+
+// Serve board.app (a Hono app), for example on Bun:
+Bun.serve({ fetch: board.app.fetch, port: 3000 });`,
   smartCharge: `import { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
+import { buildOcpp16Profile } from "ocpp-ws-io/smart-charge/builders";
 
-const engine = new SmartChargingEngine({ maxGridKw: 150 });
+const engine = new SmartChargingEngine({
+  siteId: "SITE-1",
+  maxGridPowerKw: 150,
+  dispatcher: async ({ clientId, connectorId, sessionProfile }) => {
+    await server.sendToClient(clientId, "SetChargingProfile", {
+      connectorId,
+      csChargingProfiles: buildOcpp16Profile(sessionProfile),
+    });
+  },
+});
 
-// Bind smart-charge engine to board UI
 board.connectSmartCharge(engine);`,
-  proxy: `import { OCPPProxy } from "ocpp-ws-io/proxy";
+  proxy: `import { OCPPProtocolProxy } from "ocpp-ws-io/proxy";
 
-const proxy = new OCPPProxy({ upstreamUrl: "wss://csms.example.com" });
+const proxy = new OCPPProtocolProxy({
+  upstreamEndpoint: "wss://csms.example.com/ocpp",
+  upstreamProtocol: "ocpp2.1",
+  // Records each translation and its latency
+  middlewares: [board.proxyMiddleware],
+});
 
-// Bind proxy translation events to board UI
+// Records translation and middleware errors
 board.connectProxy(proxy);`,
 };
 
 export default function IntegrationsPage() {
   const server = useResource<ServerInfo>("/server", 10000);
+  const health = useResource<AdapterHealthReport>("/adapter-health", 10000);
+  const adapterMetrics = health.data?.latest ?? null;
+  const healthState: HealthState = !adapterMetrics
+    ? "unavailable"
+    : (health.data?.warnings.length ?? 0) > 0
+      ? "degraded"
+      : "healthy";
+  const latestSample = health.data?.samples.at(-1);
+  const backlogSeries = (health.data?.samples ?? []).flatMap((sample) =>
+    sample.pendingMessages === null ? [] : [sample.pendingMessages],
+  );
   const smart = useResource<SmartChargeState>("/smart-charge", 5000);
   const proxy = useResource<ProxyState>("/proxy", 5000);
 
@@ -221,90 +271,111 @@ export default function IntegrationsPage() {
                 <p>Distributed Redis & pub/sub scaling</p>
               </div>
             </div>
-            <Status tone={server.data?.adapterMetrics ? "blue" : "neutral"}>
-              {server.data?.adapterMetrics ? "Metrics active" : "Single node"}
+            <Status tone={HEALTH_TONE[healthState]}>
+              {HEALTH_LABEL[healthState]}
             </Status>
           </div>
 
           <p className="integration-card-desc">
-            {server.data?.adapterMetrics
-              ? "Adapter metrics are actively reported by the event distribution adapter. Cross-node message brokering is functional."
-              : "Running in single-process mode. Attach RedisAdapter or NatsAdapter to ocpp-ws-io to enable horizontal multi-node scaling."}
+            {healthState === "unavailable"
+              ? "No adapter metrics. Attach RedisAdapter to ocpp-ws-io to run several nodes; this card then shows whether messages between nodes arrive."
+              : healthState === "degraded"
+                ? "Messages between nodes are failing or being dropped. See the warnings below."
+                : `Reading ${adapterMetrics?.activeStreams ?? 0} streams with no read failures or overruns.`}
           </p>
 
-          <div className="integration-metrics-strip">
-            <div className="integration-metric-pill">
-              <span className="metric-label">Adapter type</span>
-              <strong className="metric-val">
-                {server.data?.adapterMetrics
-                  ? "Distributed pub/sub"
-                  : "In-Memory"}
-              </strong>
-            </div>
-            <div className="integration-metric-pill">
-              <span className="metric-label">Clustering status</span>
-              <strong className="metric-val text-teal">
-                {server.data?.adapterMetrics ? "Cluster ready" : "Standalone"}
-              </strong>
-            </div>
-          </div>
-
-          <div className="integration-card-actions">
-            <button
-              type="button"
-              className="button secondary sm"
-              onClick={() =>
-                setExpandedSection(
-                  expandedSection === "adapter" ? null : "adapter",
-                )
-              }
-            >
-              {expandedSection === "adapter" ? (
-                <>
-                  <IconChevronUp size={14} /> Hide adapter metrics
-                </>
-              ) : (
-                <>
-                  <IconChevronDown size={14} /> Inspect metrics
-                </>
-              )}
-            </button>
-            {server.data?.adapterMetrics && (
-              <button
-                type="button"
-                className="button secondary sm"
-                onClick={() =>
-                  handleCopy(
-                    JSON.stringify(server.data?.adapterMetrics, null, 2),
-                    "adapter-metrics",
-                  )
-                }
-              >
-                {copiedKey === "adapter-metrics" ? (
-                  <>
-                    <IconCheck size={13} className="text-mint" /> Copied
-                  </>
-                ) : (
-                  <>
-                    <IconCopy size={13} /> Copy JSON
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-
-          {expandedSection === "adapter" && (
-            <div className="integration-expanded-payload">
-              <JsonView
-                value={
-                  server.data?.adapterMetrics ?? {
-                    mode: "standalone-process",
-                    clustering: "disabled",
-                    notice: "Attach RedisAdapter to scale across nodes",
+          {adapterMetrics && (
+            <>
+              <div className="integration-metrics-strip">
+                <div
+                  className="integration-metric-pill"
+                  title="Entries in this node's streams. Includes entries already read but not yet trimmed, so it is an upper bound of the backlog."
+                >
+                  <span className="metric-label">Stream backlog</span>
+                  <strong className="metric-val">
+                    {latestSample?.pendingMessages ?? "—"}
+                  </strong>
+                </div>
+                <div className="integration-metric-pill">
+                  <span className="metric-label">Read failures</span>
+                  <strong
+                    className={`metric-val ${latestSample?.pollErrors ? "is-alert" : ""}`}
+                  >
+                    {latestSample?.pollErrors ?? "—"}
+                  </strong>
+                </div>
+                <div className="integration-metric-pill">
+                  <span className="metric-label">Overruns</span>
+                  <strong
+                    className={`metric-val ${latestSample?.streamOverruns ? "is-alert" : ""}`}
+                  >
+                    {latestSample?.streamOverruns ?? "—"}
+                  </strong>
+                </div>
+              </div>
+              <div className="integration-sparkline">
+                <Sparkline
+                  label="Stream backlog over the last 10 minutes"
+                  values={backlogSeries}
+                />
+              </div>
+              {health.data?.warnings.map((warning) => (
+                <div
+                  key={warning.kind}
+                  className="message-error-callout"
+                  role="alert"
+                >
+                  <IconAlertTriangle size={16} />
+                  <p>{warning.message}</p>
+                </div>
+              ))}
+              <div className="integration-card-actions">
+                <button
+                  type="button"
+                  className="button secondary sm"
+                  onClick={() =>
+                    setExpandedSection(
+                      expandedSection === "adapter" ? null : "adapter",
+                    )
                   }
-                }
-              />
-            </div>
+                >
+                  {expandedSection === "adapter" ? (
+                    <>
+                      <IconChevronUp size={14} /> Hide adapter metrics
+                    </>
+                  ) : (
+                    <>
+                      <IconChevronDown size={14} /> Inspect metrics
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  className="button secondary sm"
+                  onClick={() =>
+                    handleCopy(
+                      JSON.stringify(adapterMetrics, null, 2),
+                      "adapter-metrics",
+                    )
+                  }
+                >
+                  {copiedKey === "adapter-metrics" ? (
+                    <>
+                      <IconCheck size={13} className="text-mint" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <IconCopy size={13} /> Copy JSON
+                    </>
+                  )}
+                </button>
+              </div>
+              {expandedSection === "adapter" && (
+                <div className="integration-expanded-payload">
+                  <JsonView value={adapterMetrics} />
+                </div>
+              )}
+            </>
           )}
         </div>
 
@@ -450,7 +521,7 @@ export default function IntegrationsPage() {
               </div>
               <div>
                 <strong>Protocol Proxy</strong>
-                <p>OCPP 1.6 & 2.0.1 bidirectional translation</p>
+                <p>Translation between OCPP 1.6, 2.0.1 and 2.1</p>
               </div>
             </div>
             <Status tone={isProxyBound ? "mint" : "neutral"}>
@@ -463,7 +534,7 @@ export default function IntegrationsPage() {
           <p className="integration-card-desc">
             {isProxyBound
               ? `${proxy.data?.totalTranslations ?? 0} translations recorded / ${proxy.data?.translationErrors ?? 0} translation errors.`
-              : "Bind an OCPP Proxy via board.connectProxy(proxy) to trace frame translations between legacy chargers and modern backends."}
+              : "Add board.proxyMiddleware to the proxy middlewares to record translations, and call board.connectProxy(proxy) to record translation errors."}
           </p>
 
           <div className="integration-metrics-strip">
@@ -531,7 +602,7 @@ export default function IntegrationsPage() {
                 value={
                   proxy.data?.events ?? {
                     status: "Proxy not bound",
-                    hint: "Call board.connectProxy(proxy)",
+                    hint: "Add board.proxyMiddleware to the proxy",
                   }
                 }
               />

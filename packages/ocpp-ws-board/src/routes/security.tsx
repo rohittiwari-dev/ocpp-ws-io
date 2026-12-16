@@ -13,6 +13,7 @@ import {
   IconTerminal2,
   IconX,
 } from "@tabler/icons-react";
+
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -23,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -34,6 +35,8 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { time } from "@/lib/export";
+import { SECURITY_EVENT_COLUMNS } from "@/lib/tabular";
+import { plural, sentenceCase } from "@/lib/utils";
 import type { JsonValue, SecurityEventRecord } from "@/types";
 
 type SecurityPreset =
@@ -200,7 +203,11 @@ export default function SecurityPage() {
             : "Security policies active"}
         </Status>
         <Refresh onClick={resource.refresh} />
-        <Export data={filteredEvents} name="security-events" />
+        <ExportRows
+          rows={filteredEvents}
+          name="security-events"
+          columns={SECURITY_EVENT_COLUMNS}
+        />
       </PageHeading>
 
       <Feedback {...resource} retry={resource.refresh} />
@@ -222,7 +229,7 @@ export default function SecurityPage() {
           <div className="security-kpi-card-footer">
             <span>5-second auto refresh</span>
             <span className="text-muted-foreground">
-              {stats.chargersCount} chargers monitored
+              {plural(stats.chargersCount, "charger")} with events
             </span>
           </div>
         </div>
@@ -402,11 +409,12 @@ export default function SecurityPage() {
                 setSearch(value);
                 setPage(0);
               }}
-              placeholder="Search charger, category, error message or detail..."
+              placeholder="Search charger, category or message..."
             />
           </div>
 
           <Select
+            items={SEVERITY_OPTIONS}
             value={severity || "all"}
             onValueChange={(val) => {
               setSeverity(val === "all" ? "" : (val ?? ""));
@@ -414,7 +422,7 @@ export default function SecurityPage() {
             }}
           >
             <SelectTrigger className="w-38 text-xs" aria-label="Severity level">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(SEVERITY_OPTIONS).map(([k, label]) => (
@@ -426,6 +434,7 @@ export default function SecurityPage() {
           </Select>
 
           <Select
+            items={CATEGORY_OPTIONS}
             value={category || "all"}
             onValueChange={(val) => {
               setCategory(val === "all" ? "" : (val ?? ""));
@@ -436,7 +445,7 @@ export default function SecurityPage() {
               className="w-48 text-xs"
               aria-label="Security category"
             >
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(CATEGORY_OPTIONS).map(([k, label]) => (
@@ -519,7 +528,7 @@ export default function SecurityPage() {
                                 : "blue"
                           }
                         >
-                          {event.severity}
+                          {sentenceCase(event.severity)}
                         </Status>
                       </td>
                       <td>

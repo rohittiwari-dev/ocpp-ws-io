@@ -7,6 +7,7 @@ import {
   IconCopy,
   IconDatabase,
   IconDotsVertical,
+  IconDownload,
   IconExternalLink,
   IconMessage,
   IconNetwork,
@@ -17,6 +18,7 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
+
 import { useState } from "react";
 import {
   Link,
@@ -51,8 +53,9 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import { api } from "@/lib/api";
+import { API_BASE, api } from "@/lib/api";
 import { time } from "@/lib/export";
+import { sentenceCase } from "@/lib/utils";
 import type {
   ConnectionRecord,
   JsonObject,
@@ -383,7 +386,7 @@ export default function ConnectionPage() {
                         : "rose"
                   }
                 >
-                  {connection.status}
+                  {sentenceCase(connection.status)}
                 </Status>
                 <span
                   style={{
@@ -975,7 +978,7 @@ export default function ConnectionPage() {
                       className="w-37.5"
                       aria-label="Filter direction"
                     >
-                      <SelectValue className={"capitalize"} />
+                      <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Both directions</SelectItem>
@@ -999,6 +1002,15 @@ export default function ConnectionPage() {
                     <IconExternalLink size={15} />
                     <span>Open in live inspector</span>
                   </Link>
+                  <a
+                    className="button"
+                    download
+                    title="Every frame the board retains for this charger, not only the ones loaded here"
+                    href={`${API_BASE}/messages/export?format=csv&identity=${encodeURIComponent(identity)}`}
+                  >
+                    <IconDownload size={15} />
+                    <span>Download all retained (CSV)</span>
+                  </a>
                 </div>
               </div>
 
@@ -1141,7 +1153,6 @@ export default function ConnectionPage() {
                             ? "No compatible presets for protocol"
                             : "Choose a protocol-compatible preset"
                         }
-                        className={"capitalize"}
                       />
                     </SelectTrigger>
                     <SelectContent>

@@ -10,6 +10,7 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
+
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
@@ -29,7 +30,7 @@ import {
 } from "@/components/ui/select";
 import {
   Empty,
-  Export,
+  ExportRows,
   Feedback,
   PageHeading,
   Pagination,
@@ -40,6 +41,8 @@ import {
 import { useResource } from "@/hooks/use-resource";
 import { api } from "@/lib/api";
 import { time } from "@/lib/export";
+import { CHARGER_COLUMNS } from "@/lib/tabular";
+import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord } from "@/types";
 
 const STATUS_OPTIONS: Record<string, string> = {
@@ -378,7 +381,7 @@ export default function ConnectionsPage() {
           }
         >
           <SelectTrigger className="w-36.25" aria-label="Filter status">
-            <SelectValue className={"capitalize"} />
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All statuses</SelectItem>
@@ -407,7 +410,7 @@ export default function ConnectionsPage() {
           }
         >
           <SelectTrigger className="w-37.5" aria-label="Filter protocol">
-            <SelectValue className={"capitalize"} />
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All protocols</SelectItem>
@@ -433,7 +436,7 @@ export default function ConnectionsPage() {
           }}
         >
           <SelectTrigger className="w-36.25" aria-label="Sort chargers">
-            <SelectValue className={"capitalize"} />
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="newest">Newest first</SelectItem>
@@ -442,7 +445,7 @@ export default function ConnectionsPage() {
           </SelectContent>
         </Select>
         <Refresh onClick={resource.refresh} />
-        <Export name="chargers" data={stations} />
+        <ExportRows rows={stations} name="chargers" columns={CHARGER_COLUMNS} />
       </div>
       <Feedback {...resource} retry={resource.refresh} />
       <section className="table-panel" aria-label="Charger list">
@@ -535,7 +538,7 @@ export default function ConnectionsPage() {
                               : "neutral"
                         }
                       >
-                        {station.status}
+                        {sentenceCase(station.status)}
                       </Status>
                     </td>
                     <td>

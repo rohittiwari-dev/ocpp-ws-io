@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { startFixture } from "./fixture.mjs";
 
@@ -65,7 +65,8 @@ try {
   checks.push("Favorite toggle, favorite view, and persistence across reload");
   await page.goto(`${fixture.url}/connections`);
   await page.getByRole("button", { name: "Next page" }).click();
-  assert.equal(await page.locator("tbody tr").count(), 4);
+  // 16 fixture stations at 6 per page: page 2 holds the next 6.
+  assert.equal(await page.locator("tbody tr").count(), 6);
   await page.getByLabel("Search chargers or IP address...").fill("Harbor");
   assert.equal(await page.locator("tbody tr").count(), 1);
   await page
@@ -77,11 +78,13 @@ try {
   await page.goto(`${fixture.url}/commands?identity=Harbor-01`);
   await page.getByRole("heading", { name: "Command center" }).waitFor();
   await page
-    .getByText("I reviewed the target and payload.", { exact: false })
+    .getByText("I reviewed the target charger and parameters.", {
+      exact: false,
+    })
     .check();
   await page.getByRole("button", { name: "Send command", exact: true }).click();
   await page.locator("pre").filter({ hasText: "Accepted" }).first().waitFor();
-  assert.ok(await page.getByText("succeeded", { exact: true }).count());
+  assert.ok(await page.getByText("Succeeded", { exact: true }).count());
   await page.screenshot({
     path: new URL("commands.png", directory).pathname.slice(1),
     fullPage: true,
@@ -91,21 +94,24 @@ try {
     "Real authenticated command from browser to core client; accepted response and audit history",
   );
   await page.getByLabel("Request payload", { exact: true }).fill("{invalid");
-  await page
-    .getByText("I reviewed the target and payload.", { exact: false })
-    .check();
-  await page.getByRole("button", { name: "Send command", exact: true }).click();
-  await page.getByRole("alert").filter({ hasText: "not valid JSON" }).waitFor();
+  await page.getByText("Invalid JSON", { exact: false }).first().waitFor();
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Send command", exact: true })
+      .isDisabled(),
+    true,
+    "Send stays disabled while the payload is not JSON",
+  );
   console.log("check", checks.length + 1);
   checks.push("Malformed command JSON blocked before sending");
   for (const [route, heading] of [
     ["overview", "Network overview"],
     ["messages", "Message traffic"],
-    ["telemetry", "Server telemetry"],
-    ["security", "Security events"],
-    ["diagnostics", "Diagnostics"],
-    ["integrations", "Integrations"],
-    ["settings", "Workspace"],
+    ["telemetry", "Server telemetry & observability"],
+    ["security", "Security events & audit"],
+    ["diagnostics", "Diagnostics & system trace"],
+    ["integrations", "Subsystems & integrations"],
+    ["settings", "Workspace Preferences"],
   ]) {
     await page.goto(`${fixture.url}/${route}`);
     await page.getByRole("heading", { name: heading, exact: true }).waitFor();
@@ -121,32 +127,117 @@ try {
   checks.push(
     "All 8 workspace sections render without runtime errors or document overflow",
   );
+  await page.goto(`${fixture.url}/integrations`);
+  await page
+    .locator(".top-breadcrumb")
+    .getByText("Integrations", { exact: true })
+    .waitFor();
+  await page.getByText("Not reported", { exact: true }).waitFor();
+  await fixture.core.setAdapter({
+    publish: async () => {},
+    subscribe: async () => {},
+    unsubscribe: async () => {},
+    disconnect: async () => {},
+    metrics: async () => ({
+      pendingMessages: 12,
+      activeStreams: 2,
+      streamDetails: { "ocpp:node:a": 12 },
+      pollErrors: 3,
+      lastPollError: "ECONNRESET",
+      streamOverruns: 0,
+    }),
+  });
+  await page.reload();
+  await page.getByText("Degraded", { exact: true }).waitFor();
+  await page
+    .getByRole("alert")
+    .filter({ hasText: "3 stream read failures" })
+    .waitFor();
+  await page.getByRole("alert").filter({ hasText: "ECONNRESET" }).waitFor();
+  await page.goto(`${fixture.url}/settings`);
+  await page.getByText("10,000 frames", { exact: true }).waitFor();
+  await page.getByText("200 commands", { exact: true }).waitFor();
+  await page.goto(`${fixture.url}/messages`);
+  for (const [name, label] of [
+    ["Message direction", "Both directions"],
+    ["Message type", "All types"],
+    ["OCPP protocol", "All protocols"],
+    ["Latency filter", "Any latency"],
+  ]) {
+    assert.equal(
+      (
+        await page.getByRole("combobox", { name, exact: true }).innerText()
+      ).trim(),
+      label,
+      `${name} shows its label, not the raw value`,
+    );
+  }
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Breadcrumb names secondary pages; adapter health shows Not reported, then Degraded with warnings; Workspace shows the store's real limits; filters show labels",
+  );
   await page.goto(`${fixture.url}/messages`);
   await page.getByRole("button", { name: "Pause", exact: true }).click();
-  await page.getByText("Paused", { exact: true }).waitFor();
+  await page.getByText("Stream paused", { exact: true }).waitFor();
   await page.getByRole("button", { name: "Resume", exact: true }).click();
+  await page.getByLabel("Message direction", { exact: true }).click();
+  await page.getByRole("option", { name: "Sent (OUT)", exact: true }).click();
+  await page.getByRole("button", { name: "Export", exact: true }).click();
   const downloadPromise = page.waitForEvent("download");
-  await page.getByRole("button", { name: "Export JSON" }).click();
+  await page
+    .getByRole("menuitem", { name: "CSV, for spreadsheets", exact: true })
+    .click();
   const download = await downloadPromise;
-  assert.ok(download.suggestedFilename().endsWith(".json"));
+  assert.match(download.suggestedFilename(), /^messages-.*\.csv$/);
+  const csvLines = (await readFile(await download.path(), "utf8"))
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .split("\r\n");
+  assert.ok(csvLines[0].startsWith("timestamp,identity,direction,type,action"));
+  assert.ok(csvLines.length > 1, "the export holds rows");
+  assert.ok(
+    csvLines.slice(1).every((line) => line.split(",")[2] === "OUT"),
+    "the export applies the page's direction filter",
+  );
   console.log("check", checks.length + 1);
-  checks.push("Message pause/resume and filtered JSON download");
+  checks.push("Message pause/resume and filtered CSV export");
   await page.goto(`${fixture.url}/connection/view/Harbor-01`);
   await page
-    .getByRole("button", { name: "Disconnect station", exact: true })
+    .getByRole("button", { name: "Charger actions menu", exact: true })
     .click();
   await page
-    .getByRole("heading", { name: "Disconnect this station?" })
+    .getByRole("menuitem", { name: "Disconnect charger", exact: true })
+    .click();
+  await page
+    .getByRole("heading", { name: "Disconnect charger Harbor-01?" })
     .waitFor();
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   assert.equal(
     await page
-      .getByRole("heading", { name: "Disconnect this station?" })
+      .getByRole("heading", { name: "Disconnect charger Harbor-01?" })
       .count(),
     0,
   );
+  await page.getByRole("tab", { name: /Message Traffic/ }).click();
+  const retainedPromise = page.waitForEvent("download");
+  await page
+    .getByRole("link", { name: "Download all retained (CSV)", exact: true })
+    .click();
+  const retained = await retainedPromise;
+  const retainedLines = (await readFile(await retained.path(), "utf8"))
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .split("\r\n")
+    .slice(1);
+  assert.ok(retainedLines.length > 0, "the charger has retained frames");
+  assert.ok(
+    retainedLines.every((line) => line.split(",")[1] === "Harbor-01"),
+    "the server export holds only this charger's frames",
+  );
   console.log("check", checks.length + 1);
-  checks.push("Station detail and cancelable destructive-action confirmation");
+  checks.push(
+    "Station detail, cancelable destructive-action confirmation, and full retained CSV for one charger",
+  );
   await page.goto(`${fixture.url}/connections`);
   await page.getByRole("switch", { name: "Dark mode" }).click();
   await page.screenshot({

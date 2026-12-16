@@ -165,6 +165,10 @@ function TelemetryChartTooltip({
   );
 }
 
+const METRIC_ITEMS = Object.fromEntries(
+  Object.entries(METRIC_CONFIGS).map(([key, config]) => [key, config.label]),
+);
+
 export default function TelemetryPage() {
   const [isLiveStreaming, setIsLiveStreaming] = useState(true);
   const resource = useResource<TelemetrySnapshot>("/telemetry", 10000);
@@ -515,6 +519,7 @@ export default function TelemetryPage() {
 
             {/* Metric Dropdown Select fallback */}
             <Select
+              items={METRIC_ITEMS}
               value={metric}
               onValueChange={(val) => {
                 if (val) setMetric(val as MetricKey);
@@ -524,7 +529,7 @@ export default function TelemetryPage() {
                 className="w-48 text-xs"
                 aria-label="Chart metric selector"
               >
-                <SelectValue className={"capitalize"} />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(METRIC_CONFIGS).map(([k, cfg]) => (

@@ -1,6 +1,6 @@
 import type { IncomingMessage } from "node:http";
 import type { OCPPPlugin, OCPPServer, OCPPServerStats } from "ocpp-ws-io";
-import type { JsonObject, JsonValue } from "./index.js";
+import type { BoardRetentionLimits, JsonObject, JsonValue } from "./index.js";
 
 export interface BoardPluginInstance extends OCPPPlugin {
   serverRef?: OCPPServer;
@@ -29,6 +29,10 @@ export interface ServerInfo {
   adapterMetrics: JsonValue;
   protocols: string[];
   commandsEnabled: boolean;
+  retention: {
+    commands: number;
+    store: BoardRetentionLimits | null;
+  };
 }
 export interface CommandPreset {
   name: string;

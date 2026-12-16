@@ -12,9 +12,14 @@ export { SSEBroker } from "./sse.js";
 export { CompressedMemoryStore } from "./store.js";
 // ─── Types ────────────────────────────────────────────────────────
 export type {
+  AdapterHealthReport,
+  AdapterHealthSample,
+  AdapterWarning,
+  AdapterWarningKind,
   AuthResult,
   BoardAuthConfig,
   BoardOptions,
+  BoardRetentionLimits,
   ConnectionRecord,
   ErrorCategory,
   ErrorRecord,

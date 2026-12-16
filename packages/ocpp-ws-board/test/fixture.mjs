@@ -107,6 +107,7 @@ export async function startFixture() {
   return {
     url: `http://127.0.0.1:${http.address().port}/ops/board`,
     board,
+    core,
     close: async () => {
       await client.close({ force: true });
       await core.close({ force: true });

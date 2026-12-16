@@ -561,6 +561,188 @@ test("store options can be passed as ring buffer bounds in BoardOptions", async 
   board.cleanup();
 });
 
+test("messages and security events export as CSV and NDJSON with filters (P2)", async (t) => {
+  const board = createBoard({ auth: { mode: "none" } });
+  t.after(() => board.cleanup());
+  const message = (id, identity, payload) => ({
+    id,
+    identity,
+    direction: "IN",
+    type: "CALL",
+    method: "DataTransfer",
+    messageId: id,
+    payload,
+    timestamp: "2026-12-16T10:00:00.000Z",
+    protocol: "ocpp1.6",
+    source: "ocpp-ws-io",
+  });
+  await board.store.addMessage(message("1", "CP-1", { data: 'a,"b"' }));
+  await board.store.addMessage(message("2", "=HYPERLINK(1)", { data: "x" }));
+  await board.store.addSecurityEvent({
+    id: "s1",
+    category: "AUTH_FAILED",
+    identity: "CP-1",
+    message: "Bad password",
+    severity: "high",
+    timestamp: "2026-12-16T10:00:00.000Z",
+  });
+
+  const csv = await board.app.request("/api/messages/export?format=csv");
+  assert.equal(csv.status, 200);
+  assert.equal(csv.headers.get("content-type"), "text/csv; charset=utf-8");
+  assert.match(
+    csv.headers.get("content-disposition"),
+    /^attachment; filename="messages-\d{4}-\d{2}-\d{2}\.csv"$/,
+  );
+  const text = await csv.text();
+  const lines = text.replace(/^\uFEFF/, "").split("\r\n");
+  assert.equal(
+    lines[0],
+    "timestamp,identity,direction,type,action,messageId,protocol,latencyMs,source,params,payload",
+  );
+  assert.ok(
+    lines.some((line) => line.includes('"{""data"":""a,\\""b\\""""}"')),
+    "a payload with commas and quotes is quoted, quotes doubled",
+  );
+  assert.ok(
+    lines.some((line) => line.includes(",'=HYPERLINK(1),")),
+    "an identity a spreadsheet would run as a formula is defused",
+  );
+
+  const ndjson = await board.app.request(
+    "/api/messages/export?format=ndjson&identity=CP-1",
+  );
+  assert.equal(ndjson.headers.get("content-type"), "application/x-ndjson");
+  const rows = (await ndjson.text())
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line));
+  assert.deepEqual(
+    rows.map((row) => row.identity),
+    ["CP-1"],
+    "the identity filter applies",
+  );
+
+  const events = await board.app.request(
+    "/api/security-events/export?format=csv&category=AUTH_FAILED",
+  );
+  assert.match(
+    (await events.text()).replace(/^\uFEFF/, ""),
+    /^timestamp,identity,category,severity,message,details\r\n2026-12-16T10:00:00.000Z,CP-1,AUTH_FAILED,high,Bad password,\r\n$/,
+  );
+
+  assert.equal(
+    (await board.app.request("/api/messages/export?format=xml")).status,
+    400,
+  );
+
+  const locked = createBoard({ auth: { mode: "token", token: "secret" } });
+  t.after(() => locked.cleanup());
+  assert.equal(
+    (await locked.app.request("/api/messages/export?format=csv")).status,
+    401,
+    "exports need the same login as every other read",
+  );
+});
+
+test("adapter health reports the cluster adapter's counters, samples and warnings (P3)", async (t) => {
+  const board = createBoard({ auth: { mode: "none" } });
+  const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+  t.after(async () => {
+    board.cleanup();
+    await server.close({ force: true }).catch(() => {});
+  });
+  server.plugin(board.plugin);
+
+  assert.deepEqual(
+    await (await board.app.request("/api/adapter-health")).json(),
+    { available: false, latest: null, samples: [], warnings: [] },
+    "without an adapter there is nothing to report and nothing invented",
+  );
+
+  const metrics = {
+    pendingMessages: 4,
+    activeStreams: 2,
+    streamDetails: { "ocpp:node:a": 4, "ocpp:node:b": -1 },
+    pollErrors: 2,
+    lastPollError: "ECONNRESET",
+    streamOverruns: 1,
+  };
+  await server.setAdapter({
+    publish: async () => {},
+    subscribe: async () => {},
+    unsubscribe: async () => {},
+    disconnect: async () => {},
+    metrics: async () => metrics,
+  });
+
+  const report = await (await board.app.request("/api/adapter-health")).json();
+  assert.equal(report.available, true);
+  assert.deepEqual(report.latest, metrics);
+  assert.equal(report.samples.length, 1);
+  assert.deepEqual(
+    {
+      pendingMessages: report.samples[0].pendingMessages,
+      pollErrors: report.samples[0].pollErrors,
+      streamOverruns: report.samples[0].streamOverruns,
+    },
+    { pendingMessages: 4, pollErrors: 2, streamOverruns: 1 },
+  );
+  assert.deepEqual(
+    report.warnings.map((warning) => warning.kind),
+    ["pollErrors", "streamOverruns", "lastPollError", "streamLength"],
+  );
+  assert.match(report.warnings[0].message, /^2 stream read failures/);
+  assert.match(report.warnings[2].message, /ECONNRESET/);
+
+  metrics.pollErrors = 0;
+  metrics.streamOverruns = 0;
+  delete metrics.lastPollError;
+  metrics.streamDetails = { "ocpp:node:a": 0 };
+  const again = await (await board.app.request("/api/adapter-health")).json();
+  assert.equal(
+    again.samples.length,
+    1,
+    "a report inside the 10-second interval reuses the last sample",
+  );
+});
+
+test("/api/server reports the retention limits the store and the board apply", async () => {
+  const configured = createBoard({
+    auth: { mode: "none" },
+    store: { maxMessages: 2, maxProxyEvents: 5, maxSmartChargeHistory: 3 },
+  });
+  const { retention } = await (
+    await configured.app.request("/api/server")
+  ).json();
+  assert.deepEqual(retention, {
+    commands: 200,
+    store: {
+      messages: 2,
+      securityEvents: 1000,
+      errors: 2000,
+      systemEvents: 1000,
+      proxyEvents: 5,
+      smartChargeHistory: 3,
+    },
+  });
+  configured.cleanup();
+
+  const custom = createBoard({
+    auth: { mode: "none" },
+    store: Object.assign(Object.create(new CompressedMemoryStore()), {
+      limits: undefined,
+    }),
+  });
+  const reported = await (await custom.app.request("/api/server")).json();
+  assert.equal(
+    reported.retention.store,
+    null,
+    "a store without limits reports none instead of made-up numbers",
+  );
+  custom.cleanup();
+});
+
 test("the session cookie is Secure when the board is served over https (testing-3-2 BD1)", async (t) => {
   const secure = createBoard({
     auth: { mode: "token", token: "secret" },

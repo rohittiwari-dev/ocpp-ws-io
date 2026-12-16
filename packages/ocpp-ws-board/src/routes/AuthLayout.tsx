@@ -48,6 +48,18 @@ const navigation = [
   { to: "/diagnostics", icon: IconRoute, label: "Diagnostics" },
 ];
 
+const secondaryNavigation = [
+  { to: "/integrations", icon: IconCommand, label: "Integrations" },
+  { to: "/settings", icon: IconSettings, label: "Workspace" },
+];
+
+const routeLabels = [
+  ...navigation,
+  ...secondaryNavigation,
+  { to: "/connection/", label: "Chargers" },
+  { to: "/help", label: "Help & shortcuts" },
+];
+
 export default function AuthLayout() {
   const { session, isLoading, logout } = useAuth();
   if (isLoading)
@@ -116,8 +128,8 @@ function Workspace({
   }, [toggleCollapsed]);
 
   const active =
-    navigation.find((item) => location.pathname.startsWith(item.to))?.label ??
-    (location.pathname.startsWith("/connection/") ? "Chargers" : "Workspace");
+    routeLabels.find((item) => location.pathname.startsWith(item.to))?.label ??
+    "Workspace";
 
   const closeMenu = () => setMenuOpen(false);
   const isIconRail = collapsed && !menuOpen;
@@ -251,24 +263,18 @@ function Workspace({
 
         {/* Secondary Links */}
         <nav aria-label="Secondary">
-          <NavLink
-            to="/integrations"
-            onClick={closeMenu}
-            title={isIconRail ? "Integrations" : undefined}
-            className={({ isActive }) => cn("nav-item", isActive && "active")}
-          >
-            <IconCommand size={20} className="nav-icon" />
-            {!isIconRail && <span>Integrations</span>}
-          </NavLink>
-          <NavLink
-            to="/settings"
-            onClick={closeMenu}
-            title={isIconRail ? "Workspace" : undefined}
-            className={({ isActive }) => cn("nav-item", isActive && "active")}
-          >
-            <IconSettings size={20} className="nav-icon" />
-            {!isIconRail && <span>Workspace</span>}
-          </NavLink>
+          {secondaryNavigation.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={closeMenu}
+              title={isIconRail ? item.label : undefined}
+              className={({ isActive }) => cn("nav-item", isActive && "active")}
+            >
+              <item.icon size={20} className="nav-icon" />
+              {!isIconRail && <span>{item.label}</span>}
+            </NavLink>
+          ))}
           {/* <NavLink
             to="/help"
             onClick={closeMenu}

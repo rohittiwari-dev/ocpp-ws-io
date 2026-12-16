@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -35,6 +35,8 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { time } from "@/lib/export";
+import { DIAGNOSTIC_COLUMNS } from "@/lib/tabular";
+import { plural } from "@/lib/utils";
 import type { ErrorRecord, JsonValue, SystemEvent } from "@/types";
 
 const ERROR_CATEGORY_OPTIONS: Record<string, string> = {
@@ -265,9 +267,10 @@ export default function DiagnosticsPage() {
               : "Zero errors recorded"}
         </Status>
         <Refresh onClick={resource.refresh} />
-        <Export
+        <ExportRows
+          rows={filteredRows}
           name={system ? "system-events" : "errors"}
-          data={filteredRows}
+          columns={DIAGNOSTIC_COLUMNS}
         />
       </PageHeading>
 
@@ -345,7 +348,9 @@ export default function DiagnosticsPage() {
               <span className="security-kpi-card-unit">observed errors</span>
             </div>
             <div className="security-kpi-card-footer">
-              <span>{errorStats.chargersCount} faulting chargers</span>
+              <span>
+                {plural(errorStats.chargersCount, "charger")} affected
+              </span>
             </div>
           </div>
 
@@ -651,6 +656,7 @@ export default function DiagnosticsPage() {
 
           {!system ? (
             <Select
+              items={ERROR_CATEGORY_OPTIONS}
               value={categoryFilter || "all"}
               onValueChange={(val) => {
                 setCategoryFilter(val === "all" ? "" : (val ?? ""));
@@ -661,7 +667,7 @@ export default function DiagnosticsPage() {
                 className="w-48 text-xs"
                 aria-label="Error category"
               >
-                <SelectValue className={"capitalize"} />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(ERROR_CATEGORY_OPTIONS).map(([k, label]) => (
@@ -673,6 +679,7 @@ export default function DiagnosticsPage() {
             </Select>
           ) : (
             <Select
+              items={SYSTEM_EVENT_OPTIONS}
               value={typeFilter || "all"}
               onValueChange={(val) => {
                 setTypeFilter(val === "all" ? "" : (val ?? ""));
@@ -683,7 +690,7 @@ export default function DiagnosticsPage() {
                 className="w-48 text-xs"
                 aria-label="Lifecycle event type"
               >
-                <SelectValue className={"capitalize"} />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(SYSTEM_EVENT_OPTIONS).map(([k, label]) => (
