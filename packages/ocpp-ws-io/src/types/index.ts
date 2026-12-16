@@ -154,3 +154,4 @@ export type {
   WsClientOptions,
   WsServerOptions,
 } from "./transport.js";
+export type { ValidationIssue } from "./validation.js";

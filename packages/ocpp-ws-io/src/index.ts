@@ -175,6 +175,7 @@ export {
   type UncheckedAction,
   type UncheckedHandler,
   type UnroutableCall,
+  type ValidationIssue,
   type WildcardHandler,
   type WireCall,
   type WsClientOptions,

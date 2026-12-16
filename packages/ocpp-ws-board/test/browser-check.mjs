@@ -25,6 +25,12 @@ try {
   });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
+  const missingAssets = new Set();
+  page.on("response", (response) => {
+    const path = new URL(response.url()).pathname;
+    if (response.status() >= 400 && !path.includes("/api/"))
+      missingAssets.add(`${response.status()} ${path}`);
+  });
   await page.goto(`${fixture.url}/connections`);
   await page.getByLabel("Username", { exact: true }).fill("preview");
   await page.getByLabel("Password", { exact: true }).fill("preview");
@@ -201,6 +207,191 @@ try {
   );
   console.log("check", checks.length + 1);
   checks.push("Message pause/resume and filtered CSV export");
+  await page.goto(`${fixture.url}/messages`);
+  await page
+    .getByPlaceholder("Search action, charger, ID or payload content...")
+    .fill("SetChargingProfile");
+  await page
+    .getByRole("button", {
+      name: "Compare SetChargingProfile profile-0",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByText("Pick one more frame to compare", { exact: true })
+    .waitFor();
+  await page
+    .getByRole("button", {
+      name: "Compare SetChargingProfile profile-1",
+      exact: true,
+    })
+    .click();
+  await page.getByText("Comparing two frames", { exact: true }).waitFor();
+  assert.deepEqual(
+    await page
+      .locator(".message-compare-table tbody tr")
+      .evaluateAll((rows) =>
+        rows.map((row) => [...row.cells].map((cell) => cell.innerText.trim())),
+      ),
+    [
+      ["connectorId", "Changed", "1", "2"],
+      [
+        "csChargingProfiles.chargingSchedule.chargingSchedulePeriod[0].limit",
+        "Changed",
+        "16",
+        "32",
+      ],
+      [
+        "csChargingProfiles.chargingSchedule.chargingSchedulePeriod[1]",
+        "Added",
+        "",
+        '{"startPeriod":3600,"limit":10}',
+      ],
+    ],
+    "the diff lists the innermost changes, keys sorted, array items by position",
+  );
+  await page
+    .locator("tr", { hasText: "profile-1" })
+    .getByRole("button", { name: "Actions for SetChargingProfile" })
+    .click();
+  await page.getByRole("menuitem", { name: "Open in Command Center" }).click();
+  await page.getByRole("heading", { name: "Command center" }).waitFor();
+  assert.equal(
+    await page.getByLabel("OCPP Action").inputValue(),
+    "SetChargingProfile",
+  );
+  const prefilled = JSON.parse(
+    await page.getByLabel("Request payload").inputValue(),
+  );
+  assert.equal(prefilled.connectorId, 2);
+  assert.equal(
+    prefilled.csChargingProfiles.chargingSchedule.chargingSchedulePeriod[0]
+      .limit,
+    32,
+  );
+  await page
+    .getByText("Prefilled from the SetChargingProfile sent to Harbor-01", {
+      exact: false,
+    })
+    .waitFor();
+  assert.equal(
+    await page
+      .getByLabel("I reviewed the target charger and parameters.")
+      .isChecked(),
+    false,
+    "a prefilled command still needs the review checkbox",
+  );
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Compare two frames as a JSON diff; open a sent CALL in the Command Center, prefilled",
+  );
+  const schemaStatus = page.locator(".schema-status");
+  await schemaStatus
+    .getByText("Matches the ocpp1.6 schema for SetChargingProfile.", {
+      exact: true,
+    })
+    .waitFor();
+  const broken = structuredClone(prefilled);
+  broken.connectorId = "two";
+  delete broken.csChargingProfiles.stackLevel;
+  await page
+    .getByLabel("Request payload")
+    .fill(JSON.stringify(broken, null, 2));
+  await schemaStatus
+    .getByText("2 problems against the ocpp1.6 schema", { exact: false })
+    .waitFor();
+  assert.deepEqual(
+    await schemaStatus
+      .locator("li")
+      .evaluateAll((items) =>
+        items.map((item) => item.innerText.replace(/\s+/g, " ")),
+      ),
+    [
+      "connectorId must be integer",
+      "csChargingProfiles.stackLevel must have required property 'stackLevel'",
+    ],
+    "each problem is listed at its field",
+  );
+  assert.equal(
+    await page
+      .getByRole("button", { name: "Send command", exact: true })
+      .isDisabled(),
+    true,
+    "the review checkbox, not the schema, gates sending",
+  );
+  await page
+    .getByRole("button", { name: "Required fields", exact: true })
+    .click();
+  await schemaStatus
+    .getByText("Matches the ocpp1.6 schema for SetChargingProfile.", {
+      exact: true,
+    })
+    .waitFor();
+  const template = JSON.parse(
+    await page.getByLabel("Request payload").inputValue(),
+  );
+  assert.deepEqual(Object.keys(template), [
+    "connectorId",
+    "csChargingProfiles",
+  ]);
+  assert.equal(
+    template.csChargingProfiles.chargingSchedule.chargingSchedulePeriod.length,
+    1,
+  );
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Command Center checks the payload against the charger's OCA schema, field by field, and fills the required fields",
+  );
+  await page.goto(`${fixture.url}/connection/view/Harbor-01?tab=meters`);
+  await page.getByRole("heading", { name: "Power, last 24 hours" }).waitFor();
+  const tile = (name) => page.getByRole("article", { name, exact: true });
+  assert.match(
+    await tile("Connector 1").innerText(),
+    /Charging[\s\S]*7\.2 kW[\s\S]*Transaction\s+1002/,
+  );
+  assert.match(
+    await tile("Connector 2").innerText(),
+    /Available[\s\S]*No reading in the last hour\.[\s\S]*Energy register\s+[\d.]+ kWh/,
+    "an ended session's old power reading is not shown as current",
+  );
+  assert.match(
+    await page.locator(".meters-station").innerText(),
+    /Harbor Charging[\s\S]*HC-22 Duo[\s\S]*4\.2\.1/,
+  );
+  assert.deepEqual(await page.locator(".meters-legend li").allInnerTexts(), [
+    "Connector 1",
+    "Connector 2",
+  ]);
+  const heatCell = page
+    .locator(".meters-heatmap-grid td:not(.is-empty)")
+    .first();
+  await heatCell.focus();
+  assert.match(
+    await page.locator(".meters-readout-line").innerText(),
+    /^[\d.]+ kWh\s+Connector \d, .+ to .+$/,
+    "a heatmap cell shows its value on keyboard focus",
+  );
+  const sessionsText = await page.locator(".meters-sessions tbody").innerText();
+  assert.match(sessionsText, /1002\s+1\s+.+\s+Charging/);
+  assert.match(
+    sessionsText,
+    /1001\s+2\s+.+180 min\s+[\d.]+ kWh\s+EVDisconnected/,
+  );
+  await page.getByText("Table view", { exact: true }).click();
+  assert.ok((await page.locator(".meters-table-view tbody tr").count()) > 10);
+  await page.setViewportSize({ width: 390, height: 900 });
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+    true,
+    "the Meters tab does not overflow a phone screen",
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Meters tab: connector power and status, power chart, energy heatmap and sessions from a charger's stored messages",
+  );
   await page.goto(`${fixture.url}/connection/view/Harbor-01`);
   await page
     .getByRole("button", { name: "Charger actions menu", exact: true })
@@ -272,6 +463,62 @@ try {
   console.log("check", checks.length + 1);
   checks.push(
     "Light theme, 390px station and command layouts, mobile navigation",
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${fixture.url}/connections`);
+  await page
+    .getByRole("heading", { name: "All chargers", exact: true })
+    .waitFor();
+  assert.deepEqual([...missingAssets], [], "no board asset answers 4xx");
+  const icons = await page.evaluate(async () => {
+    const urls = [
+      ...document.querySelectorAll(
+        'link[rel~="icon"], link[rel="apple-touch-icon"], link[rel="manifest"]',
+      ),
+    ].map((link) => link.href);
+    const manifest = urls.find((url) => url.endsWith(".webmanifest"));
+    if (manifest) {
+      const { icons } = await (await fetch(manifest)).json();
+      for (const icon of icons) urls.push(new URL(icon.src, manifest).href);
+    }
+    return Promise.all(
+      [...new Set(urls)].map(async (url) => ({
+        path: new URL(url).pathname,
+        status: (await fetch(url)).status,
+      })),
+    );
+  });
+  const logos = await page.evaluate(() =>
+    [...document.querySelectorAll(".brand-logo")].map((logo) =>
+      getComputedStyle(logo).backgroundImage.slice(0, 26),
+    ),
+  );
+  assert.ok(logos.length > 0, "the sidebar shows the logo");
+  assert.deepEqual(
+    [...new Set(logos)],
+    ['url("data:image/svg+xml,%3'],
+    "the logo is bundled into the page, so no mount path can break it",
+  );
+  assert.deepEqual(
+    icons.map((icon) => icon.path).sort(),
+    [
+      "/ops/board/apple-touch-icon.png",
+      "/ops/board/favicon-32.png",
+      "/ops/board/favicon.svg",
+      "/ops/board/icon-192.png",
+      "/ops/board/icon-512.png",
+      "/ops/board/manifest.webmanifest",
+    ],
+    "every icon and the manifest load from under the mount path",
+  );
+  assert.deepEqual(
+    icons.filter((icon) => icon.status !== 200),
+    [],
+    "every icon answers 200",
+  );
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s",
   );
   assert.deepEqual(errors, []);
   await writeFile(

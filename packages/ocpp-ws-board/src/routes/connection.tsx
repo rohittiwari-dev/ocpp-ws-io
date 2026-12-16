@@ -26,6 +26,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { ChargerMeters } from "@/components/charger-meters";
 import { TrafficTable } from "@/components/traffic-table";
 import {
   DropdownMenu,
@@ -656,6 +657,13 @@ export default function ConnectionPage() {
             </button>
             <button
               role="tab"
+              aria-selected={activeTab === "meters"}
+              onClick={() => setTab("meters")}
+            >
+              Meters & Energy
+            </button>
+            <button
+              role="tab"
               aria-selected={activeTab === "messages"}
               onClick={() => setTab("messages")}
             >
@@ -676,6 +684,8 @@ export default function ConnectionPage() {
               Quick Commands
             </button>
           </div>
+
+          {activeTab === "meters" && <ChargerMeters identity={identity} />}
 
           {/* Tab 1: Overview & Specs */}
           {activeTab === "overview" && (

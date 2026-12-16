@@ -4,7 +4,7 @@ import { join, resolve, sep } from "node:path";
 import { clearInterval, setInterval } from "node:timers";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
-import { unchecked } from "ocpp-ws-io";
+import { getStandardValidator, unchecked } from "ocpp-ws-io";
 import {
   EXPORT_MEDIA_TYPES,
   type ExportFormat,
@@ -17,6 +17,8 @@ import type {
   BoardEnvironment,
   CommandRecord,
   CommandRequest,
+  CommandTemplate,
+  CommandValidation,
 } from "../types/operations.js";
 import { createAdapterHealth } from "./adapter-health.js";
 import {
@@ -26,7 +28,9 @@ import {
   sessionCookieHeader,
 } from "./auth.js";
 import { createIntegrations } from "./integrations.js";
+import { readMeters } from "./meters.js";
 import { createBoardPlugin, jsonValue } from "./plugin.js";
+import { requiredTemplate } from "./schema-template.js";
 import { SSEBroker } from "./sse.js";
 import { CompressedMemoryStore } from "./store.js";
 import type {
@@ -73,6 +77,19 @@ export function normalizeBasePath(basePath: string | undefined): string {
     ? `/${basePath.split("/").filter(Boolean).join("/")}`
     : "";
 }
+
+/**
+ * An action name the board sends or checks. Matches "Reset",
+ * "SetChargingProfile", "Vendor.Action_1"; rejects "1Reset", "Reset now",
+ * "" and names over 128 characters.
+ * https://regex101.com/?regex=%5E%5BA-Za-z%5D%5BA-Za-z0-9_.%3A-%5D%7B0%2C127%7D%24&testString=Reset%0ASetChargingProfile%0AVendor.Action_1%0A1Reset%0AReset%20now&flags=gm&flavor=javascript
+ */
+const OCPP_ACTION = /^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/;
+
+/** UTC offsets run from -12:00 to +14:00. */
+const MAX_UTC_OFFSET_MINUTES = 840;
+/** Messages read for a charger's meters when the store reports no limit: the default store's size. */
+const DEFAULT_METER_SCAN = 10_000;
 
 export function createBoard(options: BoardOptions = {}) {
   const basePath = normalizeBasePath(options.basePath);
@@ -207,6 +224,29 @@ export function createBoard(options: BoardOptions = {}) {
       ...connection,
       messages: await store.getMessages({ identity, limit: 100 }),
     });
+  });
+  app.get("/api/connections/:identity/meters", async (c) => {
+    const identity = c.req.param("identity");
+    const offset = Number(c.req.query("offset") ?? 0);
+    if (!Number.isInteger(offset) || Math.abs(offset) > MAX_UTC_OFFSET_MINUTES)
+      return c.json(
+        {
+          error:
+            "offset is the viewer's UTC offset in minutes, from -840 to 840",
+        },
+        400,
+      );
+    await plugin.flush();
+    const messages = await store.getMessages({
+      identity,
+      limit: store.limits?.messages ?? DEFAULT_METER_SCAN,
+    });
+    return c.json(
+      readMeters(identity, messages, {
+        now: Date.now(),
+        offsetMinutes: offset,
+      }),
+    );
   });
   async function closeClient(identity: string, reason: string) {
     const client = plugin.serverRef?.getLocalClient(identity);
@@ -379,6 +419,45 @@ export function createBoard(options: BoardOptions = {}) {
     c.json(await adapterHealth.report()),
   );
   app.get("/api/commands", (c) => c.json(commands));
+  // Schema checks read the built-in OCA schemas. They never block a send:
+  // conformance tests send invalid payloads on purpose.
+  const schemaId = (method: string) => `urn:${method}.req`;
+  const methodName = (value: JsonValue | undefined): value is string =>
+    typeof value === "string" && OCPP_ACTION.test(value);
+  app.post("/api/commands/validate", async (c) => {
+    let body: JsonValue;
+    try {
+      body = await c.req.json<JsonValue>();
+    } catch {
+      return c.json({ error: "Invalid JSON" }, 400);
+    }
+    if (
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body) ||
+      typeof body.protocol !== "string" ||
+      !methodName(body.method) ||
+      body.params === undefined
+    )
+      return c.json({ error: "Provide a protocol, an action and params" }, 400);
+    const validator = getStandardValidator(body.protocol);
+    const id = schemaId(body.method);
+    const result: CommandValidation = validator?.hasSchema(id)
+      ? { known: true, issues: validator.check(id, body.params) }
+      : { known: false, issues: [] };
+    return c.json(result);
+  });
+  app.get("/api/commands/template", (c) => {
+    const protocol = c.req.query("protocol") ?? "";
+    const method = c.req.query("method");
+    const schema = methodName(method)
+      ? getStandardValidator(protocol)?.schemaFor(schemaId(method))
+      : undefined;
+    const result: CommandTemplate = schema
+      ? { known: true, template: requiredTemplate(schema) }
+      : { known: false, template: {} };
+    return c.json(result);
+  });
   app.post("/api/commands", async (c) => {
     if (options.commandsEnabled === false)
       return c.json({ error: "Commands are disabled for this board" }, 403);
@@ -397,8 +476,7 @@ export function createBoard(options: BoardOptions = {}) {
       Array.isArray(body) ||
       typeof body.identity !== "string" ||
       !body.identity.trim() ||
-      typeof body.method !== "string" ||
-      !/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(body.method) ||
+      !methodName(body.method) ||
       !body.params ||
       typeof body.params !== "object" ||
       Array.isArray(body.params) ||
@@ -488,6 +566,7 @@ export function createBoard(options: BoardOptions = {}) {
       json: "application/json",
       woff2: "font/woff2",
       woff: "font/woff",
+      webmanifest: "application/manifest+json",
     };
     try {
       if ((await stat(filePath)).isFile() && !filePath.endsWith("index.html")) {
@@ -500,7 +579,7 @@ export function createBoard(options: BoardOptions = {}) {
     } catch {
       /* SPA routes are handled below. */
     }
-    if (/\.(js|css|woff2?|png|svg|ico)$/.test(c.req.path))
+    if (/\.(js|css|woff2?|png|svg|ico|webmanifest)$/.test(c.req.path))
       return c.text("Asset not found", 404);
     try {
       const html = await readFile(join(publicDir, "index.html"), "utf-8");

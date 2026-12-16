@@ -73,6 +73,176 @@ export async function startFixture() {
       protocol: "ocpp1.6",
       source: "ocpp-ws-io",
     });
+  // Two CALLs the server sent, for the compare and "Open in Command Center"
+  // checks: B changes connectorId and the first limit, and adds a period.
+  const profile = (connectorId, periods) => ({
+    connectorId,
+    csChargingProfiles: {
+      chargingProfileId: 7,
+      stackLevel: 0,
+      chargingProfilePurpose: "TxDefaultProfile",
+      chargingProfileKind: "Absolute",
+      chargingSchedule: {
+        chargingRateUnit: "A",
+        chargingSchedulePeriod: periods,
+      },
+    },
+  });
+  for (const [index, params] of [
+    profile(1, [{ startPeriod: 0, limit: 16 }]),
+    profile(2, [
+      { startPeriod: 0, limit: 32 },
+      { startPeriod: 3600, limit: 10 },
+    ]),
+  ].entries())
+    await board.store.addMessage({
+      id: `profile-${index}`,
+      identity: "Harbor-01",
+      direction: "OUT",
+      type: "CALL",
+      method: "SetChargingProfile",
+      messageId: `profile-${index}`,
+      timestamp: new Date(Date.now() - (index + 1) * 5000).toISOString(),
+      params,
+      protocol: "ocpp1.6",
+      source: "ocpp-ws-io",
+    });
+  // Meters for Harbor-01 (OCPP 1.6): a finished 11 kW session on connector 2
+  // and a 7 kW session still running on connector 1, read every 10 minutes.
+  const minutesAgo = (minutes) =>
+    new Date(Date.now() - minutes * 60000).toISOString();
+  let meterSeq = 0;
+  const fromHarbor = (method, params, minutes, extra = {}) =>
+    board.store.addMessage({
+      id: `meter-${++meterSeq}`,
+      identity: "Harbor-01",
+      direction: "IN",
+      type: "CALL",
+      method,
+      messageId: `meter-${meterSeq}`,
+      timestamp: minutesAgo(minutes),
+      params,
+      protocol: "ocpp1.6",
+      source: "ocpp-ws-io",
+      ...extra,
+    });
+  await fromHarbor(
+    "BootNotification",
+    {
+      chargePointVendor: "Harbor Charging",
+      chargePointModel: "HC-22 Duo",
+      chargePointSerialNumber: "HC22-0417",
+      firmwareVersion: "4.2.1",
+    },
+    480,
+  );
+  for (const [connectorId, status, minutes] of [
+    [0, "Available", 479],
+    [2, "Available", 239],
+    [1, "Charging", 119],
+  ])
+    await fromHarbor(
+      "StatusNotification",
+      { connectorId, status, errorCode: "NoError" },
+      minutes,
+    );
+  const session = async (
+    connectorId,
+    transactionId,
+    startMinutes,
+    endMinutes,
+    meterStart,
+    kwAt,
+  ) => {
+    await fromHarbor(
+      "StartTransaction",
+      {
+        connectorId,
+        idTag: `TAG-${transactionId}`,
+        meterStart,
+        timestamp: minutesAgo(startMinutes),
+      },
+      startMinutes,
+      { messageId: `start-${transactionId}` },
+    );
+    await fromHarbor(
+      "StartTransaction",
+      { transactionId, idTagInfo: { status: "Accepted" } },
+      startMinutes,
+      {
+        direction: "OUT",
+        type: "CALLRESULT",
+        messageId: `start-${transactionId}`,
+      },
+    );
+    let wh = meterStart;
+    for (
+      let minutes = startMinutes - 10;
+      minutes >= Math.max(endMinutes, 1);
+      minutes -= 10
+    ) {
+      const kw = kwAt(startMinutes - minutes);
+      wh += Math.round((kw * 1000 * 10) / 60);
+      await fromHarbor(
+        "MeterValues",
+        {
+          connectorId,
+          transactionId,
+          meterValue: [
+            {
+              timestamp: minutesAgo(minutes),
+              sampledValue: [
+                { value: String(wh), unit: "Wh" },
+                {
+                  value: String(Math.round(kw * 1000)),
+                  measurand: "Power.Active.Import",
+                  unit: "W",
+                },
+                {
+                  value: ((kw * 1000) / 230 / 3).toFixed(1),
+                  measurand: "Current.Import",
+                  phase: "L1",
+                  unit: "A",
+                },
+                {
+                  value: "231",
+                  measurand: "Voltage",
+                  phase: "L1-N",
+                  unit: "V",
+                },
+                {
+                  value: String(
+                    Math.min(95, 30 + Math.round((startMinutes - minutes) / 3)),
+                  ),
+                  measurand: "SoC",
+                  location: "EV",
+                  unit: "Percent",
+                },
+              ],
+            },
+          ],
+        },
+        minutes,
+      );
+    }
+    if (endMinutes > 0)
+      await fromHarbor(
+        "StopTransaction",
+        {
+          transactionId,
+          meterStop: wh,
+          timestamp: minutesAgo(endMinutes),
+          reason: "EVDisconnected",
+        },
+        endMinutes,
+      );
+  };
+  await session(2, 1001, 420, 240, 52000, (elapsed) =>
+    elapsed < 120 ? 11 : 11 - (elapsed - 120) / 10,
+  );
+  await session(1, 1002, 120, 0, 18500, (elapsed) =>
+    elapsed < 20 ? 3.6 : 7.2,
+  );
   await board.store.addSecurityEvent({
     id: "security-fixture",
     category: "AUTH_FAILED",
@@ -97,9 +267,14 @@ export async function startFixture() {
     details: { bufferedAmount: 524288 },
     timestamp: new Date().toISOString(),
   });
+  // Like a real host app: only the mount path reaches the board.
   const http = createServer((req, res) => {
-    if (req.url?.startsWith("/ops/board"))
-      req.url = req.url.slice("/ops/board".length) || "/";
+    if (req.url !== "/ops/board" && !req.url?.startsWith("/ops/board/")) {
+      res.writeHead(404, { "Content-Type": "text/plain" });
+      res.end("Host app: not found");
+      return;
+    }
+    req.url = req.url.slice("/ops/board".length) || "/";
     void board.handler(req, res);
   });
   http.listen(0, "127.0.0.1");

@@ -1,6 +1,8 @@
-import Ajv, { type ValidateFunction } from "ajv";
+import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
 import addFormats from "ajv-formats";
+import type { JsonObject } from "../../types/json.js";
 import type { AnyOCPPProtocol } from "../../types/protocol.js";
+import type { ValidationIssue } from "../../types/validation.js";
 import { createRPCError } from "../util.js";
 
 // ─── Validation Error Mapping ───────────────────────────────────
@@ -101,6 +103,47 @@ export function isISODateTime(value: string): boolean {
   return true;
 }
 
+/** A JSON Pointer segment: `~` and `/` escaped as RFC 6901 says. */
+function pointerSegment(key: string): string {
+  return key.replaceAll("~", "~0").replaceAll("/", "~1");
+}
+
+/**
+ * The ajv param naming the field, for the keywords ajv reports at the object
+ * that holds the field rather than at the field itself.
+ */
+const FIELD_PARAM: Record<string, string> = {
+  required: "missingProperty",
+  additionalProperties: "additionalProperty",
+};
+
+/** Where an ajv error is, as a JSON Pointer to the field it is about. */
+function issuePath(error: ErrorObject): string {
+  const param = FIELD_PARAM[error.keyword];
+  const field = param === undefined ? undefined : error.params[param];
+  return typeof field === "string"
+    ? `${error.instancePath}/${pointerSegment(field)}`
+    : error.instancePath;
+}
+
+/** How many allowed values an enum issue names before "and N more". */
+const MAX_LISTED_VALUES = 6;
+
+/** ajv says "must be equal to one of the allowed values"; this names them. */
+function issueMessage(error: ErrorObject): string {
+  const allowed = error.params.allowedValues;
+  if (error.keyword !== "enum" || !Array.isArray(allowed))
+    return error.message ?? `fails "${error.keyword}"`;
+  const listed = allowed
+    .slice(0, MAX_LISTED_VALUES)
+    .map((value) => JSON.stringify(value))
+    .join(", ");
+  const more = allowed.length - MAX_LISTED_VALUES;
+  return more > 0
+    ? `must be one of ${listed} and ${more} more`
+    : `must be one of ${listed}`;
+}
+
 // ─── Validator Class ────────────────────────────────────────────
 
 /**
@@ -185,6 +228,28 @@ export class Validator<S extends string = string> {
   }
 
   /**
+   * The OCPP error code for a failed schema keyword, as this validator's
+   * version spells it.
+   */
+  private _errorCode(keyword: string): string {
+    const code = keywordToOCPPError(keyword);
+    // Two of these codes were renamed between 1.6 and 2.0.1, and a charge
+    // point's error enum is the version it speaks. Sending the wrong spelling
+    // means sending a code the peer does not have.
+    if (!this.subprotocol.startsWith("ocpp1.6")) return code;
+    // 1.6J names this "FormationViolation"; 2.0.1+ renamed it to
+    // "FormatViolation" (report M7).
+    if (code === "FormatViolation") return "FormationViolation";
+    // 1.6 Part 4 spells this "OccurenceConstraintViolation", with one `r`.
+    // The typo is the specification's own and is what 1.6 implementations
+    // accept. This fires on every missing required field, which is the most
+    // common validation failure there is.
+    if (code === "OccurrenceConstraintViolation")
+      return "OccurenceConstraintViolation";
+    return code;
+  }
+
+  /**
    * Normalize a schema ID from OCPP URN format to internal path format.
    */
   private _normalizeSchemaId(schemaId: string): string {
@@ -212,27 +277,49 @@ export class Validator<S extends string = string> {
     const isValid = validateFn(params);
     if (!isValid && validateFn.errors && validateFn.errors.length > 0) {
       const primaryError = validateFn.errors[0]!;
-      let ocppErrorCode = keywordToOCPPError(primaryError.keyword);
-      // Two of these codes were renamed between 1.6 and 2.0.1, and a charge
-      // point's error enum is the version it speaks. Sending the wrong spelling
-      // means sending a code the peer does not have.
-      if (this.subprotocol.startsWith("ocpp1.6")) {
-        // 1.6J names this "FormationViolation"; 2.0.1+ renamed it to
-        // "FormatViolation" (report M7).
-        if (ocppErrorCode === "FormatViolation") {
-          ocppErrorCode = "FormationViolation";
-        } else if (ocppErrorCode === "OccurrenceConstraintViolation") {
-          // 1.6 Part 4 spells this "OccurenceConstraintViolation" — one `r`.
-          // The typo is the specification's own and is what 1.6 implementations
-          // accept. This fires on every missing required field, which is the
-          // most common validation failure there is.
-          ocppErrorCode = "OccurenceConstraintViolation";
-        }
-      }
       const description = this._ajv.errorsText(validateFn.errors);
-
-      throw createRPCError(ocppErrorCode, description);
+      throw createRPCError(this._errorCode(primaryError.keyword), description);
     }
+  }
+
+  /**
+   * Every problem `params` has against the schema `schemaId`, each with the
+   * field it is at. Never throws: an empty array means the payload is valid,
+   * or no schema has that id (`hasSchema()` tells the two apart).
+   *
+   * The id names an action as strict mode does: `urn:<Action>.req` for a
+   * CALL's params and `urn:<Action>.conf` for its answer, in every version.
+   *
+   * @example
+   * getStandardValidator("ocpp1.6")?.check("urn:Reset.req", { type: "Now" });
+   * // [{ path: "/type", keyword: "enum", message: 'must be one of "Hard", "Soft"', errorCode: "PropertyConstraintViolation" }]
+   */
+  check(schemaId: string, params: unknown): ValidationIssue[] {
+    const validateFn = this._ajv.getSchema(this._normalizeSchemaId(schemaId));
+    if (!validateFn || validateFn(params)) return [];
+    return (validateFn.errors ?? []).map((error) => ({
+      path: issuePath(error),
+      keyword: error.keyword,
+      message: issueMessage(error),
+      errorCode: this._errorCode(error.keyword),
+    }));
+  }
+
+  /**
+   * A copy of the schema registered as `schemaId` (named as `check()` names
+   * it), or `undefined`. Its `$ref`s point inside it, at `#/definitions/…`.
+   */
+  schemaFor(schemaId: string): JsonObject | undefined {
+    const schema = this._ajv.getSchema(
+      this._normalizeSchemaId(schemaId),
+    )?.schema;
+    if (typeof schema !== "object" || schema === null) return undefined;
+    // A JSON copy: the caller cannot change the schema ajv compiled, and
+    // anything that is not JSON is left out.
+    const copy: JsonObject = JSON.parse(JSON.stringify(schema));
+    if (typeof copy.$id === "string" && copy.$id.startsWith("urn/"))
+      copy.$id = copy.$id.replace("urn/", "urn:");
+    return copy;
   }
 
   /**

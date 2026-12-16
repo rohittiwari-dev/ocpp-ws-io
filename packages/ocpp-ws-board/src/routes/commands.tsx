@@ -9,14 +9,16 @@ import {
   IconCode,
   IconCopy,
   IconDotsVertical,
+  IconListCheck,
   IconLoader2,
   IconPlug,
   IconSend,
   IconSparkles,
   IconTerminal2,
 } from "@tabler/icons-react";
-import { Fragment, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Fragment, useEffect, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { SchemaStatus } from "@/components/schema-status";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -45,11 +47,17 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { api } from "@/lib/api";
+import { readPrefill } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { COMMAND_COLUMNS } from "@/lib/tabular";
 import { cn, sentenceCase } from "@/lib/utils";
-import type { ConnectionRecord, JsonValue } from "@/types";
-import type { CommandRecord, ServerInfo } from "@/types/operations";
+import type { ConnectionRecord, JsonObject, JsonValue } from "@/types";
+import type {
+  CommandRecord,
+  CommandTemplate,
+  CommandValidation,
+  ServerInfo,
+} from "@/types/operations";
 import { COMMAND_PRESETS } from "@/types/presets";
 
 const TIMEOUT_OPTIONS = [
@@ -125,6 +133,22 @@ function validateJson(text: string): {
   }
 }
 
+/** How long typing pauses before the payload is checked against its schema. */
+const SCHEMA_CHECK_DELAY_MS = 400;
+
+function parseParams(text: string): JsonObject | null {
+  try {
+    const parsed: JsonValue = JSON.parse(text);
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 const HISTORY_STATUS_ITEMS = {
   all: "All outcomes",
   succeeded: "Succeeded",
@@ -138,14 +162,22 @@ export default function CommandsPage() {
   const server = useResource<ServerInfo>("/server", 10000);
   const history = useResource<CommandRecord[]>("/commands", 5000);
 
-  const [identity, setIdentity] = useState(query.get("identity") ?? "");
-  const [method, setMethod] = useState("TriggerMessage");
+  const location = useLocation();
+  const [prefill] = useState(() => readPrefill(location.state));
+  const [identity, setIdentity] = useState(
+    prefill?.identity ?? query.get("identity") ?? "",
+  );
+  const [method, setMethod] = useState(prefill?.method ?? "TriggerMessage");
   const [payload, setPayload] = useState(
-    '{\n  "requestedMessage": "Heartbeat"\n}',
+    prefill
+      ? JSON.stringify(prefill.params, null, 2)
+      : '{\n  "requestedMessage": "Heartbeat"\n}',
   );
   const [timeout, setTimeoutMs] = useState(30000);
   const [description, setDescription] = useState(
-    "Ask the charger to report its heartbeat.",
+    prefill
+      ? `Prefilled from the ${prefill.method} sent to ${prefill.identity} at ${time(prefill.sentAt)}. Check it before sending.`
+      : "Ask the charger to report its heartbeat.",
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -163,6 +195,9 @@ export default function CommandsPage() {
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [copiedResponse, setCopiedResponse] = useState(false);
   const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
+  const [schemaCheck, setSchemaCheck] = useState<CommandValidation | null>(
+    null,
+  );
 
   const station = stations.data?.find((item) => item.identity === identity);
   const onlineChargers = (stations.data ?? []).filter(
@@ -174,6 +209,56 @@ export default function CommandsPage() {
   );
 
   const jsonStatus = validateJson(payload);
+  const protocol = station?.protocol;
+
+  // Advisory only: a payload that breaks the schema can still be sent, as
+  // conformance tests do on purpose.
+  useEffect(() => {
+    const params = parseParams(payload);
+    if (!protocol || !params) {
+      setSchemaCheck(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const check = await api.post<CommandValidation>("/commands/validate", {
+          protocol,
+          method,
+          params,
+        });
+        if (!cancelled) setSchemaCheck(check);
+      } catch {
+        if (!cancelled) setSchemaCheck(null);
+      }
+    }, SCHEMA_CHECK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [protocol, method, payload]);
+
+  const handleRequiredFields = async () => {
+    if (!protocol) return;
+    try {
+      const result = await api.get<CommandTemplate>(
+        `/commands/template?protocol=${encodeURIComponent(protocol)}&method=${encodeURIComponent(method)}`,
+      );
+      if (!result.known) {
+        setError(`No built-in ${protocol} schema for ${method}.`);
+        return;
+      }
+      setPayload(JSON.stringify(result.template, null, 2));
+      setAcknowledged(false);
+      setError("");
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not read the schema.",
+      );
+    }
+  };
 
   const toggleHistoryExpand = (id: string) => {
     setExpandedHistoryIds((prev) => {
@@ -541,6 +626,20 @@ export default function CommandsPage() {
                     <button
                       type="button"
                       className="code-editor-btn"
+                      title={
+                        protocol
+                          ? `Replace the payload with the fields the ${protocol} schema requires`
+                          : "Pick a charger first"
+                      }
+                      disabled={!protocol}
+                      onClick={handleRequiredFields}
+                    >
+                      <IconListCheck size={13} />
+                      <span>Required fields</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="code-editor-btn"
                       title="Format JSON indentation"
                       onClick={handleFormatJson}
                     >
@@ -588,6 +687,11 @@ export default function CommandsPage() {
                       }
                     }
                   }}
+                />
+                <SchemaStatus
+                  check={schemaCheck}
+                  protocol={protocol}
+                  method={method}
                 />
               </div>
             </div>

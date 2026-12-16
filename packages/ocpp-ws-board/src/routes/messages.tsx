@@ -20,6 +20,7 @@ import {
 } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { MessageCompare } from "@/components/message-compare";
 import { TrafficTable } from "@/components/traffic-table";
 import {
   Select,
@@ -39,6 +40,7 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { prefillFromMessage } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { useSSE } from "@/lib/sse";
 import { MESSAGE_COLUMNS } from "@/lib/tabular";
@@ -119,6 +121,17 @@ export default function MessagesPage() {
     null,
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [compare, setCompare] = useState<StoredMessage[]>([]);
+  const compareIds = useMemo(
+    () => new Set(compare.map((message) => message.id)),
+    [compare],
+  );
+  const toggleCompare = (message: StoredMessage) =>
+    setCompare((current) =>
+      current.some((picked) => picked.id === message.id)
+        ? current.filter((picked) => picked.id !== message.id)
+        : [...current, message].slice(-2),
+    );
 
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(6);
@@ -817,7 +830,20 @@ export default function MessagesPage() {
       {/* ── View 1: All Traffic Table ────────────────────────────── */}
       {activeView === "all" && (
         <>
-          <TrafficTable messages={pagedMessages} />
+          <MessageCompare
+            messages={compare}
+            onRemove={(id) =>
+              setCompare((current) =>
+                current.filter((message) => message.id !== id),
+              )
+            }
+            onClear={() => setCompare([])}
+          />
+          <TrafficTable
+            messages={pagedMessages}
+            compareIds={compareIds}
+            onToggleCompare={toggleCompare}
+          />
           <Pagination
             page={currentPage}
             count={filteredMessages.length}
@@ -834,6 +860,9 @@ export default function MessagesPage() {
           {pagedExchanges.map((exchange) => {
             const key = `${exchange.identity}-${exchange.messageId}`;
             const isExpanded = expandedExchangeKey === key;
+            const prefill = exchange.request
+              ? prefillFromMessage(exchange.request)
+              : null;
 
             return (
               <div
@@ -1015,10 +1044,12 @@ export default function MessagesPage() {
 
                     <div className="exchange-card-footer">
                       <Link
-                        to={`/commands?target=${encodeURIComponent(exchange.identity)}`}
+                        to={`/commands?identity=${encodeURIComponent(exchange.identity)}`}
+                        state={prefill ? { prefill } : null}
                         className="button secondary sm"
                       >
-                        <IconTerminal2 size={13} /> Re-run action in composer
+                        <IconTerminal2 size={13} />{" "}
+                        {prefill ? "Open in Command Center" : "Send command"}
                       </Link>
                       <button
                         type="button"

@@ -8,10 +8,14 @@
     "All 8 workspace sections render without runtime errors or document overflow",
     "Breadcrumb names secondary pages; adapter health shows Not reported, then Degraded with warnings; Workspace shows the store's real limits; filters show labels",
     "Message pause/resume and filtered CSV export",
+    "Compare two frames as a JSON diff; open a sent CALL in the Command Center, prefilled",
+    "Command Center checks the payload against the charger's OCA schema, field by field, and fills the required fields",
+    "Meters tab: connector power and status, power chart, energy heatmap and sessions from a charger's stored messages",
     "Station detail, cancelable destructive-action confirmation, and full retained CSV for one charger",
-    "Light theme, 390px station and command layouts, mobile navigation"
+    "Light theme, 390px station and command layouts, mobile navigation",
+    "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s"
   ],
   "pageErrors": [],
   "fixture": "Synthetic station records; real core RPC client and authenticated board HTTP adapter",
-  "timestamp": "2026-12-16T06:33:07.752Z"
+  "timestamp": "2026-12-16T08:38:25.313Z"
 }

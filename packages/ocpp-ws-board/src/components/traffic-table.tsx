@@ -1,6 +1,7 @@
 import {
   IconAlertCircle,
   IconArrowDownLeft,
+  IconArrowsDiff,
   IconArrowsExchange,
   IconArrowUpRight,
   IconCheck,
@@ -24,6 +25,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { prefillFromMessage } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { cn } from "@/lib/utils";
 import type { JsonObject, JsonValue, StoredMessage } from "@/types";
@@ -100,7 +102,16 @@ function getPayloadSummary(payload: JsonValue | undefined): string {
   return typeof payload;
 }
 
-export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
+export function TrafficTable({
+  messages,
+  compareIds,
+  onToggleCompare,
+}: {
+  messages: StoredMessage[];
+  /** Frames picked for comparison. The compare button shows only with `onToggleCompare`. */
+  compareIds?: ReadonlySet<string>;
+  onToggleCompare?: (message: StoredMessage) => void;
+}) {
   const navigate = useNavigate();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [copiedPayloadId, setCopiedPayloadId] = useState<string | null>(null);
@@ -162,6 +173,9 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
               const errorInfo = message.type.includes("ERROR")
                 ? extractErrorInfo(payloadData)
                 : null;
+              const prefill = prefillFromMessage(message);
+              const commandLink = `/commands?identity=${encodeURIComponent(message.identity)}`;
+              const inComparison = compareIds?.has(message.id) ?? false;
 
               return (
                 <Fragment key={message.id}>
@@ -258,6 +272,25 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                       onClick={(event) => event.stopPropagation()}
                     >
                       <div className="row-actions">
+                        {onToggleCompare && (
+                          <button
+                            type="button"
+                            className={cn(
+                              "action-btn",
+                              inComparison && "is-active",
+                            )}
+                            title={
+                              inComparison
+                                ? "Remove from comparison"
+                                : "Compare with another frame"
+                            }
+                            aria-label={`Compare ${message.method} ${message.messageId}`}
+                            aria-pressed={inComparison}
+                            onClick={() => onToggleCompare(message)}
+                          >
+                            <IconArrowsDiff size={16} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="action-btn"
@@ -331,13 +364,15 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               onClick={() =>
-                                navigate(
-                                  `/commands?identity=${encodeURIComponent(message.identity)}`,
-                                )
+                                navigate(commandLink, {
+                                  state: prefill ? { prefill } : null,
+                                })
                               }
                             >
                               <IconTerminal2 size={15} />
-                              Send command
+                              {prefill
+                                ? "Open in Command Center"
+                                : "Send command"}
                             </DropdownMenuItem>
                           </DropdownMenuContent>
                         </DropdownMenu>
@@ -559,11 +594,16 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                               </Link>
                               <Link
                                 className="button button-sm action-toolbar-btn"
-                                to={`/commands?identity=${encodeURIComponent(message.identity)}`}
+                                to={commandLink}
+                                state={prefill ? { prefill } : null}
                                 onClick={(event) => event.stopPropagation()}
                               >
                                 <IconTerminal2 size={14} />
-                                <span>Send command</span>
+                                <span>
+                                  {prefill
+                                    ? "Open in Command Center"
+                                    : "Send command"}
+                                </span>
                               </Link>
                             </div>
                           </div>

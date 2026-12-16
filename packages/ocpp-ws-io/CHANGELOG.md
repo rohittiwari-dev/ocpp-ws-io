@@ -8,6 +8,10 @@ Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1
 
 - **`broadcastBatch()` reports an adapter failure per identity instead of rejecting** (B4). When the adapter's presence lookup or publish failed or did not settle within `timeoutMs`, the promise rejected with a `TimeoutError`, and the caller lost the result for the chargers on this node, which had already received the call. Now the identities that step was for are listed under `failed`, each with the adapter's error, and the promise resolves. Code that caught the rejection should read `failed` instead.
 
+### Added
+
+- **`Validator.check()` and `Validator.schemaFor()`.** `check(schemaId, params)` returns every problem a payload has against its schema as a `ValidationIssue`: a JSON Pointer `path` to the field, the schema `keyword`, a `message` that names the allowed values for an enum, and the `errorCode` a CALLERROR carries in that version. It never throws. `schemaFor(schemaId)` returns a copy of a registered schema. Both take the ids strict mode uses, `urn:<Action>.req` and `urn:<Action>.conf`, and work on the validators `getStandardValidator()` and `createValidator()` return. `validate()` is unchanged. The ocpp-ws-board Command Center uses them to check a payload field by field before it is sent.
+
 ### Fixed
 
 - **`close()` no longer waits for calls that never reached the socket** (B1). A call queued behind an outstanding one, or buffered while the client reconnected, stayed pending until its own timeout, and `close()` waited for it. Such a call now rejects at once with "Client closed before the call was sent", and `close()` returns. Applies to `OCPPClient` and the server's connections.

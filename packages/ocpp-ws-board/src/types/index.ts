@@ -245,6 +245,18 @@ export interface SystemEvent {
   timestamp: string;
 }
 
+// ─── JSON Diff ────────────────────────────────────────────────────
+
+/**
+ * One difference between two JSON values. `path` is where it is, such as
+ * `chargingSchedule.chargingSchedulePeriod[0].limit`, or `""` for the
+ * whole value.
+ */
+export type JsonDiffEntry =
+  | { kind: "added"; path: string; after: JsonValue }
+  | { kind: "removed"; path: string; before: JsonValue }
+  | { kind: "changed"; path: string; before: JsonValue; after: JsonValue };
+
 // ─── Adapter Health ───────────────────────────────────────────────
 
 /** One reading of the cluster adapter's counters. `null` when the adapter does not report it. */
@@ -272,6 +284,98 @@ export interface AdapterHealthReport {
   /** Up to the last 10 minutes, one sample per 10 seconds, oldest first. */
   samples: AdapterHealthSample[];
   warnings: AdapterWarning[];
+}
+
+// ─── Charger Meters ───────────────────────────────────────────────
+
+/**
+ * One connector (OCPP 1.6 `connectorId`) or EVSE (2.0.1 and 2.1 `evseId`),
+ * as its last messages describe it. Id 0 is the charger's main meter.
+ */
+export interface ConnectorMeter {
+  id: number;
+  /** The last StatusNotification status, such as `"Charging"`. */
+  status: string | null;
+  /** The 1.6 `errorCode`, when it is not `"NoError"`. */
+  errorCode: string | null;
+  statusAt: string | null;
+  /** Active power drawn, from `Power.Active.Import`, or worked out from the energy register when the charger sends only that. */
+  powerKw: number | null;
+  powerSource: "measured" | "derived" | null;
+  /** The `Energy.Active.Import.Register` reading. */
+  energyKwh: number | null;
+  /** The highest phase current. */
+  currentA: number | null;
+  voltageV: number | null;
+  /** The EV's state of charge. */
+  socPercent: number | null;
+  readAt: string | null;
+  /** The transaction running on it, if any. */
+  activeTransaction: string | null;
+}
+
+/** Average power in one time bucket. */
+export interface PowerPoint {
+  t: string;
+  kw: number;
+}
+
+export interface PowerSeries {
+  connector: number;
+  points: PowerPoint[];
+}
+
+/** A transaction, from StartTransaction and StopTransaction (1.6) or TransactionEvent (2.0.1, 2.1). */
+export interface ChargingSession {
+  transactionId: string;
+  connector: number | null;
+  startedAt: string | null;
+  /** Null while the transaction runs, or when its end is not among the stored messages. */
+  endedAt: string | null;
+  /** Energy delivered so far, from the meter readings at its start and its last or final reading. */
+  energyKwh: number | null;
+  /** 1.6 `reason` or 2.x `stoppedReason`. */
+  stopReason: string | null;
+  /** The 1.6 `idTag` or the 2.x `idToken.idToken`. */
+  idTag: string | null;
+}
+
+/** Energy delivered per connector and hour. A null cell is an hour with no readings. */
+export interface EnergyHeatmap {
+  /** Each hour's start, oldest first. */
+  hours: string[];
+  rows: { connector: number; kwh: (number | null)[] }[];
+}
+
+/** The charger as its BootNotification describes it. */
+export interface StationInfo {
+  vendor: string | null;
+  model: string | null;
+  serialNumber: string | null;
+  firmwareVersion: string | null;
+  bootedAt: string | null;
+}
+
+/** What `GET /api/connections/:identity/meters` returns. */
+export interface ChargerMeters {
+  identity: string;
+  /** `"connector"` for OCPP 1.6, `"evse"` for 2.0.1 and 2.1. */
+  unit: "connector" | "evse";
+  station: StationInfo | null;
+  connectors: ConnectorMeter[];
+  /** The last 24 hours in 5-minute buckets. */
+  power: PowerSeries[];
+  /** Newest first. */
+  sessions: ChargingSession[];
+  /** The last 24 hours, in the viewer's local hours. */
+  heatmap: EnergyHeatmap;
+  /** What the figures are built from: the stored messages for this charger. */
+  coverage: {
+    messages: number;
+    readings: number;
+    from: string | null;
+    to: string | null;
+  };
 }
 
 // ─── Storage Adapter ──────────────────────────────────────────────

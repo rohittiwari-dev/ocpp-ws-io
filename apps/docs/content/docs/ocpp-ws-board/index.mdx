@@ -43,6 +43,10 @@ import Image from "next/image";
     description="Track all connected charging stations with real-time status and metadata."
   />
   <Card
+    title="⚡ Meters & Energy"
+    description="Each charger's connector status, live power, energy per hour and charging sessions, read from its MeterValues and transaction messages."
+  />
+  <Card
     title="📋 Server Logs Viewer"
     description="Terminal-style logs with auto-scroll, pause/resume, search, and export."
   />
@@ -78,7 +82,7 @@ High-level statistics, recent messages, and quick connection status.
 
 ### Message Inspector
 
-Real-time OCPP message stream with filtering by method, direction, and type.
+Real-time OCPP message stream with filtering by charger, action, direction, type, protocol and latency. Pick two frames to see a diff of their payloads. Open a CALL the server sent in the Command Center, with its parameters filled in, to send it again or edit it first. Export the rows in view as CSV, NDJSON or JSON.
 
 <Image
   src="/images/board-ui/message-view.png"
@@ -99,6 +103,17 @@ View all connected charging stations with details and control options.
   height={1080}
   className="rounded-lg border shadow-lg"
 />
+
+### Meters & Energy
+
+Open a charger and pick **Meters & Energy**. The board reads the charger's stored MeterValues, StatusNotification, BootNotification and transaction messages and shows:
+
+- Each connector's status, power, energy register, current, voltage and EV charge, with the time of its newest reading.
+- Power over the last 24 hours, one line per connector. Hover to read every connector at that time, or open the table view.
+- Energy per hour over the last 24 hours as a heatmap, in your local time. Hours with no readings are hatched, so they never pass for 0 kWh.
+- Charging sessions with their start, end, duration, energy, stop reason and ID tag.
+
+It works for OCPP 1.6, 2.0.1 and 2.1. It sends nothing to the charger, and it covers only the messages still in the board's store. The API behind it is [GET `/api/connections/:identity/meters`](/docs/ocpp-ws-board/api-reference#get-apiconnectionsidentitymeters).
 
 ### Telemetry & Metrics
 

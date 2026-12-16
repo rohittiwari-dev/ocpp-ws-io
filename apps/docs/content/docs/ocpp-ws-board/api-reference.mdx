@@ -149,6 +149,65 @@ Get detailed information about a specific connection.
 
 ---
 
+### GET `/api/connections/:identity/meters`
+
+Report a charger's connectors, power, energy and charging sessions. The board reads them from the messages it still stores for that charger and sends nothing to the charger. It reads these messages:
+
+- `MeterValues`, `StatusNotification` and `BootNotification`.
+- `StartTransaction` and `StopTransaction` in OCPP 1.6.
+- `TransactionEvent` in OCPP 2.0.1 and 2.1.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `offset` | integer | `0` | The viewer's UTC offset in minutes, from -840 to 840. It sets where the hours of `heatmap` start. In a browser, use `-new Date().getTimezoneOffset()` |
+
+**Response:**
+```json
+{
+  "identity": "CP-001",
+  "unit": "connector",
+  "station": { "vendor": "Acme", "model": "AC22", "serialNumber": null, "firmwareVersion": "1.2.3", "bootedAt": "2026-04-13T08:00:00.000Z" },
+  "connectors": [
+    {
+      "id": 1, "status": "Charging", "errorCode": null, "statusAt": "2026-04-13T10:00:00.000Z",
+      "powerKw": 7.2, "powerSource": "measured", "energyKwh": 31.1, "currentA": 10, "voltageV": 231,
+      "socPercent": 67, "readAt": "2026-04-13T11:50:00.000Z", "activeTransaction": "1002"
+    }
+  ],
+  "power": [{ "connector": 1, "points": [{ "t": "2026-04-13T11:45:00.000Z", "kw": 7.2 }] }],
+  "sessions": [
+    { "transactionId": "1002", "connector": 1, "startedAt": "2026-04-13T10:00:00.000Z", "endedAt": null, "energyKwh": 12.6, "stopReason": null, "idTag": "TAG-1002" }
+  ],
+  "heatmap": { "hours": ["2026-04-12T12:00:00.000Z", "..."], "rows": [{ "connector": 1, "kwh": [null, "...", 6.91] }] },
+  "coverage": { "messages": 54, "readings": 29, "from": "2026-04-13T04:00:00.000Z", "to": "2026-04-13T11:55:00.000Z" }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `unit` | `"connector"` for OCPP 1.6 and `"evse"` for 2.0.1 and 2.1. Id `0` is the main meter |
+| `station` | From the newest `BootNotification`, or `null` when none is stored |
+| `connectors` | Each connector's newest status and readings. `powerSource` is `"measured"` when the charger sent `Power.Active.Import`. It is `"derived"` when power comes from two energy register readings at most an hour apart |
+| `power` | Average kW per 5 minutes over the last 24 hours, one series per connector |
+| `sessions` | Transactions, newest first. `energyKwh` is the change in the energy register over the transaction, or up to its newest reading while it runs |
+| `heatmap` | `hours` holds the starts of the viewer's last 24 local hours, oldest first. `kwh[i]` is the energy delivered in hour `i`, and `null` when no readings cover that hour |
+| `coverage` | The stored messages and meter readings the report used, and the time they span |
+
+The board reads values as follows:
+
+- It applies `unitOfMeasure.multiplier` and converts Wh and W to kWh and kW.
+- A sample with no unit is read in Wh for energy, W for power, A for current, V for voltage, and percent for EV charge.
+- When a charger sends no total, the board combines the L1, L2 and L3 samples. It adds them for energy and power, takes the highest for current, and averages voltage. Neutral and line-to-line samples are left out.
+- `SignedData` samples are skipped.
+- Power, current, voltage and EV charge are `null` once the connector's newest reading is more than an hour old. `energyKwh` keeps the register's last value.
+- When the energy register goes backwards, for example after a meter reset, the board counts no energy between those two readings.
+
+The report covers only the messages still in the board's store. The default store keeps the newest 10,000 messages across all chargers, so a busy fleet holds less history per charger. An `offset` outside -840 to 840, or one that is not a whole number, gets 400.
+
+---
+
 ### POST `/api/connections/:identity/disconnect`
 
 Close a station's connection on this node.
@@ -508,6 +567,48 @@ Send a call to a station connected to this node, and wait for its answer.
 ```
 
 `timeoutMs` is a whole number from 1000 to 120000. The response is the command record. The board answers 403 when `commandsEnabled` is false, 503 with no attached server, 400 for a bad body, 409 when the station is not on this node or its protocol changed, and 429 with 20 commands pending.
+
+The board sends a payload that breaks its schema when asked to. A conformance test does that on purpose. Use the validate route below to check it first.
+
+---
+
+### POST `/api/commands/validate`
+
+Check a call's params against the built-in OCA schema for the protocol and action. Nothing is sent.
+
+**Request Body:**
+```json
+{ "protocol": "ocpp1.6", "method": "Reset", "params": { "type": "Now" } }
+```
+
+**Response:**
+```json
+{
+  "known": true,
+  "issues": [
+    {
+      "path": "/type",
+      "keyword": "enum",
+      "message": "must be one of \"Hard\", \"Soft\"",
+      "errorCode": "PropertyConstraintViolation"
+    }
+  ]
+}
+```
+
+`issues` is empty when the params match. `known` is false, with no issues, for a protocol or action with no built-in schema, such as a vendor action. The board answers 400 without a protocol, a valid action name and params.
+
+---
+
+### GET `/api/commands/template`
+
+The fields a call requires, with placeholder values: the first enum value, the minimum or 0, an empty string, the current time for a date-time, `https://example.com/` for a URI, and one item for an array. Query parameters `protocol` and `method`.
+
+```json
+{ "known": true, "template": { "type": "Hard" } }
+```
+
+`known` is false, with `{}`, when there is no built-in schema. Each template passes the schema it comes from.
 
 ---
 

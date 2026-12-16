@@ -653,6 +653,25 @@ client.on('strictValidationFailure', ({ error }) => {
 - `createValidator("vendor-proto", schemas)` returns a `Validator<"vendor-proto">` and suggests the declared protocols. `strictModeValidators`, a `strictMode` list and `strictModeMethods` take only what the client, server or route is configured with; `strictModeMethods` also takes OCPP 2.1 SEND messages and `unchecked()` names, and `reconfigure()` takes any declared action there.
 - Each schema's `$id` names the message it validates: `urn:<Action>.req` and `urn:<Action>.conf` (as in OCPP 1.6 and 2.0.1), `urn:<Action>Request` and `urn:<Action>Response` (as in OCPP 2.1), or `urn:<Message>` for a SEND message. `createValidator` throws a `TypeError` for an `$id` that mentions `urn:` but names no action, such as `'"urn:Heartbeat.req"'` with the quotes inside the string.
 
+### Check a payload without sending it
+
+`validator.check(schemaId, params)` returns every problem a payload has against a schema, each at its field, and never throws. `validator.schemaFor(schemaId)` returns a copy of the schema. Use them to check a form or an API request before a call, or to show which field is wrong.
+
+```typescript
+import { getStandardValidator } from 'ocpp-ws-io';
+
+const validator = getStandardValidator('ocpp1.6');
+validator?.check('urn:Reset.req', { type: 'Now' });
+// [{ path: '/type', keyword: 'enum', message: 'must be one of "Hard", "Soft"', errorCode: 'PropertyConstraintViolation' }]
+
+validator?.schemaFor('urn:Reset.req')?.required; // ['type']
+```
+
+- The schema id is the one strict mode uses: `urn:<Action>.req` for a CALL's params and `urn:<Action>.conf` for its answer, in every version.
+- Each `ValidationIssue` has `path`, a JSON Pointer to the field (a missing required field is named by its own path, such as `/idTag`), `keyword`, `message` and `errorCode`, the code a CALLERROR for it carries in the validator's version.
+- An empty array means the payload is valid, or no schema has that id. `hasSchema(schemaId)` tells the two apart.
+- `schemaFor` returns `undefined` for an unknown id. Changing the copy does not change what the validator checks.
+
 > **Download Template:** a starter schema list for a custom validator: <a href="/schema-example.json" download>schema-example.json</a>.
 
 ## Actions the types do not know: `unchecked()`

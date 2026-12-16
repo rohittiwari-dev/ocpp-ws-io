@@ -21,6 +21,7 @@ import {
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import logoUrl from "@/assets/logo.svg";
 import { useTheme } from "@/components/theme-provider";
 import {
   AlertDialog,
@@ -148,15 +149,8 @@ function Workspace({
         >
           <span
             aria-hidden="true"
-            style={{
-              width: 28,
-              height: 28,
-              display: "inline-block",
-              backgroundImage: "url('/logo.svg')",
-              backgroundPosition: "center",
-              backgroundRepeat: "no-repeat",
-              backgroundSize: "contain",
-            }}
+            className="brand-logo"
+            style={{ backgroundImage: `url("${logoUrl}")` }}
           />
           OCPP WS IO
         </NavLink>
@@ -217,15 +211,8 @@ function Workspace({
           >
             <span
               aria-hidden="true"
-              style={{
-                width: 28,
-                height: 28,
-                display: "inline-block",
-                backgroundImage: "url('/logo.svg')",
-                backgroundPosition: "center",
-                backgroundRepeat: "no-repeat",
-                backgroundSize: "contain",
-              }}
+              className="brand-logo"
+              style={{ backgroundImage: `url("${logoUrl}")` }}
             />
             {!isIconRail && <span className="brand-text">OCPP WS IO</span>}
           </NavLink>

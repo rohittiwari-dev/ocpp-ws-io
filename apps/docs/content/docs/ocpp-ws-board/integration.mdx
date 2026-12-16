@@ -111,7 +111,7 @@ import { Tab, Tabs } from "@/components/tabs";
   </Tab>
 </Tabs>
 
-Set `basePath` to the path the board is served under. The page loads its data from `basePath` + `/api`, so without it the page shows but its data calls go to `/api` at the site root.
+Set `basePath` to the path the board is served under. The page loads its scripts, its icons and its data relative to `basePath`. Without it, a board mounted at `/board` asks the site root for them, and the page stays blank.
 
 ### Plain Node.js
 
@@ -161,6 +161,7 @@ createServer((req, res) => {
 
     // Create board with Hono adapter
     const { subApp, plugin } = honoAdapter({
+      basePath: "/board",
       auth: { mode: "token", token: "secret" },
     });
 
@@ -198,6 +199,7 @@ createServer((req, res) => {
 
     // Create dashboard
     const { subApp, plugin } = honoAdapter({
+      basePath: "/board",
       auth: { mode: "token", token: process.env.DASHBOARD_TOKEN! },
       sseHeartbeatMs: 15000,
     });
@@ -350,6 +352,7 @@ If you prefer not to use adapters, you can use the `createBoard()` function dire
 import { createBoard } from "ocpp-ws-board";
 
 const board = createBoard({
+  basePath: "/board", // the path the host serves the board under
   auth: { mode: "token", token: "secret" },
 });
 
@@ -362,18 +365,19 @@ const board = createBoard({
 
 ### Manual Mounting
 
+With Express or plain `node:http`, use `expressAdapter` (above). It turns Node requests into the Fetch requests `board.app` takes.
+
+With Fastify, serve `board.app` on its own port and proxy `basePath` to it:
+
 ```typescript
-// With Express
-import { createNodeMiddleware } from "@hono/node-server";
-
-app.use("/board", createNodeMiddleware(board.app));
-
-// With Fastify
+import { serve } from "@hono/node-server";
 import fastifyHttpProxy from "@fastify/http-proxy";
 
+serve({ fetch: board.app.fetch, port: 3001 });
+
 fastify.register(fastifyHttpProxy, {
-  upstream: "http://localhost:3001", // board.app port
-  prefix: "/board",
+  upstream: "http://localhost:3001",
+  prefix: "/board", // the board's basePath
 });
 ```
 

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { test } from "node:test";
@@ -349,6 +350,52 @@ test("prefix-aware HTML, nested routes, assets and API fallbacks", async (t) => 
   );
   assert.equal((await app.request("/ops/board/api/not-found")).status, 404);
   assert.equal((await app.request("/ops/board/missing.js")).status, 404);
+});
+
+test("the favicon, app icons and manifest are linked relatively and served under the mount path", async (t) => {
+  const board = createBoard({ basePath: "/ops/board", auth: { mode: "none" } });
+  t.after(board.cleanup);
+  const app = new Hono();
+  app.route("/ops/board", board.app);
+  const html = await (await app.request("/ops/board/connections")).text();
+  const links = [
+    ...html.matchAll(
+      /<link rel="(icon|apple-touch-icon|manifest)"[^>]*href="([^"]+)"/g,
+    ),
+  ].map(([, rel, href]) => `${rel} ${href}`);
+  assert.deepEqual(links, [
+    "icon ./favicon.svg",
+    "icon ./favicon-32.png",
+    "apple-touch-icon ./apple-touch-icon.png",
+    "manifest ./manifest.webmanifest",
+  ]);
+  const types = {};
+  for (const file of [
+    "favicon.svg",
+    "favicon-32.png",
+    "apple-touch-icon.png",
+    "icon-192.png",
+    "icon-512.png",
+    "manifest.webmanifest",
+  ]) {
+    const response = await app.request(`/ops/board/${file}`);
+    assert.equal(response.status, 200, file);
+    types[file] = response.headers.get("content-type");
+  }
+  assert.equal(types["manifest.webmanifest"], "application/manifest+json");
+  assert.equal(types["icon-512.png"], "image/png");
+  const manifest = await (
+    await app.request("/ops/board/manifest.webmanifest")
+  ).json();
+  assert.equal(
+    manifest.start_url,
+    "./",
+    "the installed app opens the board, not the host's root",
+  );
+  assert.equal(
+    (await app.request("/ops/board/missing.webmanifest")).status,
+    404,
+  );
 });
 
 test("Express-compatible adapter accepts POST bodies and cancels SSE", async (t) => {
@@ -704,6 +751,588 @@ test("adapter health reports the cluster adapter's counters, samples and warning
     again.samples.length,
     1,
     "a report inside the 10-second interval reuses the last sample",
+  );
+});
+
+test("the Command Center checks params against the OCA schema and offers the required fields (P5)", async (t) => {
+  const board = createBoard({ auth: { mode: "token", token: "secret" } });
+  t.after(board.cleanup);
+  const login = await jsonRequest(board, "/api/auth/login", {
+    token: "secret",
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const validate = async (body) =>
+    (await jsonRequest(board, "/api/commands/validate", body, cookie)).json();
+  const template = async (protocol, method) =>
+    (
+      await board.app.request(
+        `/api/commands/template?protocol=${protocol}&method=${method}`,
+        {
+          headers: { cookie },
+        },
+      )
+    ).json();
+
+  assert.deepEqual(
+    await validate({
+      protocol: "ocpp1.6",
+      method: "Reset",
+      params: { type: "Now" },
+    }),
+    {
+      known: true,
+      issues: [
+        {
+          path: "/type",
+          keyword: "enum",
+          message: 'must be one of "Hard", "Soft"',
+          errorCode: "PropertyConstraintViolation",
+        },
+      ],
+    },
+  );
+  assert.deepEqual(
+    await validate({
+      protocol: "ocpp1.6",
+      method: "Reset",
+      params: { type: "Soft" },
+    }),
+    {
+      known: true,
+      issues: [],
+    },
+  );
+  assert.deepEqual(
+    (
+      await validate({
+        protocol: "ocpp2.0.1",
+        method: "SetChargingProfile",
+        params: {},
+      })
+    ).issues.map((issue) => issue.path),
+    ["/evseId", "/chargingProfile"],
+    "a missing required field is named by its own path",
+  );
+  assert.deepEqual(
+    await validate({ protocol: "ocpp1.6", method: "VendorThing", params: {} }),
+    { known: false, issues: [] },
+  );
+  assert.deepEqual(
+    await validate({ protocol: "vendor-proto", method: "Reset", params: {} }),
+    { known: false, issues: [] },
+  );
+
+  assert.deepEqual(await template("ocpp1.6", "Reset"), {
+    known: true,
+    template: { type: "Hard" },
+  });
+  const start = await template("ocpp2.0.1", "RequestStartTransaction");
+  assert.deepEqual(
+    start.template,
+    { remoteStartId: 0, idToken: { idToken: "", type: "Central" } },
+    "a $ref to IdTokenType is followed",
+  );
+  // Every request schema the library ships, read from its source in this
+  // repository: each template passes the schema it was built from.
+  const schemas = new URL(
+    "../../ocpp-ws-io/src/core/validation/schemas/",
+    import.meta.url,
+  );
+  const actions = [
+    ["ocpp1_6.json", "ocpp1.6"],
+    ["ocpp2_0_1.json", "ocpp2.0.1"],
+    ["ocpp2_1.json", "ocpp2.1"],
+  ].flatMap(([file, protocol]) =>
+    JSON.parse(readFileSync(new URL(file, schemas), "utf8")).flatMap(
+      (schema) => {
+        const method = /^urn:(.+?)(?:\.req|Request)$/.exec(schema.$id)?.[1];
+        return method ? [[protocol, method]] : [];
+      },
+    ),
+  );
+  assert.ok(actions.length > 150, `found ${actions.length} request schemas`);
+  for (const [protocol, method] of actions) {
+    const { known, template: params } = await template(protocol, method);
+    assert.equal(known, true, `${protocol} ${method} has a template`);
+    assert.deepEqual(
+      (await validate({ protocol, method, params })).issues,
+      [],
+      `the ${protocol} ${method} template passes its own schema`,
+    );
+  }
+  assert.deepEqual(await template("ocpp1.6", "VendorThing"), {
+    known: false,
+    template: {},
+  });
+
+  assert.equal(
+    (await jsonRequest(board, "/api/commands/validate", {})).status,
+    401,
+  );
+  assert.equal(
+    (
+      await jsonRequest(
+        board,
+        "/api/commands/validate",
+        { method: "Reset" },
+        cookie,
+      )
+    ).status,
+    400,
+  );
+});
+
+test("meters: connectors, power, sessions and energy per hour from a charger's stored messages (P12)", async (t) => {
+  const board = createBoard({ auth: { mode: "none" } });
+  t.after(board.cleanup);
+  const T0 = Date.now() - 70 * 60_000;
+  const at = (minutes) => new Date(T0 + minutes * 60_000).toISOString();
+  let n = 0;
+  const add = (identity, protocol, method, params, minutes, extra = {}) =>
+    board.store.addMessage({
+      id: `m-${++n}`,
+      identity,
+      direction: "IN",
+      type: "CALL",
+      method,
+      messageId: `mid-${n}`,
+      timestamp: at(minutes),
+      params,
+      protocol,
+      source: "ocpp-ws-io",
+      ...extra,
+    });
+  const v16 = (method, params, minutes, extra) =>
+    add("CP16", "ocpp1.6", method, params, minutes, extra);
+  await v16(
+    "BootNotification",
+    {
+      chargePointVendor: "Acme",
+      chargePointModel: "AC22",
+      firmwareVersion: "1.2.3",
+    },
+    -5,
+  );
+  await v16(
+    "StatusNotification",
+    { connectorId: 0, status: "Available", errorCode: "NoError" },
+    -4,
+  );
+  await v16(
+    "StatusNotification",
+    { connectorId: 2, status: "Faulted", errorCode: "GroundFailure" },
+    -3,
+  );
+  await v16(
+    "StatusNotification",
+    { connectorId: 1, status: "Charging", errorCode: "NoError" },
+    1,
+  );
+  await v16(
+    "StartTransaction",
+    { connectorId: 1, idTag: "TAG1", meterStart: 1000, timestamp: at(0) },
+    0,
+    { messageId: "start-1" },
+  );
+  await v16(
+    "StartTransaction",
+    { transactionId: 42, idTagInfo: { status: "Accepted" } },
+    0,
+    {
+      direction: "OUT",
+      type: "CALLRESULT",
+      messageId: "start-1",
+    },
+  );
+  await v16(
+    "MeterValues",
+    {
+      connectorId: 1,
+      transactionId: 42,
+      meterValue: [
+        {
+          timestamp: at(10),
+          sampledValue: [
+            { value: "1500" },
+            {
+              value: "2300",
+              measurand: "Power.Active.Import",
+              phase: "L1",
+              unit: "W",
+            },
+            {
+              value: "2300",
+              measurand: "Power.Active.Import",
+              phase: "L2",
+              unit: "W",
+            },
+            {
+              value: "2400",
+              measurand: "Power.Active.Import",
+              phase: "L3",
+              unit: "W",
+            },
+            {
+              value: "10",
+              measurand: "Current.Import",
+              phase: "L1",
+              unit: "A",
+            },
+            {
+              value: "11",
+              measurand: "Current.Import",
+              phase: "L2",
+              unit: "A",
+            },
+            { value: "2", measurand: "Current.Import", phase: "N", unit: "A" },
+            { value: "230", measurand: "Voltage", phase: "L1-N", unit: "V" },
+            { value: "232", measurand: "Voltage", phase: "L2-N", unit: "V" },
+            { value: "400", measurand: "Voltage", phase: "L1-L2", unit: "V" },
+            {
+              value: "c2lnbmVk",
+              format: "SignedData",
+              measurand: "Power.Active.Import",
+            },
+          ],
+        },
+      ],
+    },
+    10,
+  );
+  await v16(
+    "MeterValues",
+    {
+      connectorId: 1,
+      transactionId: 42,
+      meterValue: [
+        {
+          timestamp: at(40),
+          sampledValue: [
+            { value: "3.5", unit: "kWh" },
+            { value: "7", measurand: "Power.Active.Import", unit: "kW" },
+          ],
+        },
+      ],
+    },
+    40,
+  );
+  await v16(
+    "StopTransaction",
+    {
+      transactionId: 42,
+      meterStop: 4000,
+      timestamp: at(60),
+      reason: "EVDisconnected",
+      transactionData: [
+        {
+          timestamp: at(60),
+          sampledValue: [{ value: "4000", context: "Transaction.End" }],
+        },
+      ],
+    },
+    60,
+  );
+  await v16(
+    "MeterValues",
+    {
+      connectorId: 2,
+      meterValue: [{ timestamp: at(0), sampledValue: [{ value: "10000" }] }],
+    },
+    0,
+  );
+  await v16(
+    "MeterValues",
+    {
+      connectorId: 2,
+      meterValue: [{ timestamp: at(30), sampledValue: [{ value: "12000" }] }],
+    },
+    30,
+  );
+
+  const meters = await (
+    await board.app.request("/api/connections/CP16/meters?offset=330")
+  ).json();
+  assert.equal(meters.unit, "connector");
+  assert.deepEqual(meters.station, {
+    vendor: "Acme",
+    model: "AC22",
+    serialNumber: null,
+    firmwareVersion: "1.2.3",
+    bootedAt: at(-5),
+  });
+  assert.deepEqual(
+    meters.connectors.map((c) => c.id),
+    [0, 1, 2],
+  );
+  const [main, one, two] = meters.connectors;
+  assert.equal(main.status, "Available");
+  assert.equal(main.errorCode, null, "NoError is not an error");
+  assert.deepEqual(
+    {
+      status: one.status,
+      powerKw: one.powerKw,
+      powerSource: one.powerSource,
+      energyKwh: one.energyKwh,
+      currentA: one.currentA,
+      voltageV: one.voltageV,
+      readAt: one.readAt,
+      activeTransaction: one.activeTransaction,
+    },
+    {
+      status: "Charging",
+      powerKw: 7,
+      powerSource: "measured",
+      energyKwh: 4,
+      currentA: 11,
+      voltageV: 231,
+      readAt: at(60),
+      activeTransaction: null,
+    },
+    "string values, the default measurand and unit, phases summed or maxed or averaged, N and L1-L2 and SignedData left out",
+  );
+  assert.deepEqual(
+    {
+      status: two.status,
+      errorCode: two.errorCode,
+      powerKw: two.powerKw,
+      powerSource: two.powerSource,
+      energyKwh: two.energyKwh,
+    },
+    {
+      status: "Faulted",
+      errorCode: "GroundFailure",
+      powerKw: 4,
+      powerSource: "derived",
+      energyKwh: 12,
+    },
+    "2 kWh in 30 minutes is 4 kW",
+  );
+  assert.deepEqual(meters.sessions, [
+    {
+      transactionId: "42",
+      connector: 1,
+      startedAt: at(0),
+      endedAt: at(60),
+      energyKwh: 3,
+      stopReason: "EVDisconnected",
+      idTag: "TAG1",
+    },
+  ]);
+  assert.deepEqual(
+    meters.power.map((s) => [s.connector, s.points.map((p) => p.kw)]),
+    [
+      [1, [7, 7]],
+      [2, [4]],
+    ],
+  );
+  assert.equal(meters.heatmap.hours.length, 24);
+  assert.equal(
+    new Date(meters.heatmap.hours[0]).getUTCMinutes(),
+    30,
+    "hours start on the viewer's local hour (UTC+5:30)",
+  );
+  const total = (connector) =>
+    meters.heatmap.rows
+      .find((row) => row.connector === connector)
+      .kwh.reduce((sum, kwh) => sum + (kwh ?? 0), 0);
+  assert.ok(
+    Math.abs(total(1) - 2.5) < 0.01,
+    `connector 1 delivered 2.5 kWh across its readings, got ${total(1)}`,
+  );
+  assert.ok(
+    Math.abs(total(2) - 2) < 0.01,
+    `connector 2 delivered 2 kWh, got ${total(2)}`,
+  );
+  assert.ok(
+    meters.heatmap.rows[0].kwh.includes(null),
+    "hours without readings are null, not 0",
+  );
+  assert.deepEqual(meters.coverage.readings, 5);
+
+  const v201 = (method, params, minutes) =>
+    add("CS201", "ocpp2.0.1", method, params, minutes);
+  await v201(
+    "BootNotification",
+    {
+      chargingStation: {
+        vendorName: "Volt",
+        model: "DC150",
+        serialNumber: "SN1",
+        firmwareVersion: "2.0",
+      },
+      reason: "PowerUp",
+    },
+    -2,
+  );
+  await v201(
+    "StatusNotification",
+    {
+      timestamp: at(-1),
+      connectorStatus: "Occupied",
+      evseId: 1,
+      connectorId: 1,
+    },
+    -1,
+  );
+  await v201(
+    "TransactionEvent",
+    {
+      eventType: "Started",
+      timestamp: at(0),
+      triggerReason: "Authorized",
+      seqNo: 0,
+      transactionInfo: { transactionId: "tx-1" },
+      evse: { id: 1, connectorId: 1 },
+      idToken: { idToken: "RFID9", type: "ISO14443" },
+      meterValue: [
+        {
+          timestamp: at(0),
+          sampledValue: [
+            {
+              value: 100,
+              unitOfMeasure: { unit: "kWh" },
+              context: "Transaction.Begin",
+            },
+          ],
+        },
+      ],
+    },
+    0,
+  );
+  await v201(
+    "TransactionEvent",
+    {
+      eventType: "Updated",
+      timestamp: at(15),
+      triggerReason: "MeterValuePeriodic",
+      seqNo: 1,
+      transactionInfo: { transactionId: "tx-1" },
+      meterValue: [
+        {
+          timestamp: at(15),
+          sampledValue: [
+            {
+              value: 12.5,
+              measurand: "Power.Active.Import",
+              unitOfMeasure: { unit: "W", multiplier: 3 },
+            },
+            { value: 112, unitOfMeasure: { unit: "kWh" } },
+          ],
+        },
+      ],
+    },
+    15,
+  );
+  await v201(
+    "MeterValues",
+    {
+      evseId: 1,
+      meterValue: [
+        {
+          timestamp: at(20),
+          sampledValue: [
+            {
+              value: 80,
+              measurand: "SoC",
+              unitOfMeasure: { unit: "Percent" },
+              location: "EV",
+            },
+          ],
+        },
+      ],
+    },
+    20,
+  );
+  const evse = await (
+    await board.app.request("/api/connections/CS201/meters")
+  ).json();
+  assert.equal(evse.unit, "evse");
+  assert.equal(evse.station.vendor, "Volt");
+  assert.deepEqual(
+    {
+      id: evse.connectors[0].id,
+      status: evse.connectors[0].status,
+      powerKw: evse.connectors[0].powerKw,
+      energyKwh: evse.connectors[0].energyKwh,
+      socPercent: evse.connectors[0].socPercent,
+      activeTransaction: evse.connectors[0].activeTransaction,
+    },
+    {
+      id: 1,
+      status: "Occupied",
+      powerKw: 12.5,
+      energyKwh: 112,
+      socPercent: 80,
+      activeTransaction: "tx-1",
+    },
+    "a 2.x multiplier is a power of ten, and an event without evse keeps its transaction's EVSE",
+  );
+  assert.deepEqual(evse.sessions, [
+    {
+      transactionId: "tx-1",
+      connector: 1,
+      startedAt: at(0),
+      endedAt: null,
+      energyKwh: 12,
+      stopReason: null,
+      idTag: "RFID9",
+    },
+  ]);
+
+  await add(
+    "OLD16",
+    "ocpp1.6",
+    "MeterValues",
+    {
+      connectorId: 1,
+      meterValue: [
+        {
+          timestamp: at(-120),
+          sampledValue: [
+            { value: "5000" },
+            { value: "7000", measurand: "Power.Active.Import", unit: "W" },
+            { value: "60", measurand: "SoC", unit: "Percent" },
+          ],
+        },
+      ],
+    },
+    -120,
+  );
+  const [old] = (
+    await (await board.app.request("/api/connections/OLD16/meters")).json()
+  ).connectors;
+  assert.deepEqual(
+    {
+      powerKw: old.powerKw,
+      powerSource: old.powerSource,
+      socPercent: old.socPercent,
+      energyKwh: old.energyKwh,
+      readAt: old.readAt,
+    },
+    {
+      powerKw: null,
+      powerSource: null,
+      socPercent: null,
+      energyKwh: 5,
+      readAt: at(-120),
+    },
+    "a reading over an hour old shows no power or EV charge, but keeps the energy register",
+  );
+
+  const empty = await (
+    await board.app.request("/api/connections/Nobody/meters")
+  ).json();
+  assert.deepEqual(
+    [empty.connectors, empty.sessions, empty.station],
+    [[], [], null],
+  );
+  assert.equal(
+    (await board.app.request("/api/connections/CP16/meters?offset=900")).status,
+    400,
+  );
+  assert.equal(
+    (await board.app.request("/api/connections/CP16/meters?offset=abc")).status,
+    400,
   );
 });
 
