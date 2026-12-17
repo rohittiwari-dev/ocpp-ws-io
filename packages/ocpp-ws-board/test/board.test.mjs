@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import { once } from "node:events";
 import {
   mkdtempSync,
@@ -15,6 +16,7 @@ import { test } from "node:test";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { Hono } from "hono";
 import { InMemoryAdapter, OCPPClient, OCPPServer } from "ocpp-ws-io";
+import { replayBufferPlugin } from "ocpp-ws-io/plugins";
 import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
 import { SmartChargingEngine } from "ocpp-ws-io/smart-charge";
 import {
@@ -2499,4 +2501,1542 @@ test("P8: cluster options are checked", () => {
     () => createBoard({ cluster: { adapter: {} } }),
     /cluster.adapter needs publish, subscribe and unsubscribe functions/,
   );
+});
+
+/** A webhook receiver; `answer` decides each reply (default 204). */
+async function hookReceiver(
+  t,
+  answer = (_request, response) => response.writeHead(204).end(),
+) {
+  const received = [];
+  const server = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      received.push({
+        headers: request.headers,
+        body,
+        payload: JSON.parse(body),
+      });
+      answer(request, response);
+    });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(async () => {
+    server.closeAllConnections();
+    await new Promise((resolve) => server.close(resolve));
+  });
+  return {
+    url: `http://127.0.0.1:${server.address().port}/hooks/secret-path?token=abc`,
+    received,
+  };
+}
+
+async function alertNode(t, alerts, options = {}) {
+  const board = createBoard({ auth: { mode: "none" }, alerts, ...options });
+  const server = new OCPPServer({
+    protocols: ["ocpp1.6"],
+    logging: false,
+    pingIntervalMs: 0,
+  });
+  server.plugin(board.plugin);
+  const http = await server.listen(0);
+  t.after(async () => {
+    await server.close({ force: true });
+    await board.cleanup();
+  });
+  return { board, server, endpoint: `ws://127.0.0.1:${http.address().port}` };
+}
+
+const alertsOf = async (board) =>
+  (await board.app.request("/api/alerts")).json();
+
+test("P10: an offline charger fires a signed webhook, and it resolves when the charger is back", async (t) => {
+  const hook = await hookReceiver(t);
+  const secret = "s3cret-value";
+  const { board, endpoint } = await alertNode(t, {
+    offline: { afterMs: 1000 },
+    evaluateEveryMs: 1000,
+    webhooks: [{ url: hook.url, secret }],
+  });
+  const charger = await chargerAt(t, endpoint, "CP-ALERT");
+  await charger.close();
+  await until(() => hook.received.length === 1, 4000);
+  const [fired] = hook.received;
+  assert.equal(fired.payload.type, "alert.fired");
+  assert.equal(fired.payload.node, null);
+  assert.equal(fired.payload.alert.rule, "offline");
+  assert.equal(fired.payload.alert.subject, "CP-ALERT");
+  assert.equal(fired.payload.alert.unit, "ms");
+  assert.equal(fired.headers["x-board-event"], "alert.fired");
+  assert.equal(
+    fired.headers["x-board-signature"],
+    `sha256=${createHmac("sha256", secret).update(`${fired.headers["x-board-timestamp"]}.${fired.body}`).digest("hex")}`,
+  );
+
+  const info = await alertsOf(board);
+  assert.equal(info.configured, true);
+  assert.deepEqual(
+    info.open.map((alert) => alert.subject),
+    ["CP-ALERT"],
+  );
+  assert.deepEqual(info.webhooks, [
+    {
+      origin: new URL(hook.url).origin,
+      events: ["alert.fired", "alert.resolved"],
+    },
+  ]);
+  const text = JSON.stringify(info);
+  assert.ok(!text.includes(secret), "the secret stays on the server");
+  assert.ok(
+    !text.includes("secret-path") && !text.includes("token"),
+    "only the origin is shown",
+  );
+
+  await chargerAt(t, endpoint, "CP-ALERT");
+  await until(() => hook.received.length === 2, 4000);
+  assert.equal(hook.received[1].payload.type, "alert.resolved");
+  assert.equal(hook.received[1].payload.alert.id, fired.payload.alert.id);
+  const after = await alertsOf(board);
+  assert.equal(after.open.length, 0);
+  assert.equal(after.resolved[0].subject, "CP-ALERT");
+  assert.ok(after.resolved[0].resolvedAt);
+});
+
+test("P10: a charger whose answers are mostly errors fires errorRate", async (t) => {
+  const hook = await hookReceiver(t);
+  const { endpoint } = await alertNode(t, {
+    errorRate: { percent: 50, minAnswers: 4 },
+    evaluateEveryMs: 1000,
+    webhooks: [{ url: hook.url, events: ["alert.fired"] }],
+  });
+  const charger = await chargerAt(t, endpoint, "CP-ERR");
+  await Promise.allSettled(
+    [1, 2, 3, 4].map(() => charger.call("DataTransfer", { vendorId: "x" })),
+  );
+  await until(() => hook.received.length === 1, 4000);
+  const { alert } = hook.received[0].payload;
+  assert.equal(alert.rule, "errorRate");
+  assert.equal(alert.subject, "CP-ERR");
+  assert.equal(alert.unit, "percent");
+  assert.equal(alert.value, 100);
+  assert.equal(alert.threshold, 50);
+});
+
+test("P10: charger authentication failures on the node fire authFailures", async (t) => {
+  const { board, server, endpoint } = await alertNode(t, {
+    authFailures: { count: 2 },
+    evaluateEveryMs: 1000,
+  });
+  server.auth((ctx) => ctx.reject(401, "Bad password"));
+  const attempt = async (identity) => {
+    const client = new OCPPClient({
+      endpoint,
+      identity,
+      protocols: ["ocpp1.6"],
+      reconnect: false,
+      logging: false,
+    });
+    client.on("error", () => {});
+    await client.connect().catch(() => {});
+  };
+  await attempt("CP-BAD-1");
+  await attempt("CP-BAD-2");
+  await until(async () => (await alertsOf(board)).open.length === 1, 4000);
+  const [alert] = (await alertsOf(board)).open;
+  assert.equal(alert.rule, "authFailures");
+  assert.equal(alert.subject, "node");
+  assert.equal(alert.severity, "critical");
+  assert.equal(alert.value, 2);
+});
+
+test("P10: open alerts survive a restart, and a restored alert is not fired again", async (t) => {
+  const storage = memorySnapshot();
+  const hook = await hookReceiver(t);
+  const alerts = {
+    offline: { afterMs: 1000 },
+    evaluateEveryMs: 1000,
+    webhooks: [{ url: hook.url }],
+  };
+  const first = await alertNode(t, alerts, { store: { persist: storage } });
+  const charger = await chargerAt(t, first.endpoint, "CP-KEEP");
+  await charger.close();
+  await until(() => hook.received.length === 1, 4000);
+  await first.server.close({ force: true });
+  await first.board.cleanup();
+  assert.equal(
+    readSnapshot(storage.bytes).parts.alerts.open[0].subject,
+    "CP-KEEP",
+  );
+
+  const second = await alertNode(t, alerts, { store: { persist: storage } });
+  await second.board.ready;
+  const restored = await alertsOf(second.board);
+  assert.deepEqual(
+    restored.open.map((alert) => alert.subject),
+    ["CP-KEEP"],
+  );
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(
+    hook.received.length,
+    1,
+    "no second alert.fired after the restart",
+  );
+  await chargerAt(t, second.endpoint, "CP-KEEP");
+  await until(() => hook.received.length === 2, 4000);
+  assert.equal(hook.received[1].payload.type, "alert.resolved");
+});
+
+test("P10: a webhook that never answers times out, and cleanup ends one in flight", async (t) => {
+  const errors = [];
+  const silent = await hookReceiver(t, () => {});
+  const slow = await alertNode(t, {
+    evaluateEveryMs: 1000,
+    webhooks: [{ url: silent.url, timeoutMs: 200 }],
+    onError: (error) => errors.push(error.message),
+  });
+  const timedOut = await jsonRequest(
+    slow.board,
+    "/api/alerts/webhooks/test",
+    {},
+  );
+  assert.deepEqual((await timedOut.json()).results, [
+    {
+      origin: new URL(silent.url).origin,
+      ok: false,
+      error: "no answer within 200 ms",
+    },
+  ]);
+  assert.equal(errors.length, 1);
+  assert.match(
+    errors[0],
+    /webhook alert\.test to http:\/\/127\.0\.0\.1:\d+ failed: no answer within 200 ms/,
+  );
+  assert.ok(!errors[0].includes("secret-path"), "errors name the origin only");
+
+  const held = await alertNode(t, {
+    evaluateEveryMs: 1000,
+    webhooks: [{ url: silent.url, timeoutMs: 30_000 }],
+  });
+  const pending = jsonRequest(held.board, "/api/alerts/webhooks/test", {});
+  await until(() => silent.received.length === 2, 2000);
+  const started = Date.now();
+  await held.board.cleanup();
+  assert.ok(
+    Date.now() - started < 2000,
+    "cleanup does not wait out the webhook timeout",
+  );
+  assert.deepEqual((await (await pending).json()).results, [
+    {
+      origin: new URL(silent.url).origin,
+      ok: false,
+      error: "the board closed",
+    },
+  ]);
+});
+
+test("P10: each board alerts only for chargers that are offline on every node", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const alerts = { offline: { afterMs: 1000 }, evaluateEveryMs: 1000 };
+  const a = createBoard({
+    auth: { mode: "none" },
+    cluster: { adapter, nodeName: "node-a", heartbeatMs: 1000 },
+    alerts,
+  });
+  const aServer = new OCPPServer({
+    protocols: ["ocpp1.6"],
+    logging: false,
+    pingIntervalMs: 0,
+  });
+  await aServer.setAdapter(adapter);
+  aServer.plugin(a.plugin);
+  const aEndpoint = `ws://127.0.0.1:${(await aServer.listen(0)).address().port}`;
+  t.after(async () => {
+    await aServer.close({ force: true });
+    await a.cleanup();
+  });
+  const b = await clusterNode(t, adapter, "node-b");
+  const moving = await chargerAt(t, aEndpoint, "CP-MOVED");
+  const gone = await chargerAt(t, aEndpoint, "CP-GONE");
+  await moving.close();
+  await gone.close();
+  await chargerAt(t, b.endpoint, "CP-MOVED");
+  await until(
+    async () => (await listed(a, "CP-MOVED"))?.node === "node-b",
+    3000,
+  );
+  await until(async () => (await alertsOf(a)).open.length > 0, 4000);
+  await new Promise((resolve) => setTimeout(resolve, 1100));
+  assert.deepEqual(
+    (await alertsOf(a)).open.map((alert) => alert.subject),
+    ["CP-GONE"],
+    "a charger online on another node is not offline",
+  );
+});
+
+test("P10: a restored errorRate alert waits a whole window before it resolves", async (t) => {
+  const storage = memorySnapshot();
+  const alerts = {
+    errorRate: { percent: 50, minAnswers: 2, windowMs: 60_000 },
+    evaluateEveryMs: 1000,
+  };
+  const first = await alertNode(t, alerts, { store: { persist: storage } });
+  const charger = await chargerAt(t, first.endpoint, "CP-ERR");
+  await Promise.allSettled(
+    [1, 2].map(() => charger.call("DataTransfer", { vendorId: "x" })),
+  );
+  await until(
+    async () => (await alertsOf(first.board)).open.length === 1,
+    4000,
+  );
+  await first.server.close({ force: true });
+  await first.board.cleanup();
+
+  const second = await alertNode(t, alerts, { store: { persist: storage } });
+  await second.board.ready;
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.deepEqual(
+    (await alertsOf(second.board)).open.map((alert) => alert.rule),
+    ["errorRate"],
+    "an empty window right after a restart does not resolve it",
+  );
+});
+
+test("P10: a webhook does not follow redirects", async (t) => {
+  const target = await hookReceiver(t);
+  const moved = await hookReceiver(t, (_request, response) =>
+    response.writeHead(302, { location: target.url }).end(),
+  );
+  const { board } = await alertNode(t, {
+    evaluateEveryMs: 1000,
+    webhooks: [{ url: moved.url }],
+    onError: () => {},
+  });
+  const [result] = (
+    await (await jsonRequest(board, "/api/alerts/webhooks/test", {})).json()
+  ).results;
+  assert.equal(result.ok, false);
+  assert.equal(
+    target.received.length,
+    0,
+    "the redirect target is never called",
+  );
+});
+
+test("P10: alert options are checked", () => {
+  const cases = [
+    [{ offline: {} }, /alerts.offline.afterMs must be at least 1000 ms/],
+    [
+      { evaluateEveryMs: 999 },
+      /alerts.evaluateEveryMs must be at least 1000 ms/,
+    ],
+    [
+      { errorRate: { percent: 0 } },
+      /alerts.errorRate.percent must be above 0 and at most 100/,
+    ],
+    [
+      { errorRate: { percent: 101 } },
+      /alerts.errorRate.percent must be above 0 and at most 100/,
+    ],
+    [
+      { errorRate: { percent: 10, minAnswers: 0 } },
+      /alerts.errorRate.minAnswers must be a whole number of at least 1/,
+    ],
+    [
+      { authFailures: { count: 1.5 } },
+      /alerts.authFailures.count must be a whole number of at least 1/,
+    ],
+    [
+      { webhooks: [{ url: "ftp://example.com/hook" }] },
+      /alerts.webhooks\[0\].url must be an http: or https: URL/,
+    ],
+    [
+      { webhooks: [{ url: "not a url" }] },
+      /alerts.webhooks\[0\].url must be an http: or https: URL/,
+    ],
+    [
+      { webhooks: [{ url: "https://example.com", secret: "" }] },
+      /alerts.webhooks\[0\].secret must be a non-empty string/,
+    ],
+    [
+      { webhooks: [{ url: "https://example.com", events: ["alert.lost"] }] },
+      /alerts.webhooks\[0\].events must list/,
+    ],
+    [
+      { webhooks: [{ url: "https://example.com", timeoutMs: 60_001 }] },
+      /alerts.webhooks\[0\].timeoutMs must be above 0 and at most 60000/,
+    ],
+    [
+      {
+        webhooks: Array.from({ length: 17 }, () => ({
+          url: "https://example.com",
+        })),
+      },
+      /alerts.webhooks must be a list of at most 16/,
+    ],
+  ];
+  cases.forEach(([alerts, message]) =>
+    assert.throws(
+      () => createBoard({ alerts }),
+      message,
+      JSON.stringify(alerts).slice(0, 80),
+    ),
+  );
+});
+
+async function batchNode(t, adapter, nodeName, options = {}) {
+  const board = createBoard({
+    auth: { mode: "none" },
+    ...(adapter ? { cluster: { adapter, nodeName, heartbeatMs: 1000 } } : {}),
+    ...options,
+  });
+  const server = new OCPPServer({
+    protocols: ["ocpp1.6", "ocpp2.0.1"],
+    logging: false,
+    pingIntervalMs: 0,
+  });
+  if (adapter) await server.setAdapter(adapter);
+  server.plugin(board.plugin);
+  const http = await server.listen(0);
+  await board.ready;
+  t.after(async () => {
+    await server.close({ force: true });
+    await board.cleanup();
+  });
+  return { board, server, endpoint: `ws://127.0.0.1:${http.address().port}` };
+}
+
+async function stationAt(t, endpoint, identity, protocol, answer) {
+  const client = new OCPPClient({
+    endpoint,
+    identity,
+    protocols: [protocol ?? "ocpp1.6"],
+    reconnect: false,
+    logging: false,
+  });
+  client.handle("TriggerMessage", answer ?? (() => ({ status: "Accepted" })));
+  t.after(() => client.close({ force: true }).catch(() => {}));
+  await client.connect();
+  return client;
+}
+
+const heartbeatBatch = (identities, extra = {}) => ({
+  identities,
+  method: "TriggerMessage",
+  params: { requestedMessage: "Heartbeat" },
+  protocols: ["ocpp1.6"],
+  timeoutMs: 10_000,
+  ...extra,
+});
+
+const batchOf = async (board, id) =>
+  (await (await board.app.request("/api/commands/batches")).json()).find(
+    (batch) => batch.id === id,
+  );
+
+test("P14: a batch reaches chargers on every node and skips the rest", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await batchNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  await stationAt(t, a.endpoint, "CP-LOCAL");
+  await stationAt(t, a.endpoint, "CP-NEW", "ocpp2.0.1");
+  const remote = await chargerAt(t, b.endpoint, "CP-REMOTE");
+  remote.handle("TriggerMessage", () => ({ status: "Accepted" }));
+  await until(
+    async () => (await listed(a.board, "CP-REMOTE"))?.node === "node-b",
+    3000,
+  );
+  const response = await jsonRequest(
+    a.board,
+    "/api/commands/batch",
+    heartbeatBatch(["CP-LOCAL", "CP-REMOTE", "CP-NEW", "CP-NONE", "CP-LOCAL"]),
+  );
+  assert.equal(response.status, 202);
+  const started = await response.json();
+  assert.equal(started.status, "running");
+  assert.equal(started.targets.length, 4, "a repeated identity is sent once");
+  await until(
+    async () => (await batchOf(a.board, started.id))?.status === "done",
+    5000,
+  );
+  const done = await batchOf(a.board, started.id);
+  assert.deepEqual(
+    done.targets.map(({ identity, status, node, error }) => ({
+      identity,
+      status,
+      node,
+      error,
+    })),
+    [
+      {
+        identity: "CP-LOCAL",
+        status: "succeeded",
+        node: undefined,
+        error: undefined,
+      },
+      {
+        identity: "CP-REMOTE",
+        status: "succeeded",
+        node: "node-b",
+        error: undefined,
+      },
+      {
+        identity: "CP-NEW",
+        status: "skipped",
+        node: undefined,
+        error: "Uses ocpp2.0.1",
+      },
+      {
+        identity: "CP-NONE",
+        status: "skipped",
+        node: undefined,
+        error: "Not connected",
+      },
+    ],
+  );
+  assert.deepEqual(done.targets[1].result, { status: "Accepted" });
+  assert.ok(done.finishedAt);
+});
+
+test("P14: a batch sends to 10 chargers at a time, and Stop skips the ones not yet sent", async (t) => {
+  const { board, endpoint } = await batchNode(t);
+  const held = [];
+  let inFlight = 0;
+  let most = 0;
+  const answer = () =>
+    new Promise((resolve) => {
+      inFlight += 1;
+      most = Math.max(most, inFlight);
+      held.push(() => {
+        inFlight -= 1;
+        resolve({ status: "Accepted" });
+      });
+    });
+  const identities = Array.from({ length: 14 }, (_, index) => `CP-${index}`);
+  await Promise.all(
+    identities.map((identity) =>
+      stationAt(t, endpoint, identity, "ocpp1.6", answer),
+    ),
+  );
+  const started = await (
+    await jsonRequest(board, "/api/commands/batch", heartbeatBatch(identities))
+  ).json();
+  await until(() => held.length === 10, 3000);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  assert.equal(most, 10, "no more than 10 chargers at once");
+  const second = await jsonRequest(
+    board,
+    "/api/commands/batch",
+    heartbeatBatch(["CP-0"]),
+  );
+  assert.equal(second.status, 409, "one batch at a time");
+
+  const stopped = await (
+    await jsonRequest(board, `/api/commands/batches/${started.id}/stop`, {})
+  ).json();
+  assert.equal(stopped.status, "stopped");
+  assert.equal(
+    stopped.targets.filter((target) => target.status === "stopped").length,
+    4,
+  );
+  held.forEach((release) => release());
+  await until(
+    async () => (await batchOf(board, started.id)).finishedAt !== undefined,
+    3000,
+  );
+  const done = await batchOf(board, started.id);
+  assert.equal(done.status, "stopped");
+  assert.equal(
+    done.targets.filter((target) => target.status === "succeeded").length,
+    10,
+    "chargers already sent to still get their answer",
+  );
+  assert.equal(held.length, 10, "stopped chargers never get the command");
+  const missing = await jsonRequest(
+    board,
+    "/api/commands/batches/nope/stop",
+    {},
+  );
+  assert.equal(missing.status, 404);
+});
+
+test("P14: a batch request is checked, and only an operator can send or stop one", async (t) => {
+  const { board } = await batchNode(t);
+  const bad = [
+    heartbeatBatch([]),
+    heartbeatBatch(Array.from({ length: 1001 }, (_, index) => `CP-${index}`)),
+    heartbeatBatch(["CP-1"], { timeoutMs: 999 }),
+    heartbeatBatch(["CP-1"], { protocols: [] }),
+    heartbeatBatch(["CP-1"], { params: [] }),
+    heartbeatBatch(["CP-1"], { method: "Not an action" }),
+    heartbeatBatch([""]),
+  ];
+  const statuses = await Promise.all(
+    bad.map(
+      async (body) =>
+        (await jsonRequest(board, "/api/commands/batch", body)).status,
+    ),
+  );
+  assert.deepEqual(
+    statuses,
+    bad.map(() => 400),
+  );
+
+  const disabled = createBoard({
+    auth: { mode: "none" },
+    commandsEnabled: false,
+  });
+  t.after(() => disabled.cleanup());
+  assert.equal(
+    (
+      await jsonRequest(
+        disabled,
+        "/api/commands/batch",
+        heartbeatBatch(["CP-1"]),
+      )
+    ).status,
+    403,
+  );
+  const detached = createBoard({ auth: { mode: "none" } });
+  t.after(() => detached.cleanup());
+  assert.equal(
+    (
+      await jsonRequest(
+        detached,
+        "/api/commands/batch",
+        heartbeatBatch(["CP-1"]),
+      )
+    ).status,
+    503,
+  );
+
+  const roles = createBoard({
+    auth: {
+      mode: "custom",
+      validate: ({ username }) =>
+        username === "viewer" ? { name: "Viewer", role: "viewer" } : false,
+    },
+  });
+  t.after(() => roles.cleanup());
+  const login = await jsonRequest(roles, "/api/auth/login", {
+    username: "viewer",
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  const sent = await jsonRequest(
+    roles,
+    "/api/commands/batch",
+    heartbeatBatch(["CP-1"]),
+    cookie,
+  );
+  const stop = await jsonRequest(
+    roles,
+    "/api/commands/batches/x/stop",
+    {},
+    cookie,
+  );
+  const read = await roles.app.request("/api/commands/batches", {
+    headers: { cookie },
+  });
+  assert.deepEqual([sent.status, stop.status, read.status], [403, 403, 200]);
+});
+
+test("P14: batches survive a restart, and calls left open are failed", async (t) => {
+  const storage = memorySnapshot();
+  const first = await batchNode(t, null, null, { store: { persist: storage } });
+  await stationAt(t, first.endpoint, "CP-KEEP");
+  const started = await (
+    await jsonRequest(
+      first.board,
+      "/api/commands/batch",
+      heartbeatBatch(["CP-KEEP"]),
+    )
+  ).json();
+  await until(
+    async () => (await batchOf(first.board, started.id)).status === "done",
+    3000,
+  );
+  await first.server.close({ force: true });
+  await first.board.cleanup();
+  const kept = await batchNode(t, null, null, { store: { persist: storage } });
+  assert.equal(
+    (await batchOf(kept.board, started.id)).targets[0].status,
+    "succeeded",
+  );
+
+  const open = {
+    id: "open-batch",
+    timestamp: "2026-12-16T10:00:00.000Z",
+    operator: "Operator",
+    method: "TriggerMessage",
+    params: { requestedMessage: "Heartbeat" },
+    protocols: ["ocpp1.6"],
+    timeoutMs: 30000,
+    status: "running",
+    targets: [
+      { identity: "CP-1", protocol: "ocpp1.6", status: "pending" },
+      { identity: "CP-2", protocol: "ocpp1.6", status: "queued" },
+      {
+        identity: "CP-3",
+        protocol: "ocpp1.6",
+        status: "succeeded",
+        result: { status: "Accepted" },
+      },
+    ],
+  };
+  const restored = memorySnapshot();
+  restored.bytes = snapshotOf(
+    emptyDocument({
+      parts: { batches: [open, { id: "broken", status: "done" }] },
+    }),
+  );
+  const next = await batchNode(t, null, null, { store: { persist: restored } });
+  const list = await (
+    await next.board.app.request("/api/commands/batches")
+  ).json();
+  assert.deepEqual(
+    list.map((batch) => batch.id),
+    ["open-batch"],
+    "a batch it cannot read is dropped",
+  );
+  assert.equal(list[0].status, "stopped");
+  assert.ok(list[0].finishedAt);
+  assert.deepEqual(
+    list[0].targets.map(({ status, error }) => [status, error]),
+    [
+      ["failed", "The board restarted before the charger answered."],
+      ["stopped", undefined],
+      ["succeeded", undefined],
+    ],
+  );
+  const accepted = await jsonRequest(
+    next.board,
+    "/api/commands/batch",
+    heartbeatBatch(["CP-1"]),
+  );
+  assert.equal(
+    accepted.status,
+    202,
+    "a restored batch does not block a new one",
+  );
+});
+
+const putJson = (board, path, body, cookie) =>
+  board.app.request(path, {
+    method: "PUT",
+    headers: {
+      "content-type": "application/json",
+      ...(cookie ? { cookie } : {}),
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+
+const workspaceOf = async (board, cookie) =>
+  (
+    await board.app.request("/api/workspace", {
+      headers: cookie ? { cookie } : {},
+    })
+  ).json();
+
+const SETTINGS = {
+  name: "  North depots  ",
+  commandTimeoutMs: 60_000,
+  timeZone: "utc",
+  pinnedChargers: ["CP-1", "CP-2", "CP-1"],
+};
+
+test("P15: an operator changes the workspace settings, and everyone reads them", async (t) => {
+  const board = createBoard({ auth: { mode: "none" } });
+  t.after(() => board.cleanup());
+  assert.deepEqual(await workspaceOf(board), {
+    name: "OCPP WS IO",
+    commandTimeoutMs: 30_000,
+    timeZone: "local",
+    pinnedChargers: [],
+  });
+  const saved = await putJson(board, "/api/workspace", SETTINGS);
+  assert.equal(saved.status, 200);
+  const expected = {
+    name: "North depots",
+    commandTimeoutMs: 60_000,
+    timeZone: "utc",
+    pinnedChargers: ["CP-1", "CP-2"],
+  };
+  assert.deepEqual(await saved.json(), expected, "trimmed and deduplicated");
+  assert.deepEqual(await workspaceOf(board), expected);
+
+  const bad = [
+    { ...SETTINGS, name: " " },
+    { ...SETTINGS, name: "x".repeat(61) },
+    { ...SETTINGS, commandTimeoutMs: 999 },
+    { ...SETTINGS, commandTimeoutMs: 120_001 },
+    { ...SETTINGS, timeZone: "gmt" },
+    {
+      ...SETTINGS,
+      pinnedChargers: Array.from({ length: 51 }, (_, i) => `CP-${i}`),
+    },
+    { ...SETTINGS, pinnedChargers: ["CP-1", 7] },
+    { name: "Only a name" },
+    [],
+  ];
+  const statuses = await Promise.all(
+    bad.map(
+      async (body) => (await putJson(board, "/api/workspace", body)).status,
+    ),
+  );
+  assert.deepEqual(
+    statuses,
+    bad.map(() => 400),
+  );
+  assert.equal((await putJson(board, "/api/workspace", "{")).status, 400);
+  assert.deepEqual(
+    await workspaceOf(board),
+    expected,
+    "a refused change keeps the settings",
+  );
+});
+
+test("P15: a viewer reads the workspace settings and cannot change them", async (t) => {
+  const board = createBoard({
+    auth: {
+      mode: "custom",
+      validate: ({ username }) =>
+        username === "viewer" ? { name: "Viewer", role: "viewer" } : false,
+    },
+  });
+  t.after(() => board.cleanup());
+  const login = await jsonRequest(board, "/api/auth/login", {
+    username: "viewer",
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  assert.equal((await workspaceOf(board, cookie)).name, "OCPP WS IO");
+  assert.equal(
+    (await putJson(board, "/api/workspace", SETTINGS, cookie)).status,
+    403,
+  );
+  assert.equal((await putJson(board, "/api/workspace", SETTINGS)).status, 401);
+});
+
+test("P15: workspace settings are saved at once and survive a restart", async (t) => {
+  const storage = memorySnapshot();
+  const first = createBoard({
+    auth: { mode: "none" },
+    store: { persist: storage },
+  });
+  await first.ready;
+  const savesBefore = storage.saves;
+  await putJson(first, "/api/workspace", SETTINGS);
+  assert.equal(
+    storage.saves,
+    savesBefore + 1,
+    "the change is saved without waiting for the timer",
+  );
+  assert.equal(
+    readSnapshot(storage.bytes).parts.workspace.name,
+    "North depots",
+  );
+  await first.cleanup();
+  const second = createBoard({
+    auth: { mode: "none" },
+    store: { persist: storage },
+  });
+  t.after(() => second.cleanup());
+  await second.ready;
+  assert.equal((await workspaceOf(second)).timeZone, "utc");
+});
+
+test("P15: a custom store with getWorkspace and setWorkspace keeps the settings", async (t) => {
+  const warnings = [];
+  const original = console.warn;
+  console.warn = (message) => warnings.push(String(message));
+  t.after(() => {
+    console.warn = original;
+  });
+  const keeping = new CompressedMemoryStore();
+  keeping.saved = { ...SETTINGS, name: "From the store", pinnedChargers: [] };
+  keeping.getWorkspace = async () => keeping.saved;
+  keeping.setWorkspace = async (settings) => {
+    keeping.saved = settings;
+  };
+  const board = createBoard({ auth: { mode: "none" }, store: keeping });
+  t.after(() => board.cleanup());
+  await board.ready;
+  assert.equal((await workspaceOf(board)).name, "From the store");
+  await putJson(board, "/api/workspace", SETTINGS);
+  assert.equal(keeping.saved.name, "North depots");
+
+  const failing = new CompressedMemoryStore();
+  failing.getWorkspace = async () => {
+    throw new Error("db down");
+  };
+  failing.setWorkspace = async () => {
+    throw new Error("db password rejected for user ops");
+  };
+  const broken = createBoard({ auth: { mode: "none" }, store: failing });
+  t.after(() => broken.cleanup());
+  await broken.ready;
+  assert.equal(
+    (await workspaceOf(broken)).name,
+    "OCPP WS IO",
+    "a failed load keeps the defaults",
+  );
+  const refused = await putJson(broken, "/api/workspace", SETTINGS);
+  assert.equal(refused.status, 500);
+  const body = await refused.json();
+  assert.deepEqual(body, {
+    error: "The store could not save the workspace settings",
+  });
+  assert.equal(
+    (await workspaceOf(broken)).name,
+    "OCPP WS IO",
+    "a failed save keeps the settings",
+  );
+  assert.ok(
+    warnings.some((line) =>
+      line.includes("could not load the workspace settings: db down"),
+    ),
+  );
+  assert.ok(
+    warnings.some((line) =>
+      line.includes(
+        "could not save the workspace settings: db password rejected",
+      ),
+    ),
+  );
+});
+
+const ROSTER = "ocpp-ws-board:roster";
+
+/** A node that claims CP-G and answers each ask through `answer(ask)`. */
+async function ghostNode(adapter, answer) {
+  const ghost = { v: 1, node: "ghost", instance: "ghost-run" };
+  const asks = [];
+  await adapter.subscribe(ROSTER, (data) => {
+    if (data?.type !== "ask" || data.to !== "ghost") return;
+    asks.push(data);
+    const reply = answer(data);
+    if (reply !== undefined)
+      void adapter.publish(ROSTER, {
+        ...ghost,
+        type: "answer",
+        id: data.id,
+        to: data.instance,
+        answer: reply,
+      });
+  });
+  await adapter.publish(ROSTER, {
+    ...ghost,
+    type: "snapshot",
+    chargers: [
+      {
+        identity: "CP-G",
+        protocol: "ocpp1.6",
+        remoteAddress: "",
+        connectedAt: new Date().toISOString(),
+        securityProfile: 0,
+      },
+    ],
+  });
+  return asks;
+}
+
+test("P8g: a board shows the messages and meters of a charger on another node", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  b.server.on("client", (client) => {
+    client.handle("BootNotification", () => ({
+      status: "Accepted",
+      currentTime: new Date().toISOString(),
+      interval: 300,
+    }));
+    client.handle("MeterValues", () => ({}));
+  });
+  const charger = await chargerAt(t, b.endpoint, "CP-B");
+  await charger.call("BootNotification", {
+    chargePointVendor: "Acme",
+    chargePointModel: "X1",
+  });
+  await charger.call("MeterValues", {
+    connectorId: 1,
+    meterValue: [
+      {
+        timestamp: new Date().toISOString(),
+        sampledValue: [
+          { value: "7.2", measurand: "Power.Active.Import", unit: "kW" },
+        ],
+      },
+    ],
+  });
+  await waitFor(async () => (await listed(a.board, "CP-B"))?.remote === true);
+
+  const own = await (await b.board.app.request("/api/connections/CP-B")).json();
+  const detail = await a.board.app.request("/api/connections/CP-B");
+  assert.equal(detail.status, 200);
+  const body = await detail.json();
+  assert.deepEqual(body.history, {
+    node: "node-b",
+    status: "answered",
+    total: own.messages.length,
+  });
+  assert.deepEqual(
+    body.messages.map((message) => message.id),
+    own.messages.map((message) => message.id),
+  );
+  assert.ok(
+    body.messages.some((message) => message.method === "MeterValues"),
+    "node-b's MeterValues reach node-a",
+  );
+
+  const meters = await a.board.app.request("/api/connections/CP-B/meters");
+  assert.equal(meters.status, 200);
+  const report = await meters.json();
+  assert.equal(report.node, "node-b");
+  assert.equal(report.station.vendor, "Acme");
+  assert.equal(
+    report.connectors.find((connector) => connector.id === 1)?.powerKw,
+    7.2,
+  );
+  const ownMeters = await (
+    await b.board.app.request("/api/connections/CP-B/meters")
+  ).json();
+  assert.equal(
+    ownMeters.node,
+    undefined,
+    "a local charger's figures name no node",
+  );
+  assert.equal(report.coverage.messages, ownMeters.coverage.messages);
+});
+
+test("P8g: answers are checked, a bad or missing answer shows as unanswered", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  let answerWith;
+  const asks = await ghostNode(adapter, () => answerWith);
+  await waitFor(async () => (await listed(a.board, "CP-G"))?.node === "ghost");
+  const detail = async () => {
+    const started = Date.now();
+    const body = await (
+      await a.board.app.request("/api/connections/CP-G")
+    ).json();
+    return { body, ms: Date.now() - started };
+  };
+  const message = {
+    id: "m-1",
+    identity: "CP-G",
+    direction: "IN",
+    type: "CALL",
+    method: "Heartbeat",
+    messageId: "1",
+    params: {},
+    timestamp: "2026-12-16T10:00:00.000Z",
+    protocol: "ocpp1.6",
+    source: "ocpp-ws-io",
+  };
+
+  answerWith = {
+    messages: [{ ...message, direction: "SIDEWAYS" }],
+    total: 1,
+    sessionData: {},
+  };
+  const malformed = await detail();
+  assert.equal(malformed.body.history.status, "unanswered");
+  assert.deepEqual(malformed.body.messages, []);
+  assert.ok(malformed.ms < 1500, "a bad answer ends the wait at once");
+
+  answerWith = {
+    messages: [{ ...message, identity: "OTHER" }],
+    total: 1,
+    sessionData: {},
+  };
+  assert.equal((await detail()).body.history.status, "unanswered");
+
+  answerWith = {
+    messages: [message],
+    total: 7,
+    sessionData: { vendor: "Ghost" },
+  };
+  const good = await detail();
+  assert.deepEqual(good.body.history, {
+    node: "ghost",
+    status: "answered",
+    total: 7,
+  });
+  assert.deepEqual(good.body.messages, [message]);
+  assert.deepEqual(good.body.sessionData, { vendor: "Ghost" });
+  assert.deepEqual(asks.at(-1).question, {
+    topic: "messages",
+    identity: "CP-G",
+  });
+
+  const report = {
+    identity: "CP-G",
+    unit: "connector",
+    station: null,
+    connectors: [
+      {
+        id: 1,
+        status: "Charging",
+        errorCode: null,
+        statusAt: null,
+        powerKw: 7.2,
+        powerSource: "measured",
+        energyKwh: null,
+        currentA: null,
+        voltageV: null,
+        socPercent: null,
+        readAt: null,
+        activeTransaction: null,
+      },
+    ],
+    power: [
+      { connector: 1, points: [{ t: "2026-12-16T10:00:00.000Z", kw: 7.2 }] },
+    ],
+    sessions: [],
+    heatmap: {
+      hours: ["2026-12-16T10:00:00.000Z"],
+      rows: [{ connector: 1, kwh: [null] }],
+    },
+    coverage: { messages: 1, readings: 1, from: null, to: null },
+  };
+  const metersOf = () =>
+    a.board.app.request("/api/connections/CP-G/meters?offset=-330");
+  answerWith = {
+    ...report,
+    connectors: [{ ...report.connectors[0], powerKw: "7.2" }],
+  };
+  const meters = await metersOf();
+  assert.equal(meters.status, 504);
+  assert.match((await meters.json()).error, /node ghost did not answer/);
+  answerWith = report;
+  const answered = await metersOf();
+  assert.equal(answered.status, 200);
+  assert.deepEqual(await answered.json(), { ...report, node: "ghost" });
+  assert.deepEqual(asks.at(-1).question, {
+    topic: "meters",
+    identity: "CP-G",
+    offset: -330,
+  });
+
+  answerWith = undefined;
+  const silent = await detail();
+  assert.equal(silent.body.history.status, "unanswered");
+  assert.ok(
+    silent.ms >= 2500 && silent.ms < 6000,
+    `a silent node is waited for about 3 s, took ${silent.ms} ms`,
+  );
+});
+
+test("P8g: an answer holds the newest messages that fit in 1 MB", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+  b.server.on("client", (client) =>
+    client.handle("DataTransfer", () => ({ status: "Accepted" })),
+  );
+  const charger = await chargerAt(t, b.endpoint, "CP-B");
+  const data = "x".repeat(30_000);
+  await Array.from({ length: 60 }).reduce(
+    (previous) =>
+      previous.then(() =>
+        charger.call("DataTransfer", { vendorId: "acme", data }),
+      ),
+    Promise.resolve(),
+  );
+  await waitFor(async () => (await listed(a.board, "CP-B"))?.remote === true);
+
+  const own = await (await b.board.app.request("/api/connections/CP-B")).json();
+  const body = await (
+    await a.board.app.request("/api/connections/CP-B")
+  ).json();
+  assert.equal(body.history.status, "answered");
+  assert.equal(body.history.total, 100);
+  assert.ok(
+    body.messages.length > 0 && body.messages.length < 100,
+    `${body.messages.length} messages fit`,
+  );
+  assert.equal(body.messages[0].id, own.messages[0].id, "newest first");
+  assert.ok(JSON.stringify(body.messages).length <= 1_000_000);
+});
+
+test("P8g: a board that closes stops waiting for answers", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const asks = await ghostNode(adapter, () => undefined);
+  await waitFor(async () => (await listed(a.board, "CP-G"))?.node === "ghost");
+  const asked = a.board.app.request("/api/connections/CP-G");
+  await waitFor(async () => asks.length === 1);
+  const started = Date.now();
+  await a.board.cleanup();
+  const body = await (await asked).json();
+  assert.equal(body.history.status, "unanswered");
+  assert.ok(Date.now() - started < 1000, "closing settles the open ask");
+});
+
+/** An in-memory stand-in for the Redis list commands the replay plugin uses. */
+function replayRedis() {
+  const lists = new Map();
+  const list = (key) => lists.get(key) ?? [];
+  const redis = {
+    failing: false,
+    rpush: async (key, ...values) => {
+      lists.set(key, [...list(key), ...values]);
+      return list(key).length;
+    },
+    lpush: async (key, ...values) => {
+      lists.set(key, [...values, ...list(key)]);
+      return list(key).length;
+    },
+    lpop: async (key) => {
+      const [first, ...rest] = list(key);
+      lists.set(key, rest);
+      return first ?? null;
+    },
+    lrange: async (key, start, stop) => {
+      if (redis.failing) throw new Error("connect ECONNREFUSED 127.0.0.1:6379");
+      return list(key).slice(start, stop === -1 ? undefined : stop + 1);
+    },
+    lrem: async (key, _count, element) => {
+      const index = list(key).indexOf(element);
+      if (index === -1) return 0;
+      lists.set(
+        key,
+        list(key).filter((_, at) => at !== index),
+      );
+      return 1;
+    },
+  };
+  return redis;
+}
+
+/** Queues a command the way the plugin does for a charger no node has. */
+async function queueFor(redis, identity, method, params, prefix) {
+  const plugin = replayBufferPlugin({
+    redis,
+    ...(prefix === undefined ? {} : { prefix }),
+  });
+  await plugin.onClientNotFound({ identity, method, params, options: {} });
+}
+
+async function storedCharger(board, identity, status, minutesAgo) {
+  const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  await board.store.addConnection({
+    identity,
+    remoteAddress: "10.0.0.1",
+    protocol: "ocpp1.6",
+    status,
+    securityProfile: 0,
+    connectedAt: at,
+    ...(status === "online" ? {} : { disconnectedAt: at }),
+    sessionData: {},
+  });
+}
+
+const replayOf = async (board, cookie) =>
+  (
+    await board.app.request("/api/replay-queue", {
+      headers: cookie ? { cookie } : {},
+    })
+  ).json();
+
+const discard = (board, identity, messageId, cookie) =>
+  board.app.request(
+    `/api/replay-queue/${encodeURIComponent(identity)}/${encodeURIComponent(messageId)}`,
+    { method: "DELETE", headers: cookie ? { cookie } : {} },
+  );
+
+test("P9: the board lists commands queued for offline chargers, and an operator discards one", async (t) => {
+  const redis = replayRedis();
+  const board = createBoard({
+    auth: { mode: "none" },
+    replayBuffer: { redis, prefix: "q:" },
+  });
+  t.after(() => board.cleanup());
+  await storedCharger(board, "CP-OLD", "offline", 120);
+  await storedCharger(board, "CP-NEW", "offline", 1);
+  await storedCharger(board, "CP-ON", "online", 5);
+  const before = Date.now();
+  await queueFor(redis, "CP-NEW", "UnlockConnector", { connectorId: 1 }, "q:");
+  await queueFor(
+    redis,
+    "CP-NEW",
+    "TriggerMessage",
+    { requestedMessage: "Heartbeat" },
+    "q:",
+  );
+  await queueFor(redis, "CP-OLD", "Reset", { type: "Soft" }, "q:");
+  await queueFor(redis, "CP-ON", "ClearCache", {}, "q:");
+  await queueFor(redis, "GHOST", "ClearCache", {}, "q:");
+  await queueFor(redis, "CP-NEW", "ClearCache", {});
+
+  const report = await replayOf(board);
+  assert.equal(report.enabled, true);
+  assert.equal(report.checked, 2, "online and unknown chargers are not read");
+  assert.equal(report.limited, false);
+  assert.deepEqual(
+    report.queues.map((queue) => [
+      queue.identity,
+      queue.status,
+      queue.commands.map((command) => command.method),
+    ]),
+    [
+      ["CP-NEW", "offline", ["UnlockConnector", "TriggerMessage"]],
+      ["CP-OLD", "offline", ["Reset"]],
+    ],
+    "newest outage first, oldest command first, only under the prefix",
+  );
+  const [unlock] = report.queues[0].commands;
+  assert.deepEqual(unlock.params, { connectorId: 1 });
+  assert.equal(unlock.attempts, 0);
+  assert.ok(Date.parse(unlock.queuedAt) >= before - 1000);
+
+  const removed = await discard(board, "CP-NEW", unlock.messageId);
+  assert.equal(removed.status, 200);
+  assert.deepEqual(await removed.json(), { removed: true });
+  assert.deepEqual(
+    (await replayOf(board)).queues[0].commands.map((command) => command.method),
+    ["TriggerMessage"],
+  );
+  const again = await discard(board, "CP-NEW", unlock.messageId);
+  assert.equal(again.status, 404);
+  assert.match((await again.json()).error, /no longer queued/);
+});
+
+test("P9: roles, a board without the option, and Redis failures", async (t) => {
+  const plain = createBoard({ auth: { mode: "none" } });
+  t.after(() => plain.cleanup());
+  assert.deepEqual(await replayOf(plain), {
+    enabled: false,
+    queues: [],
+    checked: 0,
+    limited: false,
+  });
+  assert.equal((await discard(plain, "CP-1", "m-1")).status, 404);
+
+  const redis = replayRedis();
+  const guarded = createBoard({
+    auth: {
+      mode: "custom",
+      validate: ({ username }) =>
+        username === "viewer" ? { name: "Viewer", role: "viewer" } : false,
+    },
+    replayBuffer: { redis },
+  });
+  t.after(() => guarded.cleanup());
+  const login = await jsonRequest(guarded, "/api/auth/login", {
+    username: "viewer",
+  });
+  const cookie = login.headers.get("set-cookie").split(";")[0];
+  assert.equal((await replayOf(guarded, cookie)).enabled, true);
+  assert.equal((await discard(guarded, "CP-1", "m-1", cookie)).status, 403);
+  assert.equal((await discard(guarded, "CP-1", "m-1")).status, 401);
+
+  const readOnly = createBoard({
+    auth: { mode: "none" },
+    commandsEnabled: false,
+    replayBuffer: { redis },
+  });
+  t.after(() => readOnly.cleanup());
+  assert.equal((await discard(readOnly, "CP-1", "m-1")).status, 403);
+
+  const board = createBoard({
+    auth: { mode: "none" },
+    replayBuffer: { redis },
+  });
+  t.after(() => board.cleanup());
+  assert.equal(
+    (await discard(board, "x".repeat(256), "m-1")).status,
+    400,
+    "an over-long identity",
+  );
+  await storedCharger(board, "CP-1", "offline", 1);
+  redis.failing = true;
+  const warnings = [];
+  t.mock.method(console, "warn", (message) => warnings.push(message));
+  assert.deepEqual(await replayOf(board), {
+    enabled: true,
+    queues: [],
+    checked: 0,
+    limited: false,
+    error: "The board could not read the replay queues from Redis",
+  });
+  const failed = await discard(board, "CP-1", "m-1");
+  assert.equal(failed.status, 502);
+  assert.equal((await failed.json()).error, "The board could not reach Redis");
+  assert.equal(warnings.length, 2);
+  assert.ok(warnings.every((warning) => /ECONNREFUSED/.test(warning)));
+});
+
+test("P9: a long list of offline chargers is read up to 200, newest outage first", async (t) => {
+  const redis = replayRedis();
+  const board = createBoard({
+    auth: { mode: "none" },
+    replayBuffer: { redis },
+  });
+  t.after(() => board.cleanup());
+  await Array.from({ length: 205 }, (_, index) => index).reduce(
+    (previous, index) =>
+      previous.then(() =>
+        storedCharger(board, `CP-${index}`, "offline", 205 - index),
+      ),
+    Promise.resolve(),
+  );
+  await queueFor(redis, "CP-0", "Reset", { type: "Soft" });
+  await queueFor(redis, "CP-204", "Reset", { type: "Soft" });
+
+  const report = await replayOf(board);
+  assert.equal(report.checked, 200);
+  assert.equal(report.limited, true);
+  assert.deepEqual(
+    report.queues.map((queue) => queue.identity),
+    ["CP-204"],
+    "the oldest outages are past the limit, whatever the store's order",
+  );
+});
+
+test("P16: GET /api/cluster reports single-node chargers, activity without double counting, and auth", async (t) => {
+  const guarded = createBoard({ auth: { mode: "token", token: "secret-16" } });
+  t.after(() => guarded.cleanup());
+  assert.equal((await guarded.app.request("/api/cluster")).status, 401);
+
+  const board = createBoard({ auth: { mode: "none" } });
+  t.after(() => board.cleanup());
+  const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+  server.plugin(board.plugin);
+  t.after(() => server.close({ force: true }).catch(() => {}));
+  const httpServer = await server.listen(0);
+  const endpoint = `ws://127.0.0.1:${httpServer.address().port}`;
+
+  const cp1 = await chargerAt(t, endpoint, "CP-SOLO-1");
+  cp1.handle("TriggerMessage", () => ({ status: "Accepted" }));
+  const cp2 = await chargerAt(t, endpoint, "CP-SOLO-2");
+  await cp2.close({ force: true });
+  await board.plugin.flush();
+
+  await jsonRequest(board, "/api/commands", {
+    identity: "CP-SOLO-1",
+    protocol: "ocpp1.6",
+    method: "TriggerMessage",
+    params: { requestedMessage: "Heartbeat" },
+    timeoutMs: 5000,
+  });
+  await board.store.addMessage({
+    id: "synthetic-err-1",
+    identity: "CP-SOLO-1",
+    direction: "IN",
+    type: "CALLERROR",
+    method: "StatusNotification",
+    messageId: "err-1",
+    timestamp: new Date().toISOString(),
+    protocol: "ocpp1.6",
+    source: "ocpp-ws-io",
+  });
+
+  const graph = await (await board.app.request("/api/cluster")).json();
+  assert.equal(graph.clustered, false);
+  assert.equal(graph.localNode, "local");
+  assert.equal(graph.offlineChargers, 1);
+  assert.deepEqual(graph.rosterLinks, []);
+  assert.equal(graph.nodes.length, 1);
+  assert.deepEqual(
+    graph.nodes[0].chargers.map((c) => c.identity),
+    ["CP-SOLO-1"],
+  );
+  const solo = graph.nodes[0].chargers[0];
+  assert.equal(solo.activity.outbound, 1);
+  assert.equal(solo.activity.inbound, 2);
+  assert.equal(solo.activity.errors, 1);
+  assert.equal(solo.activity.recentMessages, 3);
+  assert.equal(solo.activity.totalMessages, 3);
+  assert.equal(graph.nodes[0].recentMessages, 3);
+
+  await cp1.close({ force: true });
+  await board.plugin.flush();
+  const purge = await board.app.request("/api/connections/CP-SOLO-1/purge", {
+    method: "POST",
+  });
+  assert.equal(purge.status, 200);
+  const afterPurge = await (await board.app.request("/api/cluster")).json();
+  assert.equal(afterPurge.nodes[0].chargers.length, 0);
+});
+
+test("P16: GET /api/cluster reports each node, charger activity across boards, roster links, and ignores bad peer activity", async (t) => {
+  const adapter = new InMemoryAdapter();
+  const a = await clusterNode(t, adapter, "node-a");
+  const b = await clusterNode(t, adapter, "node-b");
+
+  const cpA = await chargerAt(t, a.endpoint, "CP-A");
+  cpA.handle("Heartbeat", () => ({ currentTime: new Date().toISOString() }));
+  const cpB = await chargerAt(t, b.endpoint, "CP-B");
+  cpB.handle("TriggerMessage", () => ({ status: "Accepted" }));
+  await a.board.plugin.flush();
+  await b.board.plugin.flush();
+
+  await jsonRequest(a.board, "/api/commands", {
+    identity: "CP-B",
+    protocol: "ocpp1.6",
+    method: "TriggerMessage",
+    params: { requestedMessage: "Heartbeat" },
+    timeoutMs: 5000,
+  });
+  await b.board.plugin.flush();
+
+  // Wait for node-b's next roster snapshot carrying CP-B's activity.
+  await waitFor(async () => {
+    const graph = await (await a.board.app.request("/api/cluster")).json();
+    const peer = graph.nodes.find((n) => n.node === "node-b");
+    const remote = peer?.chargers.find((c) => c.identity === "CP-B");
+    return (remote?.activity.recentMessages ?? 0) >= 2;
+  });
+
+  // Untrusted peer with malformed activity keeps the charger but zeros the counts.
+  await adapter.publish("ocpp-ws-board:roster", {
+    v: 1,
+    node: "node-c",
+    instance: "node-c-run",
+    type: "snapshot",
+    chargers: [
+      {
+        identity: "CP-C",
+        protocol: "ocpp2.0.1",
+        remoteAddress: "",
+        connectedAt: "2026-01-01T00:00:00.000Z",
+        securityProfile: 0,
+        activity: {
+          recentMessages: -5,
+          inbound: "lots",
+          outbound: 0,
+          errors: 0,
+          totalMessages: 0,
+          lastMessageAt: null,
+        },
+      },
+    ],
+  });
+
+  const graph = await (await a.board.app.request("/api/cluster")).json();
+  assert.equal(graph.clustered, true);
+  assert.equal(graph.localNode, "node-a");
+  assert.deepEqual(
+    graph.nodes.map((n) => n.node),
+    ["node-a", "node-b", "node-c"],
+  );
+  const nodeB = graph.nodes.find((n) => n.node === "node-b");
+  assert.equal(nodeB.local, false);
+  assert.ok(nodeB.recentMessages >= 2);
+  const remoteB = nodeB.chargers.find((c) => c.identity === "CP-B");
+  assert.equal(remoteB.remote, true);
+  assert.equal(remoteB.activity.outbound, 1);
+  assert.equal(remoteB.activity.inbound, 1);
+  const nodeC = graph.nodes.find((n) => n.node === "node-c");
+  assert.equal(nodeC.chargers[0].identity, "CP-C");
+  assert.equal(nodeC.chargers[0].activity.recentMessages, 0);
+
+  const linkToB = graph.rosterLinks.find((link) => link.to === "node-b");
+  assert.equal(linkToB.from, "node-a");
+  assert.ok(linkToB.recentMessages >= 2);
+  assert.ok(linkToB.receivedTotal >= 1);
+  assert.ok(linkToB.sentTotal >= 1);
 });

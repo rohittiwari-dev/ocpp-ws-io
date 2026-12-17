@@ -14,24 +14,45 @@ import {
   SECURITY_EVENT_COLUMNS,
 } from "../lib/tabular.js";
 import type {
+  AlertsInfo,
   BoardEnvironment,
   CommandRecord,
   CommandRequest,
   CommandTemplate,
   CommandValidation,
 } from "../types/operations.js";
+import { createActivityTracker } from "./activity.js";
 import { createAdapterHealth } from "./adapter-health.js";
+import { createAlerts, readAlertOptions } from "./alerts.js";
 import {
   clearSessionCookieHeader,
   createAuthLayer,
   parseSessionCookie,
   sessionCookieHeader,
 } from "./auth.js";
-import { createClusterRoster, readClusterOptions } from "./cluster.js";
+import {
+  BATCH_REQUEST_ERROR,
+  createBatches,
+  readBatchRequest,
+} from "./batches.js";
+import {
+  buildSingleNodeGraph,
+  createClusterRoster,
+  type HistoryQuestion,
+  readClusterOptions,
+} from "./cluster.js";
+import {
+  fitsAnswer,
+  HISTORY_MESSAGES,
+  newestWithin,
+  readMessagesAnswer,
+  readMetersAnswer,
+} from "./history.js";
 import { createIntegrations } from "./integrations.js";
 import { readMeters } from "./meters.js";
 import { createPersistence } from "./persist.js";
 import { createBoardPlugin, jsonValue } from "./plugin.js";
+import { createReplayQueue, REPLAY_DISABLED } from "./replay-queue.js";
 import { requiredTemplate } from "./schema-template.js";
 import { SSEBroker } from "./sse.js";
 import { CompressedMemoryStore } from "./store.js";
@@ -41,8 +62,15 @@ import type {
   BoardUser,
   JsonValue,
   LoginCredentials,
+  RemoteHistory,
   StoreOptions,
 } from "./types.js";
+import {
+  createWorkspace,
+  readWorkspace,
+  WORKSPACE_ERROR,
+  type WorkspaceStorage,
+} from "./workspace.js";
 
 function isBoardStorageAdapter(
   candidate: StoreOptions | BoardStorageAdapter,
@@ -53,6 +81,19 @@ function isBoardStorageAdapter(
     "getMessages" in candidate &&
     typeof candidate.getMessages === "function"
   );
+}
+
+/** A custom store that keeps the workspace settings itself, or null. */
+function workspaceStorage(
+  store: StoreOptions | BoardStorageAdapter | undefined,
+): WorkspaceStorage | null {
+  if (!store || !isBoardStorageAdapter(store)) return null;
+  const { getWorkspace, setWorkspace } = store;
+  if (!getWorkspace || !setWorkspace) return null;
+  return {
+    load: () => getWorkspace.call(store),
+    save: (settings) => setWorkspace.call(store, settings),
+  };
 }
 
 /** Rows one export may hold, whatever a custom store retains. */
@@ -102,12 +143,32 @@ const OPERATOR_CLOSE_TIMEOUT_MS = 5000;
 const NORMAL_CLOSURE = 1000;
 const HTTP_CONFLICT = 409;
 const HTTP_BAD_GATEWAY = 502;
+const HTTP_ACCEPTED = 202;
+const HTTP_BAD_REQUEST = 400;
+const HTTP_FORBIDDEN = 403;
+const HTTP_NOT_FOUND = 404;
+const HTTP_UNAVAILABLE = 503;
+const HTTP_SERVER_ERROR = 500;
+const HTTP_GATEWAY_TIMEOUT = 504;
+const MAX_ROUTE_PARAM = 255;
+/** `GET /api/alerts` on a board without the `alerts` option. */
+const NO_ALERTS: AlertsInfo = {
+  configured: false,
+  evaluateEveryMs: null,
+  rules: [],
+  webhooks: [],
+  open: [],
+  resolved: [],
+};
 /** The user when the board runs without auth (`mode: "none"`). */
 const LOCAL_OPERATOR: BoardUser = { name: "Local operator", role: "operator" };
 
 export function createBoard(options: BoardOptions = {}) {
   const clusterSettings = options.cluster
     ? readClusterOptions(options.cluster, () => plugin.serverRef)
+    : null;
+  const alertSettings = options.alerts
+    ? readAlertOptions(options.alerts)
     : null;
   const basePath = normalizeBasePath(options.basePath);
   const store = !options.store
@@ -125,6 +186,35 @@ export function createBoard(options: BoardOptions = {}) {
     options.store && !isBoardStorageAdapter(options.store)
       ? options.store.persist
       : undefined;
+  // The sources are read on the first check, a timer tick after createBoard returns.
+  const alerts = alertSettings
+    ? createAlerts(alertSettings, {
+        localChargers: async () => store.getConnections(),
+        onlineElsewhere: (identity) => cluster?.find(identity) !== undefined,
+        node: () => cluster?.node ?? null,
+      })
+    : null;
+  // A charger on another node is reached through the server's adapter.
+  const batches = createBatches({
+    locate: (identity) => {
+      const client = plugin.serverRef?.getLocalClient(identity);
+      if (client) return { protocol: client.protocol ?? "unknown" };
+      const remote = cluster?.find(identity);
+      return remote && { protocol: remote.protocol, node: remote.node };
+    },
+    send: async (identity, method, params, timeoutMs) => {
+      const server = plugin.serverRef;
+      if (!server) throw new Error("Board plugin is not attached to a server");
+      return jsonValue(
+        await server.sendToClient(identity, unchecked(method), params, {
+          timeoutMs,
+        }),
+      );
+    },
+  });
+  const workspace = createWorkspace(workspaceStorage(options.store), (error) =>
+    console.warn(error.message),
+  );
   const persistence =
     persistOptions && store instanceof CompressedMemoryStore
       ? createPersistence(
@@ -132,6 +222,9 @@ export function createBoard(options: BoardOptions = {}) {
           commands,
           COMMAND_HISTORY_LIMIT,
           persistOptions,
+          [alerts?.part, batches.part, workspace.part].filter(
+            (part) => part !== undefined,
+          ),
         )
       : null;
   let sampling = false;
@@ -149,16 +242,65 @@ export function createBoard(options: BoardOptions = {}) {
     }
   }, 2000);
   telemetryInterval.unref();
+  const activity = createActivityTracker();
   // The callbacks run once a server has the plugin, after createBoard returns.
   const plugin = createBoardPlugin(store, {
-    onMessage: (message) => messageBroker.emit("message", message),
-    onSecurityEvent: (event) => securityBroker.emit("security", event),
+    onMessage: (message) => {
+      messageBroker.emit("message", message);
+      alerts?.noteMessage(message);
+      activity.record(message);
+    },
+    onSecurityEvent: (event) => {
+      securityBroker.emit("security", event);
+      alerts?.noteSecurity(event);
+    },
     onConnection: (record) => cluster?.up(record),
     onDisconnect: (identity) => cluster?.down(identity),
   });
+  async function meterReport(identity: string, offsetMinutes: number) {
+    await plugin.flush();
+    const messages = await store.getMessages({
+      identity,
+      limit: store.limits?.messages ?? DEFAULT_METER_SCAN,
+    });
+    return readMeters(identity, messages, { now: Date.now(), offsetMinutes });
+  }
+  /** What this board answers when another board asks about a charger it holds. */
+  async function answerHistory(
+    question: HistoryQuestion,
+  ): Promise<JsonValue | null> {
+    const { identity } = question;
+    if (question.topic === "meters") {
+      const report = jsonValue(await meterReport(identity, question.offset));
+      return fitsAnswer(report) ? report : null;
+    }
+    const messages = await store.getMessages({
+      identity,
+      limit: HISTORY_MESSAGES,
+    });
+    const record = await store.getConnection(identity);
+    return jsonValue({
+      messages: newestWithin(messages),
+      total: messages.length,
+      sessionData: record?.sessionData ?? {},
+    });
+  }
   // After the plugin: the roster reads plugin.serverRef as it starts.
   const cluster = clusterSettings
-    ? createClusterRoster(clusterSettings, async () => store.getConnections())
+    ? createClusterRoster(
+        clusterSettings,
+        async () => store.getConnections(),
+        answerHistory,
+        () => activity.snapshot(),
+      )
+    : null;
+  const replayQueue = options.replayBuffer
+    ? createReplayQueue(
+        options.replayBuffer,
+        async () => store.getConnections(),
+        (error) =>
+          console.warn(`ocpp-ws-board: replay queue: ${error.message}`),
+      )
     : null;
   const adapterHealth = createAdapterHealth(async () => {
     const server = plugin.serverRef;
@@ -270,6 +412,24 @@ export function createBoard(options: BoardOptions = {}) {
     const stored = await store.getConnection(identity);
     const connection = cluster ? cluster.one(identity, stored) : stored;
     if (!connection) return c.json({ error: "Station record not found" }, 404);
+    if (cluster && connection.remote && connection.node) {
+      const node = connection.node;
+      const answer = readMessagesAnswer(
+        await cluster.ask(node, { topic: "messages", identity }),
+        identity,
+      );
+      const history: RemoteHistory = {
+        node,
+        status: answer ? "answered" : "unanswered",
+        total: answer?.total ?? 0,
+      };
+      return c.json({
+        ...connection,
+        sessionData: answer?.sessionData ?? connection.sessionData,
+        messages: answer?.messages ?? [],
+        history,
+      });
+    }
     return c.json({
       ...connection,
       messages: await store.getMessages({ identity, limit: 100 }),
@@ -286,17 +446,23 @@ export function createBoard(options: BoardOptions = {}) {
         },
         400,
       );
-    await plugin.flush();
-    const messages = await store.getMessages({
-      identity,
-      limit: store.limits?.messages ?? DEFAULT_METER_SCAN,
-    });
-    return c.json(
-      readMeters(identity, messages, {
-        now: Date.now(),
-        offsetMinutes: offset,
-      }),
-    );
+    const located = cluster?.one(identity, await store.getConnection(identity));
+    if (cluster && located?.remote && located.node) {
+      const node = located.node;
+      const report = readMetersAnswer(
+        await cluster.ask(node, { topic: "meters", identity, offset }),
+        identity,
+      );
+      return report
+        ? c.json({ ...report, node })
+        : c.json(
+            {
+              error: `The board of node ${node} did not answer. This charger's meters are on that node's board.`,
+            },
+            HTTP_GATEWAY_TIMEOUT,
+          );
+    }
+    return c.json(await meterReport(identity, offset));
   });
   async function closeClient(identity: string, reason: string) {
     const client = plugin.serverRef?.getLocalClient(identity);
@@ -350,6 +516,12 @@ export function createBoard(options: BoardOptions = {}) {
     }
     return c.json({ success: true, disconnected: true });
   });
+  app.get("/api/alerts", (c) => c.json(alerts?.info() ?? NO_ALERTS));
+  app.post("/api/alerts/webhooks/test", operatorOnly, async (c) => {
+    if (!alerts)
+      return c.json({ error: "Alerts are not configured" }, HTTP_NOT_FOUND);
+    return c.json({ results: await alerts.testWebhooks() });
+  });
   app.post("/api/connections/:identity/reconnect", operatorOnly, (c) =>
     c.json(
       {
@@ -375,6 +547,7 @@ export function createBoard(options: BoardOptions = {}) {
         409,
       );
     await store.purgeConnection(identity);
+    activity.forget(identity);
     return c.json({ success: true, disconnected });
   };
   app.post("/api/connections/:identity/purge", operatorOnly, purge);
@@ -504,6 +677,19 @@ export function createBoard(options: BoardOptions = {}) {
   app.get("/api/adapter-health", async (c) =>
     c.json(await adapterHealth.report()),
   );
+  app.get("/api/cluster", async (c) => {
+    await plugin.flush();
+    const [local, messages] = await Promise.all([
+      store.getConnections(),
+      store.getMessages({ limit: 500 }),
+    ]);
+    const activityMap = activity.snapshot(messages);
+    return c.json(
+      cluster
+        ? cluster.graph(local, activityMap)
+        : buildSingleNodeGraph(local, activityMap),
+    );
+  });
   app.get("/api/commands", (c) => c.json(commands));
   // Schema checks read the built-in OCA schemas. They never block a send:
   // conformance tests send invalid payloads on purpose.
@@ -639,6 +825,116 @@ export function createBoard(options: BoardOptions = {}) {
     record.durationMs = Date.now() - start;
     return c.json(record);
   });
+  app.get("/api/replay-queue", async (c) =>
+    c.json(replayQueue ? await replayQueue.report() : REPLAY_DISABLED),
+  );
+  app.delete(
+    "/api/replay-queue/:identity/:messageId",
+    operatorOnly,
+    async (c) => {
+      if (!replayQueue)
+        return c.json(
+          { error: "The replay queue is not set up on this board" },
+          HTTP_NOT_FOUND,
+        );
+      if (options.commandsEnabled === false)
+        return c.json(
+          { error: "Commands are disabled for this board" },
+          HTTP_FORBIDDEN,
+        );
+      const identity = c.req.param("identity");
+      const messageId = c.req.param("messageId");
+      if (
+        identity.length > MAX_ROUTE_PARAM ||
+        messageId.length > MAX_ROUTE_PARAM
+      )
+        return c.json(
+          { error: "The charger and message IDs hold at most 255 characters" },
+          HTTP_BAD_REQUEST,
+        );
+      try {
+        return (await replayQueue.remove(identity, messageId))
+          ? c.json({ removed: true })
+          : c.json(
+              {
+                error:
+                  "That command is no longer queued. It was sent, discarded or removed already.",
+              },
+              HTTP_NOT_FOUND,
+            );
+      } catch (error) {
+        console.warn(
+          `ocpp-ws-board: replay queue: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return c.json(
+          { error: "The board could not reach Redis" },
+          HTTP_BAD_GATEWAY,
+        );
+      }
+    },
+  );
+  app.get("/api/workspace", (c) => c.json(workspace.get()));
+  app.put("/api/workspace", operatorOnly, async (c) => {
+    let body: JsonValue;
+    try {
+      body = await c.req.json<JsonValue>();
+    } catch {
+      return c.json({ error: "Invalid JSON" }, HTTP_BAD_REQUEST);
+    }
+    const next = readWorkspace(body);
+    if (!next) return c.json({ error: WORKSPACE_ERROR }, HTTP_BAD_REQUEST);
+    try {
+      await workspace.set(next);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      console.warn(
+        `ocpp-ws-board could not save the workspace settings: ${reason}`,
+      );
+      return c.json(
+        { error: "The store could not save the workspace settings" },
+        HTTP_SERVER_ERROR,
+      );
+    }
+    await persistence?.save();
+    return c.json(next);
+  });
+  app.get("/api/commands/batches", (c) => c.json(batches.list()));
+  app.post("/api/commands/batch", operatorOnly, async (c) => {
+    if (options.commandsEnabled === false)
+      return c.json(
+        { error: "Commands are disabled for this board" },
+        HTTP_FORBIDDEN,
+      );
+    if (!plugin.serverRef)
+      return c.json(
+        { error: "Board plugin is not attached to a server" },
+        HTTP_UNAVAILABLE,
+      );
+    let body: JsonValue;
+    try {
+      body = await c.req.json<JsonValue>();
+    } catch {
+      return c.json({ error: "Invalid JSON" }, HTTP_BAD_REQUEST);
+    }
+    const request = readBatchRequest(body, methodName);
+    if (!request)
+      return c.json({ error: BATCH_REQUEST_ERROR }, HTTP_BAD_REQUEST);
+    const batch = batches.start(request, c.get("user").name);
+    if (!batch)
+      return c.json(
+        {
+          error:
+            "Another batch is still running. Stop it or wait for it to finish.",
+        },
+        HTTP_CONFLICT,
+      );
+    return c.json(batch, HTTP_ACCEPTED);
+  });
+  app.post("/api/commands/batches/:id/stop", operatorOnly, (c) => {
+    const batch = batches.stop(c.req.param("id"));
+    if (!batch) return c.json({ error: "Batch not found" }, HTTP_NOT_FOUND);
+    return c.json(batch);
+  });
   app.all("/api/*", (c) => c.json({ error: "API route not found" }, 404));
   const publicDir = resolve(__dirname, "public");
   app.get("/*", async (c) => {
@@ -708,7 +1004,7 @@ export function createBoard(options: BoardOptions = {}) {
      * Settles once a `persist` snapshot is loaded and, with `cluster`, once
      * the board has joined the roster channel. Never rejects.
      */
-    ready: allReady(persistence?.ready, cluster?.ready),
+    ready: allReady(persistence?.ready, cluster?.ready, workspace.ready),
     /** Stops the board's timers and streams. With `persist`, settles after the last save. */
     cleanup: async () => {
       integrations.cleanup();
@@ -718,6 +1014,8 @@ export function createBoard(options: BoardOptions = {}) {
       messageBroker.close();
       telemetryBroker.close();
       securityBroker.close();
+      batches.close();
+      await alerts?.close();
       await cluster?.close();
       await persistence?.close();
     },

@@ -31,12 +31,24 @@ const RECORD_LISTS = [
   "commands",
 ] as const;
 
+/**
+ * State a board feature keeps in the snapshot next to the store, such as open
+ * alerts. A snapshot without it, from an older board, restores nothing.
+ */
+export interface PersistedPart {
+  key: "alerts" | "batches" | "workspace";
+  snapshot(): JsonValue;
+  /** Takes the saved value; it ignores what it cannot read. */
+  restore(value: JsonValue): void;
+}
+
 interface SnapshotDocument extends BoardStoreSnapshot {
   format: typeof FORMAT;
   version: typeof VERSION;
   savedAt: string;
   /** Newest first, as the board keeps them. */
   commands: CommandRecord[];
+  parts?: Partial<Record<PersistedPart["key"], JsonValue>>;
 }
 
 function isRecord(value: JsonValue | object): boolean {
@@ -77,6 +89,7 @@ export function createPersistence(
   commands: CommandRecord[],
   commandLimit: number,
   options: BoardPersistOptions,
+  parts: PersistedPart[] = [],
 ) {
   const intervalMs = options.intervalMs ?? DEFAULT_INTERVAL_MS;
   if (!Number.isFinite(intervalMs) || intervalMs < MIN_INTERVAL_MS)
@@ -108,6 +121,10 @@ export function createPersistence(
         );
         commands.push(...failed);
         commands.splice(commandLimit);
+        parts.forEach((part) => {
+          const saved = document.parts?.[part.key];
+          if (saved !== undefined) part.restore(saved);
+        });
       }
       canSave = true;
     } catch (error: unknown) {
@@ -127,6 +144,9 @@ export function createPersistence(
       savedAt: new Date().toISOString(),
       ...store.snapshot(),
       commands,
+      parts: Object.fromEntries(
+        parts.map((part) => [part.key, part.snapshot()]),
+      ),
     };
     try {
       await options.save(await gzipAsync(JSON.stringify(document)));
@@ -159,6 +179,7 @@ export function createPersistence(
 
   return {
     ready,
+    save,
     /** Stops the timer and saves one last time, after any save in progress. */
     async close() {
       clearInterval(timer);

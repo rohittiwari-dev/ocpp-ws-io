@@ -217,7 +217,7 @@ export default function SecurityPage() {
         <div className="security-kpi-card">
           <div className="security-kpi-card-header">
             <div className="security-kpi-card-title">
-              <IconShieldLock size={16} className="text-blue" />
+              <IconShieldLock size={16} />
               <span>Total audit events</span>
             </div>
             <span className="telemetry-kpi-tag">{stats.total} total</span>
@@ -239,7 +239,7 @@ export default function SecurityPage() {
             <div className="security-kpi-card-title">
               <IconAlertTriangle
                 size={16}
-                className={stats.criticalHigh > 0 ? "text-rose" : "text-mint"}
+                className={stats.criticalHigh > 0 ? "text-rose" : undefined}
               />
               <span>Critical & High alerts</span>
             </div>
@@ -277,7 +277,7 @@ export default function SecurityPage() {
         <div className="security-kpi-card">
           <div className="security-kpi-card-header">
             <div className="security-kpi-card-title">
-              <IconFingerprint size={16} className="text-amber" />
+              <IconFingerprint size={16} />
               <span>Authentication failures</span>
             </div>
             <span
@@ -310,7 +310,7 @@ export default function SecurityPage() {
         <div className="security-kpi-card">
           <div className="security-kpi-card-header">
             <div className="security-kpi-card-title">
-              <IconBan size={16} className="text-teal" />
+              <IconBan size={16} />
               <span>Rate limits & anomalies</span>
             </div>
             <span
@@ -558,8 +558,7 @@ export default function SecurityPage() {
                           >
                             {copiedId === event.id ? (
                               <>
-                                <IconCheck size={12} className="text-mint" />{" "}
-                                Copied
+                                <IconCheck size={12} /> Copied
                               </>
                             ) : (
                               <>
@@ -583,7 +582,7 @@ export default function SecurityPage() {
                                     event.severity === "critical" ||
                                     event.severity === "high"
                                       ? "text-rose"
-                                      : "text-blue"
+                                      : undefined
                                   }
                                 />
                                 <strong>
@@ -600,11 +599,7 @@ export default function SecurityPage() {
                               >
                                 {copiedId === `full-${event.id}` ? (
                                   <>
-                                    <IconCheck
-                                      size={12}
-                                      className="text-mint"
-                                    />{" "}
-                                    Copied
+                                    <IconCheck size={12} /> Copied
                                   </>
                                 ) : (
                                   <>
@@ -637,10 +632,7 @@ export default function SecurityPage() {
                 <tr>
                   <td colSpan={7} className="muted text-center py-10">
                     <div className="empty-state-card text-center">
-                      <IconShieldCheck
-                        size={32}
-                        className="text-mint mx-auto mb-2"
-                      />
+                      <IconShieldCheck size={32} className="mx-auto mb-2" />
                       <h3>No security events matched</h3>
                       <p className="text-muted-foreground text-xs">
                         {hasActiveFilters

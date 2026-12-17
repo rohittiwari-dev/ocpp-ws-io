@@ -301,7 +301,7 @@ export function TrafficTable({
                           onClick={() => handleCopyPayload(message)}
                         >
                           {copiedPayloadId === message.id ? (
-                            <IconCheck size={16} className="text-mint" />
+                            <IconCheck size={16} />
                           ) : (
                             <IconCopy size={16} />
                           )}
@@ -447,9 +447,7 @@ export function TrafficTable({
                               </span>
                             </div>
                             <div className="message-header-time muted">
-                              <span>
-                                {new Date(message.timestamp).toLocaleString()}
-                              </span>
+                              <span>{time(message.timestamp)}</span>
                             </div>
                           </div>
 
@@ -493,10 +491,7 @@ export function TrafficTable({
                                   }}
                                 >
                                   {copiedMsgId === message.messageId ? (
-                                    <IconCheck
-                                      size={13}
-                                      className="text-mint"
-                                    />
+                                    <IconCheck size={13} />
                                   ) : (
                                     <IconCopy size={13} />
                                   )}
@@ -552,10 +547,7 @@ export function TrafficTable({
                               >
                                 {copiedPayloadId === message.id ? (
                                   <>
-                                    <IconCheck
-                                      size={14}
-                                      className="text-mint"
-                                    />
+                                    <IconCheck size={14} />
                                     <span>Copied JSON</span>
                                   </>
                                 ) : (
@@ -575,10 +567,7 @@ export function TrafficTable({
                               >
                                 {copiedMsgId === message.messageId ? (
                                   <>
-                                    <IconCheck
-                                      size={14}
-                                      className="text-mint"
-                                    />
+                                    <IconCheck size={14} />
                                     <span>Copied ID</span>
                                   </>
                                 ) : (

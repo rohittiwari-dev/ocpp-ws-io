@@ -68,8 +68,13 @@ export {
 export {
   isQueuedOffline,
   type QueuedOfflineResponse,
+  type QueuedReplayCommand,
   type ReplayBufferOptions,
+  type ReplayQueueOptions,
+  type ReplayQueueRedis,
   type ReplayRedisLike,
+  readReplayQueue,
+  removeReplayCommand,
   replayBufferPlugin,
   SAFE_TO_REPLAY,
 } from "./replay-buffer.js";

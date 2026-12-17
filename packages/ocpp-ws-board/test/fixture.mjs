@@ -1,16 +1,85 @@
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { InMemoryAdapter, OCPPClient, OCPPServer } from "ocpp-ws-io";
+import { replayBufferPlugin } from "ocpp-ws-io/plugins";
 import { OCPPProtocolProxy, OcppWsIoAdapter, presets } from "ocpp-ws-io/proxy";
 import { createBoard, expressAdapter } from "../dist/index.js";
 
+/** The Redis list commands the replay plugin and the board use, in memory. */
+function replayRedis() {
+  const lists = new Map();
+  const list = (key) => lists.get(key) ?? [];
+  return {
+    rpush: async (key, ...values) => {
+      lists.set(key, [...list(key), ...values]);
+      return list(key).length;
+    },
+    lpush: async (key, ...values) => {
+      lists.set(key, [...values, ...list(key)]);
+      return list(key).length;
+    },
+    lpop: async (key) => {
+      const [first, ...rest] = list(key);
+      lists.set(key, rest);
+      return first ?? null;
+    },
+    lrange: async (key, start, stop) =>
+      list(key).slice(start, stop === -1 ? undefined : stop + 1),
+    lrem: async (key, _count, element) => {
+      const index = list(key).indexOf(element);
+      if (index === -1) return 0;
+      lists.set(
+        key,
+        list(key).filter((_, at) => at !== index),
+      );
+      return 1;
+    },
+  };
+}
+
 /** Synthetic records exist only in this test fixture, never in the shipped UI. */
 export async function startFixture() {
+  const redis = replayRedis();
+  // Not registered on a server: it only writes the queue the board reads.
+  const replay = replayBufferPlugin({ redis });
+  for (const [identity, method, params] of [
+    ["Riverside-02", "UnlockConnector", { connectorId: 1 }],
+    ["Riverside-02", "TriggerMessage", { requestedMessage: "Heartbeat" }],
+    ["Meridian-07", "ClearCache", {}],
+  ])
+    await replay.onClientNotFound({ identity, method, params, options: {} });
   // Two nodes on one adapter, as two processes share Redis.
   const cluster = new InMemoryAdapter();
+  const hook = { received: [] };
+  const hookServer = createServer((request, response) => {
+    let body = "";
+    request.on("data", (chunk) => {
+      body += chunk;
+    });
+    request.on("end", () => {
+      hook.received.push({
+        headers: request.headers,
+        payload: JSON.parse(body),
+      });
+      response.writeHead(204).end();
+    });
+  });
+  hookServer.listen(0, "127.0.0.1");
+  await once(hookServer, "listening");
   const board = expressAdapter({
     basePath: "/ops/board",
     cluster: { adapter: cluster, nodeName: "core-1", heartbeatMs: 1000 },
+    replayBuffer: { redis },
+    alerts: {
+      offline: { afterMs: 1000 },
+      evaluateEveryMs: 1000,
+      webhooks: [
+        {
+          url: `http://127.0.0.1:${hookServer.address().port}/alerts`,
+          secret: "fixture-secret",
+        },
+      ],
+    },
     auth: {
       mode: "custom",
       validate: ({ username, password }) => {
@@ -47,6 +116,11 @@ export async function startFixture() {
     reconnect: false,
   });
   depot.handle("TriggerMessage", () => ({ status: "Accepted" }));
+  const displays = [];
+  depot.handle("SetDisplayMessage", ({ params }) => {
+    displays.push(params);
+    return { status: "Accepted" };
+  });
   await depot.connect();
   const client = new OCPPClient({
     identity: "Harbor-01",
@@ -379,6 +453,9 @@ export async function startFixture() {
     core,
     cluster,
     depot,
+    client,
+    hook,
+    displays,
     close: async () => {
       await bridged.close({ force: true });
       await proxy.close();
@@ -391,6 +468,8 @@ export async function startFixture() {
       await board.cleanup();
       http.closeAllConnections();
       await new Promise((resolve) => http.close(resolve));
+      hookServer.closeAllConnections();
+      await new Promise((resolve) => hookServer.close(resolve));
     },
   };
 }

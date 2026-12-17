@@ -2,7 +2,13 @@ import type { MiddlewareFunction } from "../core/middleware.js";
 import { createId } from "../core/util.js";
 import type { CallOptions } from "../types/calls.js";
 import type { MiddlewareContext, OCPPPlugin } from "../types/index.js";
-import { ConnectionState } from "../types/protocol.js";
+import type { JsonValue } from "../types/json.js";
+import { ConnectionState, MessageType } from "../types/protocol.js";
+
+const DEFAULT_PREFIX = "ocpp:replay:";
+/** The `stop` index Redis reads as the end of a list. */
+const LIST_END = -1;
+const DEFAULT_READ_LIMIT = 1000;
 
 export interface ReplayRedisLike {
   rpush(key: string, ...values: string[]): Promise<number>;
@@ -261,7 +267,7 @@ export interface ReplayBufferOptions {
  */
 export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
   const redis = options.redis;
-  const prefix = options.prefix ?? "ocpp:replay:";
+  const prefix = options.prefix ?? DEFAULT_PREFIX;
   const synthetic = options.syntheticResponse ?? true;
   const flushConcurrency = options.flushConcurrency ?? 5;
   const flushDelayMs = options.flushDelayMs ?? 200;
@@ -572,4 +578,103 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
       activeFlushes.clear();
     },
   };
+}
+
+/**
+ * The Redis methods {@link readReplayQueue} and {@link removeReplayCommand}
+ * use. ioredis and node-redis have both.
+ */
+export interface ReplayQueueRedis {
+  lrange(key: string, start: number, stop: number): Promise<string[]>;
+  lrem(key: string, count: number, element: string): Promise<number>;
+}
+
+/** Where the queues are, as given to {@link replayBufferPlugin}. */
+export interface ReplayQueueOptions {
+  /**
+   * The plugin's key prefix.
+   * @default "ocpp:replay:"
+   */
+  prefix?: string;
+}
+
+/** A command waiting in a charger's replay queue. */
+export interface QueuedReplayCommand {
+  messageId: string;
+  method: string;
+  params: JsonValue;
+  /** How many replays of it have failed so far. */
+  attempts: number;
+  /**
+   * When it was queued, in milliseconds since the epoch. `null` for an entry
+   * written before the plugin stamped the time.
+   */
+  queuedAt: number | null;
+}
+
+function readQueuedCommand(entry: string): QueuedReplayCommand | null {
+  let parsed: JsonValue;
+  try {
+    parsed = JSON.parse(entry);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed[0] !== MessageType.CALL) return null;
+  const [, messageId, method, params, attempts, queuedAt] = parsed;
+  if (typeof messageId !== "string" || typeof method !== "string") return null;
+  return {
+    messageId,
+    method,
+    params: params ?? null,
+    attempts:
+      typeof attempts === "number" && Number.isFinite(attempts) ? attempts : 0,
+    queuedAt:
+      typeof queuedAt === "number" && Number.isFinite(queuedAt)
+        ? queuedAt
+        : null,
+  };
+}
+
+/**
+ * The commands {@link replayBufferPlugin} holds for a charger, oldest first:
+ * the order they will be replayed in. Reads at most `limit` entries, and
+ * leaves out an entry it cannot read.
+ */
+export async function readReplayQueue(
+  redis: Pick<ReplayQueueRedis, "lrange">,
+  identity: string,
+  options: ReplayQueueOptions & {
+    /** @default 1000 */
+    limit?: number;
+  } = {},
+): Promise<QueuedReplayCommand[]> {
+  const limit = options.limit ?? DEFAULT_READ_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1) return [];
+  const entries = await redis.lrange(
+    `${options.prefix ?? DEFAULT_PREFIX}${identity}`,
+    0,
+    limit - 1,
+  );
+  return entries
+    .map(readQueuedCommand)
+    .filter((command): command is QueuedReplayCommand => command !== null);
+}
+
+/**
+ * Removes one queued command, so it is never replayed. Resolves `false` when
+ * the command is no longer queued: it was replayed, discarded or removed.
+ */
+export async function removeReplayCommand(
+  redis: ReplayQueueRedis,
+  identity: string,
+  messageId: string,
+  options: ReplayQueueOptions = {},
+): Promise<boolean> {
+  const key = `${options.prefix ?? DEFAULT_PREFIX}${identity}`;
+  const entries = await redis.lrange(key, 0, LIST_END);
+  const entry = entries.find(
+    (candidate) => readQueuedCommand(candidate)?.messageId === messageId,
+  );
+  if (entry === undefined) return false;
+  return (await redis.lrem(key, 1, entry)) > 0;
 }

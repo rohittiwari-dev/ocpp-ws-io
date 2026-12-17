@@ -395,6 +395,8 @@ fastify.register(fastifyHttpProxy, {
 | `publicOrigin` | `string` | | The board's external origin behind a TLS-terminating reverse proxy |
 | `commandsEnabled` | `boolean` | `true` | `false` turns commands off for everyone, operators included |
 | `cluster` | `BoardClusterOptions` | | Lists the chargers of every node. See [See every node of a cluster](/docs/ocpp-ws-board#see-every-node-of-a-cluster) |
+| `alerts` | `BoardAlertOptions` | | Alert rules checked on the server, with webhooks. See [Alerts and webhooks](/docs/ocpp-ws-board#alerts-and-webhooks) |
+| `replayBuffer` | `{ redis: ReplayQueueRedis; prefix?: string }` | | The client and prefix given to `replayBufferPlugin`. The Command Center lists the commands queued for offline chargers. See [Commands waiting to replay](/docs/ocpp-ws-board#commands-waiting-to-replay) |
 
 ### Cluster Options
 
@@ -404,6 +406,26 @@ interface BoardClusterOptions {
   nodeName?: string;              // Default: `${hostname}:${pid}`; 1 to 256 characters, one per board
   heartbeatMs?: number;           // Default: 15000; at least 1000
   onError?: (error: Error) => void; // Default: console.warn; called once per other board using this nodeName
+}
+```
+
+### Alert Options
+
+```typescript
+interface BoardAlertOptions {
+  offline?: { afterMs: number };                    // at least 1000
+  errorRate?: { percent: number; windowMs?: number; minAnswers?: number }; // percent above 0, at most 100; Defaults: 300000, 20
+  authFailures?: { count: number; windowMs?: number }; // Default windowMs: 300000
+  webhooks?: BoardWebhookOptions[];                 // at most 16
+  evaluateEveryMs?: number;                         // Default: 30000; at least 1000
+  onError?: (error: Error) => void;                 // Default: console.warn; each failed webhook or check
+}
+
+interface BoardWebhookOptions {
+  url: string;                                      // http: or https:
+  secret?: string;                                  // signs each request (HMAC-SHA256)
+  events?: ("alert.fired" | "alert.resolved")[];    // Default: both
+  timeoutMs?: number;                               // Default: 5000; at most 60000
 }
 ```
 

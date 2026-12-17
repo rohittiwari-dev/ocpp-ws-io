@@ -62,6 +62,7 @@ import type {
   ConnectionRecord,
   JsonObject,
   JsonValue,
+  RemoteHistory,
   StoredMessage,
 } from "@/types";
 import type { CommandRecord } from "@/types/operations";
@@ -80,11 +81,20 @@ const DIRECTION_OPTIONS: Record<string, string> = {
   OUT: "Sent",
 };
 
+/** Where the charger page's messages came from, for a charger on another node. */
+function remoteHistoryText(history: RemoteHistory | undefined, shown: number) {
+  if (history?.status !== "answered")
+    return "That node's board did not answer, so its messages and meters are not shown here.";
+  if (shown < history.total)
+    return `Its messages and meters come from that node's board. The newest ${shown} of ${history.total} messages are shown, since one answer holds at most 1 MB.`;
+  return "Its messages and meters come from that node's board.";
+}
+
 export default function ConnectionPage() {
   const { identity = "" } = useParams();
   const [query, setQuery] = useSearchParams();
   const resource = useResource<
-    ConnectionRecord & { messages: StoredMessage[] }
+    ConnectionRecord & { messages: StoredMessage[]; history?: RemoteHistory }
   >(`/connections/${encodeURIComponent(identity)}`, 5000);
   const navigate = useNavigate();
   const canOperate = useCanOperate();
@@ -597,10 +607,10 @@ export default function ConnectionPage() {
 
       {connection?.remote && (
         <p className="remote-node-note" role="note">
-          Connected to node <strong>{connection.node}</strong>. Its messages,
-          meters and events are on that node's board. Commands and Disconnect
-          sent from here reach the charger through the cluster. Its records can
-          be removed only on that node's board.
+          Connected to node <strong>{connection.node}</strong>.{" "}
+          {remoteHistoryText(connection.history, connection.messages.length)}{" "}
+          Commands and Disconnect sent from here reach the charger through the
+          cluster. Its records can be removed only on that node's board.
         </p>
       )}
 

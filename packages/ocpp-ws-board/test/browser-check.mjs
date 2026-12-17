@@ -582,6 +582,181 @@ try {
   checks.push(
     "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
   );
+  await page.goto(`${fixture.url}/commands`);
+  const batchForm = page.locator("form.batch-composer");
+  await batchForm
+    .getByRole("button", { name: "Emergency message", exact: true })
+    .click();
+  const depotBox = batchForm
+    .getByRole("list", { name: "Chargers to send to" })
+    .getByRole("checkbox", { name: /Depot-21/ });
+  assert.equal(await depotBox.isChecked(), true);
+  assert.equal(
+    await batchForm.getByRole("checkbox", { name: /^ocpp1\.6/ }).isChecked(),
+    false,
+    "1.6 has no display messages",
+  );
+  await batchForm
+    .getByRole("checkbox", { name: /Safety Confirmation/ })
+    .check();
+  await batchForm
+    .getByRole("button", { name: /^Send to \d+ chargers$/ })
+    .click();
+  const batchRow = page
+    .getByRole("list", { name: "Batches" })
+    .locator("li.batch-row")
+    .filter({ hasText: "SetDisplayMessage" })
+    .first();
+  await batchRow.getByText("done", { exact: true }).waitFor();
+  await batchRow.getByRole("button", { expanded: false }).click();
+  const depotResult = page
+    .locator("li.batch-detail tr")
+    .filter({ hasText: "Depot-21" });
+  assert.match(
+    (await depotResult.innerText()).replace(/\s+/g, " "),
+    /Depot-21 edge-2 succeeded .*Accepted/,
+  );
+  assert.deepEqual(fixture.displays[0]?.message.priority, "AlwaysFront");
+  assert.equal(fixture.displays[0].message.id, 9001);
+  await page.screenshot({
+    path: new URL("commands-batch.png", directory).pathname.slice(1),
+    fullPage: true,
+  });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Batch: the emergency preset picks 2.0.1 and 2.1 chargers, the batch reaches Depot-21 on edge-2 through its node, and the display got an AlwaysFront message",
+  );
+  await page.goto(`${fixture.url}/settings`);
+  const shared = page.locator("form.shared-settings");
+  await shared.getByLabel("Workspace name").fill("North depots");
+  await shared.getByLabel("Default command timeout").selectOption("60000");
+  await shared.getByRole("radio", { name: "UTC" }).check();
+  await shared.getByRole("button", { name: "Save for everyone" }).click();
+  await page.getByText("Saved for everyone", { exact: true }).waitFor();
+  await page
+    .locator(".rail-header .brand-text")
+    .getByText("North depots")
+    .waitFor();
+  await page.goto(`${fixture.url}/connections`);
+  await page
+    .getByRole("button", { name: "Pin Riverside-02 for everyone", exact: true })
+    .click();
+  await page
+    .getByRole("button", {
+      name: "Unpin Riverside-02 for everyone",
+      exact: true,
+    })
+    .waitFor();
+  await page.goto(`${fixture.url}/connections?view=pinned`);
+  await page.getByRole("heading", { name: "Pinned for everyone" }).waitFor();
+  assert.deepEqual(
+    await page.locator("tbody tr .station-cell strong").allInnerTexts(),
+    ["Riverside-02"],
+  );
+  await page.goto(`${fixture.url}/commands`);
+  await page.locator(".timeout-pill-btn.active").getByText("60s").waitFor();
+  assert.match(
+    await page
+      .getByRole("list", { name: "Batches" })
+      .locator("li.batch-row")
+      .first()
+      .innerText(),
+    /UTC/,
+    "a page rendered right after loading uses the workspace time zone",
+  );
+  assert.match(
+    await page.locator("tbody tr").first().innerText(),
+    /UTC/,
+    "times show in UTC",
+  );
+  const sharedViewer = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+  });
+  sharedViewer.on("pageerror", (error) => errors.push(error.message));
+  await sharedViewer.goto(`${fixture.url}/settings`);
+  await sharedViewer.getByLabel("Username", { exact: true }).fill("viewer");
+  await sharedViewer.getByLabel("Password", { exact: true }).fill("viewer");
+  await sharedViewer
+    .getByRole("button", { name: "Sign in", exact: true })
+    .click();
+  await sharedViewer
+    .getByRole("link", { name: "Inspect Harbor-01", exact: true })
+    .waitFor();
+  await sharedViewer.goto(`${fixture.url}/settings`);
+  await sharedViewer
+    .getByRole("heading", { name: "Shared settings" })
+    .waitFor();
+  const viewerName = sharedViewer
+    .locator("form.shared-settings")
+    .getByLabel("Workspace name");
+  assert.equal(await viewerName.inputValue(), "North depots");
+  assert.equal(await viewerName.isDisabled(), true);
+  await sharedViewer.close();
+  await page.screenshot({
+    path: new URL("commands-utc.png", directory).pathname.slice(1),
+    fullPage: true,
+  });
+  const reset = await page.request.put(`${fixture.url}/api/workspace`, {
+    data: {
+      name: "OCPP WS IO",
+      commandTimeoutMs: 30000,
+      timeZone: "local",
+      pinnedChargers: [],
+    },
+  });
+  assert.equal(reset.status(), 200);
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Shared settings: an operator saves the name, timeout, UTC and a pinned charger for everyone; the sidebar, Chargers, Command Center and a viewer see them; viewers cannot edit",
+  );
+  await page.goto(`${fixture.url}/commands`);
+  const replay = page.getByRole("list", { name: "Queued commands" });
+  await replay.waitFor();
+  assert.deepEqual(
+    await replay.locator(".replay-charger-head a").allInnerTexts(),
+    ["Riverside-02", "Meridian-07"],
+  );
+  const riverside = page.getByRole("table", {
+    name: "Commands waiting for Riverside-02",
+  });
+  assert.deepEqual(
+    await riverside.locator("tbody td:first-child").allInnerTexts(),
+    ["UnlockConnector", "TriggerMessage"],
+  );
+  assert.match(
+    await riverside.locator("tbody tr").first().innerText(),
+    /"connectorId":1/,
+  );
+  await page
+    .getByRole("button", {
+      name: "Discard UnlockConnector for Riverside-02",
+      exact: true,
+    })
+    .click();
+  await page
+    .getByRole("button", { name: "Discard UnlockConnector", exact: true })
+    .click();
+  await page.waitForFunction(
+    () =>
+      [
+        ...document.querySelectorAll(
+          'table[aria-label="Commands waiting for Riverside-02"] tbody td:first-child',
+        ),
+      ]
+        .map((cell) => cell.textContent)
+        .join() === "TriggerMessage",
+  );
+  await page
+    .getByRole("heading", { name: "Waiting to replay" })
+    .scrollIntoViewIfNeeded();
+  await page.screenshot({
+    path: new URL("commands-replay.png", directory).pathname.slice(1),
+    fullPage: true,
+  });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Replay queue: the Command Center lists the commands queued for offline chargers, newest outage first, and an operator discards one after confirming",
+  );
   await page.goto(`${fixture.url}/connections`);
   await page.getByRole("columnheader", { name: "Node", exact: true }).waitFor();
   await page.getByLabel("Search chargers or IP address...").fill("Depot-21");
@@ -606,8 +781,20 @@ try {
   await page.goto(`${fixture.url}/connection/view/Depot-21`);
   assert.match(
     await page.getByRole("note").innerText(),
-    /Connected to node edge-2\./,
+    /Connected to node edge-2\. Its messages and meters come from that node's board\./,
   );
+  await page.getByRole("tab", { name: /Message Traffic/ }).click();
+  await page
+    .locator(".page-content")
+    .getByText("SetDisplayMessage", { exact: true })
+    .first()
+    .waitFor();
+  await page.goto(`${fixture.url}/connection/view/Depot-21?tab=meters`);
+  await page
+    .getByText(/No meter data yet\. The board of node edge-2 fills this tab/)
+    .waitFor();
+  await page.goto(`${fixture.url}/connection/view/Depot-21`);
+  await page.getByRole("note").waitFor();
   await page.screenshot({
     path: new URL("cluster-charger.png", directory).pathname.slice(1),
     clip: { x: 240, y: 0, width: 1200, height: 360 },
@@ -646,6 +833,75 @@ try {
     path: new URL("cluster-chargers.png", directory).pathname.slice(1),
     clip: { x: 240, y: 0, width: 1200, height: 520 },
   });
+  await waitUntil(async () => {
+    const graph = await (
+      await page.request.get(`${fixture.url}/api/cluster`)
+    ).json();
+    const edgeNode = graph.nodes.find((entry) => entry.node === "edge-2");
+    const depotEntry = edgeNode?.chargers.find(
+      (entry) => entry.identity === "Depot-21",
+    );
+    return (depotEntry?.activity.recentMessages ?? 0) >= 1;
+  });
+  await page.goto(`${fixture.url}/cluster`);
+  await page
+    .getByRole("heading", { name: "Cluster graph", exact: true })
+    .waitFor();
+  await page.locator('[data-cluster-node="core-1"]').waitFor();
+  await page.locator('[data-cluster-node="edge-2"]').waitFor();
+  await page.locator('[data-cluster-charger="Harbor-01"]').waitFor();
+  await page.locator('[data-cluster-charger="Depot-21"]').waitFor();
+  await page.locator('[data-roster-edge="core-1->edge-2"]').waitFor();
+  await page.locator('svg[data-motion="reduced"]').waitFor();
+  assert.equal(
+    await page
+      .locator('[data-charger-edge="Harbor-01"] .cluster-beam')
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "none",
+    "reduced motion renders static lines",
+  );
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.locator('svg[data-motion="animated"]').waitFor();
+  assert.equal(
+    await page
+      .locator('[data-charger-edge="Harbor-01"] .cluster-beam')
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "cluster-beam-flow",
+    "animated beams run when motion is allowed",
+  );
+  assert.equal(
+    await page
+      .locator('[data-roster-edge="core-1->edge-2"] .cluster-beam')
+      .evaluate((el) => getComputedStyle(el).animationName),
+    "cluster-beam-flow",
+    "roster channel animates between boards",
+  );
+  assert.equal(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+    true,
+    "cluster graph fits viewport width",
+  );
+  await page.screenshot({
+    path: new URL("cluster-graph.png", directory).pathname.slice(1),
+    fullPage: true,
+  });
+  await page.locator('[data-cluster-node="edge-2"]').click();
+  assert.equal(
+    await page.locator('[data-cluster-charger="Harbor-01"]').count(),
+    0,
+    "clicking a node focuses its chargers",
+  );
+  await page.getByRole("button", { name: /^All nodes/ }).click();
+  await page.locator('[data-cluster-charger="Harbor-01"]').waitFor();
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Cluster graph: draws every node, its chargers, charger-node traffic and roster links; animates beams and renders static lines under reduced motion",
+  );
+  await page.goto(`${fixture.url}/connections`);
+  await page.locator("tbody tr").filter({ hasText: "Depot-21" }).waitFor();
   const depotClosed = new Promise((resolve) =>
     fixture.depot.once("close", resolve),
   );
@@ -668,7 +924,7 @@ try {
   );
   console.log("check", checks.length + 1);
   checks.push(
-    "Cluster: a charger on another node is listed with its node, shows the node note, takes a command and a Disconnect from this board, and Settings names the nodes",
+    "Cluster: a charger on another node is listed with its node, shows the node note, its messages and meters from that node's board, takes a command and a Disconnect from this board, and Settings names the nodes",
   );
   await page.goto(`${fixture.url}/overview`);
   const overviewCommand = page.getByTitle("Send command to charger").first();
@@ -775,6 +1031,15 @@ try {
     viewer.getByRole("button", { name: "Load into composer" }),
     "Load into composer",
   );
+  await viewer
+    .getByRole("table", { name: "Commands waiting for Riverside-02" })
+    .waitFor();
+  await absent(
+    viewer.getByRole("button", {
+      name: "Discard TriggerMessage for Riverside-02",
+    }),
+    "Discard button on the replay queue",
+  );
   await viewer.screenshot({
     path: new URL("viewer-commands.png", directory).pathname.slice(1),
     fullPage: true,
@@ -792,6 +1057,57 @@ try {
   console.log("check", checks.length + 1);
   checks.push(
     "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger",
+  );
+  await fixture.client.close();
+  await waitUntil(async () =>
+    (
+      await (await page.request.get(`${fixture.url}/api/alerts`)).json()
+    ).open.some((alert) => alert.subject === "Harbor-01"),
+  );
+  await page.goto(`${fixture.url}/alerts`);
+  await page.getByRole("heading", { name: "Alerts", exact: true }).waitFor();
+  await page
+    .locator("tbody tr")
+    .filter({ hasText: "Harbor-01" })
+    .first()
+    .waitFor();
+  assert.match(
+    (
+      await page
+        .locator("tbody tr")
+        .filter({ hasText: "Harbor-01" })
+        .first()
+        .innerText()
+    ).replace(/\s+/g, " "),
+    /Charger offline Harbor-01 .* 1 s /,
+  );
+  await page
+    .getByRole("link", { name: /^Alerts/ })
+    .getByText("1")
+    .waitFor();
+  await page
+    .getByRole("button", { name: "Send test webhook", exact: true })
+    .click();
+  await page
+    .getByRole("list", { name: "Webhook test results" })
+    .getByText("answered 204", { exact: false })
+    .waitFor();
+  const fired = fixture.hook.received.find(
+    (entry) => entry.payload.type === "alert.fired",
+  );
+  assert.equal(fired?.payload.alert.subject, "Harbor-01");
+  assert.equal(fired.payload.node, "core-1");
+  assert.match(fired.headers["x-board-signature"], /^sha256=[0-9a-f]{64}$/);
+  assert.ok(
+    fixture.hook.received.some((entry) => entry.payload.type === "alert.test"),
+  );
+  await page.screenshot({
+    path: new URL("alerts.png", directory).pathname.slice(1),
+    fullPage: true,
+  });
+  console.log("check", checks.length + 1);
+  checks.push(
+    "Alerts: an offline charger is listed with its rule and threshold, the nav shows the count, a webhook got the signed alert, and the test webhook answers",
   );
   assert.deepEqual(errors, []);
   await writeFile(

@@ -10,6 +10,7 @@ import {
   IconUser,
 } from "@tabler/icons-react";
 import { useState } from "react";
+import { SharedSettings } from "@/components/shared-settings";
 import { useTheme } from "@/components/theme-provider";
 import {
   Export,
@@ -158,6 +159,8 @@ export default function SettingsPage() {
         />
       </PageHeading>
 
+      <SharedSettings canOperate={canOperate} />
+
       {/* ── Section 1: Visual Theme Studio ───────────────────────── */}
       <section className="settings-section">
         <div className="section-heading">
@@ -221,7 +224,7 @@ export default function SettingsPage() {
       <section className="settings-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconUser size={20} className="text-lavender" />
+            <IconUser size={20} />
             <h2>Current Operator Session</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -284,7 +287,7 @@ export default function SettingsPage() {
       <section className="settings-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconServer size={20} className="text-blue" />
+            <IconServer size={20} />
             <h2>Host Runtime & Environment</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -321,9 +324,7 @@ export default function SettingsPage() {
 
           <div className="workspace-env-card">
             <span className="env-label">Command Dispatch Engine</span>
-            <strong
-              className={`env-val ${server.data?.commandsEnabled ? "text-mint" : "text-yellow"}`}
-            >
+            <strong className="env-val">
               {server.data?.commandsEnabled
                 ? "Enabled"
                 : "Disabled (Read-only)"}
@@ -337,7 +338,7 @@ export default function SettingsPage() {
 
           <div className="workspace-env-card">
             <span className="env-label">Connected to this server</span>
-            <strong className="env-val text-teal">
+            <strong className="env-val">
               {plural(server.data?.stats?.connectedClients ?? 0, "charger")}
             </strong>
             <span className="env-sub text-muted-foreground">
@@ -373,7 +374,7 @@ export default function SettingsPage() {
       <section className="settings-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconDatabase size={20} className="text-mint" />
+            <IconDatabase size={20} />
             <h2>In-Memory Retention & Storage Policies</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -442,7 +443,7 @@ export default function SettingsPage() {
           </div>
 
           {cacheCleared && (
-            <div className="notice mt-3 text-mint flex items-center gap-1.5 text-xs">
+            <div className="notice mt-3 flex items-center gap-1.5 text-xs">
               <IconCheck size={14} /> Local workspace preferences reset
               successfully.
             </div>

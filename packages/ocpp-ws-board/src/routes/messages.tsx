@@ -481,14 +481,14 @@ export default function MessagesPage() {
         </div>
         <div className="messages-summary-item">
           <span className="summary-label">Inbound (IN)</span>
-          <strong className="summary-val text-blue">
+          <strong className="summary-val">
             <IconArrowDownLeft size={14} className="inline mr-1" />
             {stats.inbound}
           </strong>
         </div>
         <div className="messages-summary-item">
           <span className="summary-label">Outbound (OUT)</span>
-          <strong className="summary-val text-teal">
+          <strong className="summary-val">
             <IconArrowUpRight size={14} className="inline mr-1" />
             {stats.outbound}
           </strong>
@@ -496,7 +496,9 @@ export default function MessagesPage() {
         <div className="messages-summary-item">
           <span className="summary-label">Error frames</span>
           <strong
-            className={`summary-val ${stats.errorCount > 0 ? "text-rose" : "text-mint"}`}
+            className={
+              stats.errorCount > 0 ? "summary-val text-rose" : "summary-val"
+            }
           >
             {stats.errorCount} ({stats.errorRate}%)
           </strong>
@@ -965,8 +967,7 @@ export default function MessagesPage() {
                             >
                               {copiedKey === `${key}-req` ? (
                                 <>
-                                  <IconCheck size={12} className="text-mint" />{" "}
-                                  Copied
+                                  <IconCheck size={12} /> Copied
                                 </>
                               ) : (
                                 <>
@@ -1019,8 +1020,7 @@ export default function MessagesPage() {
                             >
                               {copiedKey === `${key}-res` ? (
                                 <>
-                                  <IconCheck size={12} className="text-mint" />{" "}
-                                  Copied
+                                  <IconCheck size={12} /> Copied
                                 </>
                               ) : (
                                 <>
@@ -1062,8 +1062,7 @@ export default function MessagesPage() {
                       >
                         {copiedKey === key ? (
                           <>
-                            <IconCheck size={12} className="text-mint" /> Copied
-                            Full Exchange
+                            <IconCheck size={12} /> Copied Full Exchange
                           </>
                         ) : (
                           <>
@@ -1201,7 +1200,7 @@ export default function MessagesPage() {
               <div key={item.identity} className="charger-activity-card">
                 <div className="charger-activity-card-header">
                   <div className="flex items-center gap-2">
-                    <IconPlug size={16} className="text-mint" />
+                    <IconPlug size={16} />
                     <Link
                       to={`/connection/view/${encodeURIComponent(item.identity)}`}
                       className="font-mono text-sm font-semibold hover:underline"
@@ -1219,20 +1218,18 @@ export default function MessagesPage() {
                   </div>
                   <div className="charger-metric-box">
                     <span className="metric-label">Inbound (IN)</span>
-                    <strong className="metric-num text-blue">
-                      {item.inbound}
-                    </strong>
+                    <strong className="metric-num">{item.inbound}</strong>
                   </div>
                   <div className="charger-metric-box">
                     <span className="metric-label">Outbound (OUT)</span>
-                    <strong className="metric-num text-teal">
-                      {item.outbound}
-                    </strong>
+                    <strong className="metric-num">{item.outbound}</strong>
                   </div>
                   <div className="charger-metric-box">
                     <span className="metric-label">Errors</span>
                     <strong
-                      className={`metric-num ${item.errors > 0 ? "text-rose" : "text-mint"}`}
+                      className={
+                        item.errors > 0 ? "metric-num text-rose" : "metric-num"
+                      }
                     >
                       {item.errors}
                     </strong>

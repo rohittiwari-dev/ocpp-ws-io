@@ -27,9 +27,11 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { useCanOperate } from "@/lib/auth";
-import { duration } from "@/lib/export";
+import { clock, duration } from "@/lib/export";
 import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord, OverviewStats } from "@/types";
+
+const MS_PER_SECOND = 1000;
 
 export default function OverviewPage() {
   const canOperate = useCanOperate();
@@ -108,7 +110,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconPlug size={16} className="text-mint" />
+              <IconPlug size={16} />
               <span>Online chargers</span>
             </div>
             <span
@@ -145,7 +147,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconActivity size={16} className="text-blue" />
+              <IconActivity size={16} />
               <span>Message throughput</span>
             </div>
             <span className="telemetry-kpi-tag">10s window</span>
@@ -176,7 +178,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconClock size={16} className="text-teal" />
+              <IconClock size={16} />
               <span>Average response</span>
             </div>
             <span
@@ -215,7 +217,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconServer size={16} className="text-lavender" />
+              <IconServer size={16} />
               <span>Board uptime</span>
             </div>
           </div>
@@ -227,7 +229,7 @@ export default function OverviewPage() {
           <div className="overview-kpi-card-footer">
             <span>
               {data
-                ? `Since ${new Date(Date.now() - data.uptimeSeconds * 1000).toLocaleTimeString()}`
+                ? `Since ${clock(Date.now() - data.uptimeSeconds * MS_PER_SECOND)}`
                 : "—"}
             </span>
             <Link to="/diagnostics?tab=system" className="overview-kpi-link">
@@ -242,9 +244,9 @@ export default function OverviewPage() {
         <Link to="/security" className="overview-domain-card">
           <div className="overview-domain-icon-box">
             {(data?.securityEventCount ?? 0) > 0 ? (
-              <IconShieldExclamation size={22} className="text-amber" />
+              <IconShieldExclamation size={22} />
             ) : (
-              <IconShieldCheck size={22} className="text-mint" />
+              <IconShieldCheck size={22} />
             )}
           </div>
           <div className="overview-domain-info">
@@ -267,7 +269,7 @@ export default function OverviewPage() {
             {(data?.errorCount ?? 0) > 0 ? (
               <IconAlertTriangle size={22} className="text-rose" />
             ) : (
-              <IconCircleCheck size={22} className="text-mint" />
+              <IconCircleCheck size={22} />
             )}
           </div>
           <div className="overview-domain-info">
@@ -285,7 +287,7 @@ export default function OverviewPage() {
 
         <Link to="/diagnostics?tab=system" className="overview-domain-card">
           <div className="overview-domain-icon-box">
-            <IconHistory size={22} className="text-blue" />
+            <IconHistory size={22} />
           </div>
           <div className="overview-domain-info">
             <div className="overview-domain-title-row">
@@ -317,7 +319,7 @@ export default function OverviewPage() {
       {allAttention.length === 0 ? (
         <div className="overview-nominal-card">
           <div className="overview-nominal-icon-box">
-            <IconCircleCheck size={28} className="text-mint" />
+            <IconCircleCheck size={28} />
           </div>
           <div className="overview-nominal-content">
             <h3>All chargers healthy & nominal</h3>

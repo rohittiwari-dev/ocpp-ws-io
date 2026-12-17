@@ -147,7 +147,7 @@ export default function IntegrationsPage() {
         <div className="integration-card">
           <div className="integration-card-header">
             <div className="integration-card-title-group">
-              <div className="integration-icon-box bg-blue/10 text-blue">
+              <div className="integration-icon-box">
                 <IconServer size={22} />
               </div>
               <div>
@@ -184,7 +184,7 @@ export default function IntegrationsPage() {
               </div>
               <div className="integration-metric-pill">
                 <span className="metric-label">Commands</span>
-                <strong className="metric-val text-mint">
+                <strong className="metric-val">
                   {server.data.commandsEnabled ? "Enabled" : "Read-only"}
                 </strong>
               </div>
@@ -244,7 +244,7 @@ export default function IntegrationsPage() {
             >
               {copiedKey === "server-stats" ? (
                 <>
-                  <IconCheck size={13} className="text-mint" /> Copied
+                  <IconCheck size={13} /> Copied
                 </>
               ) : (
                 <>
@@ -265,7 +265,7 @@ export default function IntegrationsPage() {
         <div className="integration-card">
           <div className="integration-card-header">
             <div className="integration-card-title-group">
-              <div className="integration-icon-box bg-teal/10 text-teal">
+              <div className="integration-icon-box">
                 <IconCpu size={22} />
               </div>
               <div>
@@ -363,7 +363,7 @@ export default function IntegrationsPage() {
                 >
                   {copiedKey === "adapter-metrics" ? (
                     <>
-                      <IconCheck size={13} className="text-mint" /> Copied
+                      <IconCheck size={13} /> Copied
                     </>
                   ) : (
                     <>
@@ -385,7 +385,7 @@ export default function IntegrationsPage() {
         <div className="integration-card">
           <div className="integration-card-header">
             <div className="integration-card-title-group">
-              <div className="integration-icon-box bg-mint/10 text-mint">
+              <div className="integration-icon-box">
                 <IconBolt size={22} />
               </div>
               <div>
@@ -409,7 +409,7 @@ export default function IntegrationsPage() {
           <div className="integration-metrics-strip">
             <div className="integration-metric-pill">
               <span className="metric-label">Managed sessions</span>
-              <strong className="metric-val text-mint">
+              <strong className="metric-val">
                 {smart.data?.sessions.length ?? 0}
               </strong>
             </div>
@@ -447,7 +447,7 @@ export default function IntegrationsPage() {
                           </span>
                         </td>
                         <td>
-                          <strong className="font-mono text-mint">
+                          <strong className="font-mono">
                             {s.allocatedKw ?? "—"} kW
                           </strong>
                         </td>
@@ -489,7 +489,7 @@ export default function IntegrationsPage() {
               >
                 {copiedKey === "smart-config" ? (
                   <>
-                    <IconCheck size={13} className="text-mint" /> Copied
+                    <IconCheck size={13} /> Copied
                   </>
                 ) : (
                   <>
@@ -518,7 +518,7 @@ export default function IntegrationsPage() {
         <div className="integration-card">
           <div className="integration-card-header">
             <div className="integration-card-title-group">
-              <div className="integration-icon-box bg-lavender/10 text-lavender">
+              <div className="integration-icon-box">
                 <IconRoute size={22} />
               </div>
               <div>
@@ -549,7 +549,11 @@ export default function IntegrationsPage() {
             <div className="integration-metric-pill">
               <span className="metric-label">Translation errors</span>
               <strong
-                className={`metric-val ${(proxy.data?.translationErrors ?? 0) > 0 ? "text-rose" : "text-mint"}`}
+                className={
+                  (proxy.data?.translationErrors ?? 0) > 0
+                    ? "metric-val text-rose"
+                    : "metric-val"
+                }
               >
                 {proxy.data?.translationErrors ?? 0}
               </strong>
@@ -587,7 +591,7 @@ export default function IntegrationsPage() {
               >
                 {copiedKey === "proxy-events" ? (
                   <>
-                    <IconCheck size={13} className="text-mint" /> Copied
+                    <IconCheck size={13} /> Copied
                   </>
                 ) : (
                   <>
@@ -638,7 +642,7 @@ export default function IntegrationsPage() {
         <div className="integration-snippet-card">
           <div className="snippet-card-header">
             <div className="flex items-center gap-2">
-              <IconCode size={16} className="text-blue" />
+              <IconCode size={16} />
               <strong>1. Attach OCPP Server Plugin</strong>
             </div>
             <button
@@ -650,7 +654,7 @@ export default function IntegrationsPage() {
             >
               {copiedKey === "snippet-plugin" ? (
                 <>
-                  <IconCheck size={12} className="text-mint" /> Copied
+                  <IconCheck size={12} /> Copied
                 </>
               ) : (
                 <>
@@ -665,7 +669,7 @@ export default function IntegrationsPage() {
         <div className="integration-snippet-card">
           <div className="snippet-card-header">
             <div className="flex items-center gap-2">
-              <IconCode size={16} className="text-mint" />
+              <IconCode size={16} />
               <strong>2. Connect Smart Charge Engine</strong>
             </div>
             <button
@@ -677,7 +681,7 @@ export default function IntegrationsPage() {
             >
               {copiedKey === "snippet-smart" ? (
                 <>
-                  <IconCheck size={12} className="text-mint" /> Copied
+                  <IconCheck size={12} /> Copied
                 </>
               ) : (
                 <>
@@ -692,7 +696,7 @@ export default function IntegrationsPage() {
         <div className="integration-snippet-card">
           <div className="snippet-card-header">
             <div className="flex items-center gap-2">
-              <IconCode size={16} className="text-lavender" />
+              <IconCode size={16} />
               <strong>3. Connect Protocol Proxy</strong>
             </div>
             <button
@@ -702,7 +706,7 @@ export default function IntegrationsPage() {
             >
               {copiedKey === "snippet-proxy" ? (
                 <>
-                  <IconCheck size={12} className="text-mint" /> Copied
+                  <IconCheck size={12} /> Copied
                 </>
               ) : (
                 <>

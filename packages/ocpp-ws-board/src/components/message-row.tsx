@@ -1,6 +1,7 @@
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { useState } from "react";
 import { DirectionBadge, TypeBadge } from "@/components/connection-badge";
+import { clock } from "@/lib/export";
 import { cn } from "@/lib/utils";
 import { Button } from "./ui/button";
 
@@ -24,7 +25,7 @@ interface MessageRowProps {
 
 export function MessageRow({ message: msg, className }: MessageRowProps) {
   const [expanded, setExpanded] = useState(false);
-  const time = new Date(msg.timestamp).toLocaleTimeString("en-US", {
+  const time = clock(msg.timestamp, {
     hour12: false,
     hour: "2-digit",
     minute: "2-digit",

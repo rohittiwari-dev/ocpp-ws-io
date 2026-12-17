@@ -134,9 +134,10 @@ export function ChargerMeters({ identity }: { identity: string }) {
   if (data.connectors.length === 0 && !data.station)
     return (
       <p className="meters-empty">
-        No meter data yet. The board fills this tab from the MeterValues,
-        StatusNotification, transaction and BootNotification messages it still
-        holds for this charger.
+        No meter data yet.{" "}
+        {data.node ? `The board of node ${data.node}` : "The board"} fills this
+        tab from the MeterValues, StatusNotification, transaction and
+        BootNotification messages it still holds for this charger.
       </p>
     );
 
@@ -157,6 +158,12 @@ export function ChargerMeters({ identity }: { identity: string }) {
               From {coverage.readings} meter readings in {coverage.messages}{" "}
               stored messages, {time(coverage.from)} to {time(coverage.to)}.
               Older messages have left the board's store.
+            </p>
+          )}
+          {data.node && (
+            <p className="meters-note">
+              Built by the board of node <strong>{data.node}</strong>, where
+              this charger is connected.
             </p>
           )}
         </div>

@@ -44,7 +44,7 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import { duration } from "@/lib/export";
+import { duration, inZone } from "@/lib/export";
 import { useSSELatest } from "@/lib/sse";
 import type { TelemetrySnapshot } from "@/types";
 
@@ -269,13 +269,16 @@ export default function TelemetryPage() {
   const bootDate = useMemo(() => {
     if (!snapshot) return "—";
     const bootTime = Date.now() - snapshot.uptimeSeconds * 1000;
-    return new Date(bootTime).toLocaleString([], {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-    });
+    return new Date(bootTime).toLocaleString(
+      [],
+      inZone({
+        month: "short",
+        day: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      }),
+    );
   }, [snapshot]);
 
   return (
@@ -335,7 +338,7 @@ export default function TelemetryPage() {
         >
           <div className="telemetry-kpi-card-header">
             <div className="telemetry-kpi-card-title">
-              <IconActivity size={16} className="text-blue" />
+              <IconActivity size={16} />
               <span>Throughput</span>
             </div>
             <span className="telemetry-kpi-tag">10s window</span>
@@ -365,7 +368,7 @@ export default function TelemetryPage() {
         >
           <div className="telemetry-kpi-card-header">
             <div className="telemetry-kpi-card-title">
-              <IconClock size={16} className="text-teal" />
+              <IconClock size={16} />
               <span>Response latency</span>
             </div>
             <span
@@ -431,7 +434,7 @@ export default function TelemetryPage() {
         >
           <div className="telemetry-kpi-card-header">
             <div className="telemetry-kpi-card-title">
-              <IconServer size={16} className="text-mint" />
+              <IconServer size={16} />
               <span>Online chargers</span>
             </div>
             <span className="telemetry-kpi-tag tag-mint">
@@ -692,7 +695,7 @@ export default function TelemetryPage() {
         <div className="telemetry-system-card">
           <div className="telemetry-system-card-header">
             <div className="telemetry-system-card-title">
-              <IconCpu size={18} className="text-teal" />
+              <IconCpu size={18} />
               <div>
                 <strong>Memory footprint</strong>
                 <p>Node.js heap & resident memory</p>
@@ -732,7 +735,7 @@ export default function TelemetryPage() {
         <div className="telemetry-system-card">
           <div className="telemetry-system-card-header">
             <div className="telemetry-system-card-title">
-              <IconServer size={18} className="text-mint" />
+              <IconServer size={18} />
               <div>
                 <strong>Socket concurrency</strong>
                 <p>WebSocket connections & capacity</p>
@@ -776,7 +779,7 @@ export default function TelemetryPage() {
         <div className="telemetry-system-card">
           <div className="telemetry-system-card-header">
             <div className="telemetry-system-card-title">
-              <IconClock size={18} className="text-blue" />
+              <IconClock size={18} />
               <div>
                 <strong>Server runtime</strong>
                 <p>Continuous uptime & stability</p>
@@ -939,8 +942,7 @@ export default function TelemetryPage() {
                         >
                           {copiedKey === sampleKey ? (
                             <>
-                              <IconCheck size={13} className="text-mint" />{" "}
-                              Copied
+                              <IconCheck size={13} /> Copied
                             </>
                           ) : (
                             <>
@@ -960,7 +962,7 @@ export default function TelemetryPage() {
                           <div className="telemetry-sample-expanded-card m-0! mt-2!">
                             <div className="telemetry-sample-expanded-header">
                               <div className="flex items-center gap-2">
-                                <IconSparkles size={16} className="text-blue" />
+                                <IconSparkles size={16} />
                                 <strong>
                                   Snapshot payload — {sample.time}
                                 </strong>
@@ -974,11 +976,7 @@ export default function TelemetryPage() {
                               >
                                 {copiedKey === `full-${sampleKey}` ? (
                                   <>
-                                    <IconCheck
-                                      size={13}
-                                      className="text-mint"
-                                    />{" "}
-                                    Copied JSON
+                                    <IconCheck size={13} /> Copied JSON
                                   </>
                                 ) : (
                                   <>

@@ -47,6 +47,7 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { api } from "@/lib/api";
 import { useCanOperate } from "@/lib/auth";
 import { readPrefill } from "@/lib/command-prefill";
@@ -61,6 +62,8 @@ import type {
   ServerInfo,
 } from "@/types/operations";
 import { COMMAND_PRESETS } from "@/types/presets";
+import { CommandBatches } from "./command-batch";
+import { ReplayQueuePanel } from "./replay-queue";
 
 const TIMEOUT_OPTIONS = [
   { label: "10s", value: 10000 },
@@ -176,7 +179,9 @@ export default function CommandsPage() {
       ? JSON.stringify(prefill.params, null, 2)
       : '{\n  "requestedMessage": "Heartbeat"\n}',
   );
-  const [timeout, setTimeoutMs] = useState(30000);
+  const workspace = useWorkspace().settings;
+  const [chosenTimeout, setTimeoutMs] = useState<number | null>(null);
+  const timeout = chosenTimeout ?? workspace.commandTimeoutMs;
   const [description, setDescription] = useState(
     prefill
       ? `Prefilled from the ${prefill.method} sent to ${prefill.identity} at ${time(prefill.sentAt)}. Check it before sending.`
@@ -676,7 +681,7 @@ export default function CommandsPage() {
                         onClick={handleCopyPayload}
                       >
                         {copiedPayload ? (
-                          <IconCheck size={13} className="text-mint" />
+                          <IconCheck size={13} />
                         ) : (
                           <IconCopy size={13} />
                         )}
@@ -820,7 +825,7 @@ export default function CommandsPage() {
                     onClick={handleCopyResponse}
                   >
                     {copiedResponse ? (
-                      <IconCheck size={14} className="text-mint" />
+                      <IconCheck size={14} />
                     ) : (
                       <IconCopy size={14} />
                     )}
@@ -939,6 +944,18 @@ export default function CommandsPage() {
           </div>
         </div>
       )}
+
+      <CommandBatches
+        chargers={onlineChargers}
+        canOperate={canOperate}
+        commandsEnabled={server.data?.commandsEnabled ?? false}
+        defaultTimeoutMs={workspace.commandTimeoutMs}
+      />
+
+      <ReplayQueuePanel
+        canOperate={canOperate}
+        commandsEnabled={server.data?.commandsEnabled ?? false}
+      />
 
       {/* Command History Section */}
       <div className="section-heading" style={{ marginTop: "16px" }}>
@@ -1105,7 +1122,7 @@ export default function CommandsPage() {
                               onClick={() => handleCopyHistory(entry)}
                             >
                               {copiedHistoryId === entry.id ? (
-                                <IconCheck size={16} className="text-mint" />
+                                <IconCheck size={16} />
                               ) : (
                                 <IconCopy size={16} />
                               )}
@@ -1214,9 +1231,7 @@ export default function CommandsPage() {
                                   </span>
                                 </div>
                                 <div className="message-header-time muted">
-                                  <span>
-                                    {new Date(entry.timestamp).toLocaleString()}
-                                  </span>
+                                  <span>{time(entry.timestamp)}</span>
                                 </div>
                               </div>
 
@@ -1246,10 +1261,7 @@ export default function CommandsPage() {
                                   >
                                     {copiedHistoryId === entry.id ? (
                                       <>
-                                        <IconCheck
-                                          size={14}
-                                          className="text-mint"
-                                        />
+                                        <IconCheck size={14} />
                                         <span>Copied JSON</span>
                                       </>
                                     ) : (

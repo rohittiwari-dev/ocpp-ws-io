@@ -6,6 +6,9 @@ import type {
   ValidationIssue,
 } from "ocpp-ws-io";
 import type {
+  AlertRecord,
+  AlertRule,
+  BoardAlertEvent,
   BoardRetentionLimits,
   BoardUser,
   ClusterInfo,
@@ -57,6 +60,78 @@ export interface CommandRecord extends CommandRequest {
   durationMs?: number;
   operator: string;
 }
+/** What `POST /api/commands/batch` takes. */
+export interface CommandBatchRequest {
+  /** At most 1000. A repeated identity is sent once. */
+  identities: string[];
+  method: string;
+  params: JsonObject;
+  /** The protocols the payload fits. A charger on another protocol is skipped. */
+  protocols: string[];
+  timeoutMs: number;
+}
+
+/** One charger's part of a batch. */
+export interface BatchTarget {
+  identity: string;
+  /** The charger's protocol when the batch started, or null when it was not connected. */
+  protocol: string | null;
+  /** The node holding the charger, for a charger on another node. */
+  node?: string;
+  status: "queued" | "pending" | "succeeded" | "failed" | "skipped" | "stopped";
+  result?: JsonValue;
+  /** Why it failed or was skipped. */
+  error?: string;
+  durationMs?: number;
+}
+
+/** One command sent to many chargers. `GET /api/commands/batches` lists the newest 20. */
+export interface CommandBatch extends Omit<CommandBatchRequest, "identities"> {
+  id: string;
+  timestamp: string;
+  operator: string;
+  /** `stopped` when an operator stopped it, or the board closed or restarted while it ran. */
+  status: "running" | "done" | "stopped";
+  finishedAt?: string;
+  targets: BatchTarget[];
+}
+
+export interface AlertRuleInfo {
+  rule: AlertRule;
+  threshold: number;
+  unit: AlertRecord["unit"];
+  windowMs?: number;
+  minAnswers?: number;
+}
+
+/** `GET /api/alerts`. Webhooks are listed by origin only. */
+export interface AlertsInfo {
+  configured: boolean;
+  evaluateEveryMs: number | null;
+  rules: AlertRuleInfo[];
+  webhooks: { origin: string; events: BoardAlertEvent[] }[];
+  /** Open alerts, newest first. */
+  open: AlertRecord[];
+  /** Resolved alerts, newest first: the last 200. */
+  resolved: AlertRecord[];
+}
+
+/** What a webhook receives. `alert.test` comes from the Alerts page. */
+export interface BoardWebhookPayload {
+  type: BoardAlertEvent | "alert.test";
+  sentAt: string;
+  /** This board's cluster node name, or null without `cluster`. */
+  node: string | null;
+  alert: AlertRecord | null;
+}
+
+export interface WebhookTestResult {
+  origin: string;
+  ok: boolean;
+  status?: number;
+  error?: string;
+}
+
 export interface ServerInfo {
   attached: boolean;
   state: string;

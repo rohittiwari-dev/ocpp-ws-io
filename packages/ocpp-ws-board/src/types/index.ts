@@ -1,4 +1,5 @@
 import type { EventAdapterInterface } from "ocpp-ws-io";
+import type { ReplayQueueRedis } from "ocpp-ws-io/plugins";
 export type JsonValue =
   string | number | boolean | null | JsonValue[] | JsonObject;
 export interface JsonObject {
@@ -77,6 +78,76 @@ export interface BoardOptions {
    * their node, and sends commands to them through `server.sendToClient`.
    */
   cluster?: BoardClusterOptions;
+  /**
+   * Alert rules, checked on the server on a timer, with webhooks for each
+   * alert that fires or resolves. They run whether or not anyone has the board
+   * open. Each board alerts only for the chargers connected to its own node.
+   */
+  alerts?: BoardAlertOptions;
+  /**
+   * The Redis client and prefix given to `replayBufferPlugin`. With it, the
+   * Command Center lists the commands queued for offline chargers, and an
+   * operator can discard one so it is never sent.
+   */
+  replayBuffer?: BoardReplayOptions;
+}
+
+/** A webhook event: an alert fired, or an open alert resolved. */
+export type BoardAlertEvent = "alert.fired" | "alert.resolved";
+
+export interface BoardWebhookOptions {
+  /** An `http:` or `https:` URL. The board shows only its origin. */
+  url: string;
+  /**
+   * Signs each request: `X-Board-Signature: sha256=<hex>`, an HMAC-SHA256 of
+   * `<X-Board-Timestamp>.<body>` with this secret.
+   */
+  secret?: string;
+  /** The events to send. Default: both. */
+  events?: BoardAlertEvent[];
+  /** How long to wait for an answer, in milliseconds. Default: 5000; at most 60000. */
+  timeoutMs?: number;
+}
+
+export interface BoardAlertOptions {
+  /** A charger on this node stays offline `afterMs` milliseconds (at least 1000). */
+  offline?: { afterMs: number };
+  /**
+   * At least `percent` of a charger's answers within `windowMs` are errors
+   * (CALLERROR or CALLRESULTERROR, either direction), once it has at least
+   * `minAnswers` answers. Defaults: `windowMs` 300000, `minAnswers` 20.
+   */
+  errorRate?: { percent: number; windowMs?: number; minAnswers?: number };
+  /**
+   * At least `count` charger authentication failures (`AUTH_FAILED`) across
+   * the node within `windowMs`. Default `windowMs`: 300000.
+   */
+  authFailures?: { count: number; windowMs?: number };
+  /** Up to 16 webhooks, each sent every event it asks for. */
+  webhooks?: BoardWebhookOptions[];
+  /** How often the rules are checked, in milliseconds. Default: 30000; at least 1000. */
+  evaluateEveryMs?: number;
+  /** Called with each failed webhook and failed check. Default: `console.warn`. */
+  onError?: (error: Error) => void;
+}
+
+export type AlertRule = "offline" | "errorRate" | "authFailures";
+
+export interface AlertRecord {
+  id: string;
+  rule: AlertRule;
+  /** The charger's identity, or `"node"` for `authFailures`. */
+  subject: string;
+  severity: "warning" | "critical";
+  message: string;
+  /** The latest measured value, in `unit`. */
+  value: number;
+  /** The value at which the rule fires, in `unit`. */
+  threshold: number;
+  unit: "ms" | "percent" | "count";
+  firedAt: string;
+  /** Set once the alert resolved. */
+  resolvedAt?: string;
 }
 
 export interface BoardClusterOptions {
@@ -128,6 +199,69 @@ export interface ClusterInfo {
   duplicateNodeName: boolean;
   /** The other boards it hears from. */
   nodes: ClusterNode[];
+}
+
+/** Message activity observed for a charger in the graph's activity window. */
+export interface ChargerActivity {
+  /** Messages for this charger in the recent window. */
+  recentMessages: number;
+  /** Inbound messages (charger to server) in the recent window. */
+  inbound: number;
+  /** Outbound messages (server to charger) in the recent window. */
+  outbound: number;
+  /** Error frames (CALLERROR or CALLRESULTERROR) in the recent window. */
+  errors: number;
+  /** Total messages seen for this charger since start or in the scanned store slice. */
+  totalMessages: number;
+  /** ISO timestamp of the newest message, or null when none. */
+  lastMessageAt: string | null;
+}
+
+/** One online charger attached to a node in the cluster graph. */
+export interface ClusterGraphCharger {
+  identity: string;
+  protocol: string;
+  securityProfile: number;
+  connectedAt: string;
+  remote: boolean;
+  activity: ChargerActivity;
+}
+
+/** One board/server node in the cluster graph, with its connected chargers. */
+export interface ClusterGraphNode {
+  node: string;
+  local: boolean;
+  listening: boolean;
+  duplicateNodeName: boolean;
+  lastSeen: string;
+  /** Sum of recentMessages across online chargers connected to this node. */
+  recentMessages: number;
+  /** Roster messages sent or received on this node's roster link. */
+  rosterMessages: number;
+  chargers: ClusterGraphCharger[];
+}
+
+/** Roster-channel traffic between this board and a peer board. */
+export interface ClusterRosterLink {
+  from: string;
+  to: string;
+  recentMessages: number;
+  receivedTotal: number;
+  sentTotal: number;
+  lastSeen: string;
+  lastType: string | null;
+}
+
+/** Nodes, connected chargers and message activity for `GET /api/cluster`. */
+export interface ClusterGraph {
+  clustered: boolean;
+  localNode: string;
+  windowMs: number;
+  generatedAt: string;
+  nodes: ClusterGraphNode[];
+  rosterLinks: ClusterRosterLink[];
+  /** Offline or evicted chargers known to this board's store. */
+  offlineChargers: number;
 }
 
 export type BoardAuthConfig =
@@ -210,6 +344,62 @@ export interface ConnectionRecord {
    * node's board stores its messages, meters and events.
    */
   remote?: boolean;
+}
+
+/** Where `replayBufferPlugin` keeps its queues. */
+export interface BoardReplayOptions {
+  /** A client with `lrange` and `lrem`. The plugin's own client has both. */
+  redis: ReplayQueueRedis;
+  /**
+   * The plugin's `prefix`.
+   * @default "ocpp:replay:"
+   */
+  prefix?: string;
+}
+
+/** A command waiting in a charger's replay queue. */
+export interface ReplayCommand {
+  messageId: string;
+  method: string;
+  params: JsonValue;
+  /** How many replays of it have failed. */
+  attempts: number;
+  /** When it was queued. `null` for an entry queued before the plugin stamped the time. */
+  queuedAt: string | null;
+}
+
+/** The queued commands of one charger, oldest first. */
+export interface ReplayQueue {
+  identity: string;
+  status: ConnectionRecord["status"];
+  commands: ReplayCommand[];
+}
+
+/** What `GET /api/replay-queue` returns. */
+export interface ReplayQueueReport {
+  /** False without the `replayBuffer` option. */
+  enabled: boolean;
+  /** The offline chargers that have queued commands. */
+  queues: ReplayQueue[];
+  /** How many offline chargers were checked, at most 200. */
+  checked: number;
+  /** True when more chargers are offline than the board checks. */
+  limited: boolean;
+  /** Set when the board could not read Redis. */
+  error?: string;
+}
+
+/**
+ * With `cluster`: where the messages of a charger on another node came from.
+ * The board asks the board of that node, over the cluster adapter.
+ */
+export interface RemoteHistory {
+  /** The node whose board was asked. */
+  node: string;
+  /** `"unanswered"` when that board did not answer within 3 seconds. */
+  status: "answered" | "unanswered";
+  /** How many of the newest 100 messages that board holds. `messages` shows those that fit in 1 MB. */
+  total: number;
 }
 
 // ─── Stored Message ───────────────────────────────────────────────
@@ -528,6 +718,8 @@ export interface ChargerMeters {
   sessions: ChargingSession[];
   /** The last 24 hours, in the viewer's local hours. */
   heatmap: EnergyHeatmap;
+  /** With `cluster`: the node whose board built these figures, for a charger connected to another node. */
+  node?: string;
   /** What the figures are built from: the stored messages for this charger. */
   coverage: {
     messages: number;
@@ -625,4 +817,29 @@ export interface BoardStorageAdapter {
     | Promise<Array<TelemetrySnapshot & { time: string }>>
     | Array<TelemetrySnapshot & { time: string }>;
   getOverview(): Promise<OverviewStats> | OverviewStats;
+
+  // Workspace settings
+  /**
+   * Optional, with `setWorkspace`. Reads the shared workspace settings, or
+   * null before they are first saved. Without both, the board keeps them in
+   * memory and in the `persist` snapshot of its own store.
+   */
+  getWorkspace?(): Promise<WorkspaceSettings | null>;
+  /** Optional, with `getWorkspace`. Saves the shared workspace settings. */
+  setWorkspace?(settings: WorkspaceSettings): Promise<void>;
+}
+
+/**
+ * Settings an operator sets for everyone who uses the board.
+ * `GET /api/workspace` reads them and `PUT /api/workspace` replaces them.
+ */
+export interface WorkspaceSettings {
+  /** Shown at the top of the sidebar. 1 to 60 characters. */
+  name: string;
+  /** The Command Center's starting timeout, from 1000 to 120000 ms. */
+  commandTimeoutMs: number;
+  /** Times show in each browser's time zone, or in UTC. */
+  timeZone: "local" | "utc";
+  /** Chargers pinned for everyone, at most 50. */
+  pinnedChargers: string[];
 }

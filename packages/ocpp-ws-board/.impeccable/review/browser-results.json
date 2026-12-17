@@ -15,10 +15,15 @@
     "Light theme, 390px station and command layouts, mobile navigation",
     "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s",
     "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
-    "Cluster: a charger on another node is listed with its node, shows the node note, takes a command and a Disconnect from this board, and Settings names the nodes",
-    "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger"
+    "Batch: the emergency preset picks 2.0.1 and 2.1 chargers, the batch reaches Depot-21 on edge-2 through its node, and the display got an AlwaysFront message",
+    "Shared settings: an operator saves the name, timeout, UTC and a pinned charger for everyone; the sidebar, Chargers, Command Center and a viewer see them; viewers cannot edit",
+    "Replay queue: the Command Center lists the commands queued for offline chargers, newest outage first, and an operator discards one after confirming",
+    "Cluster graph: draws every node, its chargers, charger-node traffic and roster links; animates beams and renders static lines under reduced motion",
+    "Cluster: a charger on another node is listed with its node, shows the node note, its messages and meters from that node's board, takes a command and a Disconnect from this board, and Settings names the nodes",
+    "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger",
+    "Alerts: an offline charger is listed with its rule and threshold, the nav shows the count, a webhook got the signed alert, and the test webhook answers"
   ],
   "pageErrors": [],
   "fixture": "Synthetic station records; real core RPC client and authenticated board HTTP adapter",
-  "timestamp": "2026-12-16T13:54:25.588Z"
+  "timestamp": "2026-12-17T17:44:15.271Z"
 }

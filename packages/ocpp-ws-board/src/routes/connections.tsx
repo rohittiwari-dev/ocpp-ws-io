@@ -2,6 +2,7 @@ import {
   IconArrowUpRight,
   IconDotsVertical,
   IconMessage,
+  IconPin,
   IconPlug,
   IconPower,
   IconRoute,
@@ -39,9 +40,10 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { saveWorkspace, useWorkspace } from "@/hooks/use-workspace";
 import { api } from "@/lib/api";
 import { useCanOperate } from "@/lib/auth";
-import { time } from "@/lib/export";
+import { clock, time } from "@/lib/export";
 import { CHARGER_COLUMNS } from "@/lib/tabular";
 import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord } from "@/types";
@@ -57,6 +59,12 @@ const SORT_OPTIONS: Record<string, string> = {
   newest: "Newest first",
   name: "Charger name",
   errors: "Most errors",
+};
+
+const VIEW_TITLES: Record<string, string> = {
+  favorites: "Starred chargers",
+  pinned: "Pinned for everyone",
+  attention: "Needs attention",
 };
 
 export default function ConnectionsPage() {
@@ -81,12 +89,15 @@ export default function ConnectionsPage() {
   const status = query.get("status") ?? "";
   const protocol = query.get("protocol") ?? "";
   const view = query.get("view") ?? "all";
+  const workspace = useWorkspace().settings;
+  const pinned = workspace.pinnedChargers;
   const stations = (resource.data ?? [])
     .filter(
       (station) =>
         (!status || station.status === status) &&
         (!protocol || station.protocol === protocol) &&
         (view !== "favorites" || favorites.includes(station.identity)) &&
+        (view !== "pinned" || pinned.includes(station.identity)) &&
         (view !== "attention" ||
           station.errorCount ||
           station.status === "evicted") &&
@@ -126,6 +137,20 @@ export default function ConnectionsPage() {
     type: "success" | "error";
     message: string;
   } | null>(null);
+  const togglePin = async (identity: string) => {
+    const next = pinned.includes(identity)
+      ? pinned.filter((id) => id !== identity)
+      : [...pinned, identity];
+    try {
+      await saveWorkspace({ ...workspace, pinnedChargers: next });
+    } catch (failure) {
+      setActionFeedback({
+        type: "error",
+        message:
+          failure instanceof Error ? failure.message : "The pin was not saved.",
+      });
+    }
+  };
   const star = (identity: string) => {
     const next = favorites.includes(identity)
       ? favorites.filter((id) => id !== identity)
@@ -198,19 +223,17 @@ export default function ConnectionsPage() {
   return (
     <>
       <PageHeading
-        title={
-          view === "favorites"
-            ? "Starred chargers"
-            : view === "attention"
-              ? "Needs attention"
-              : "All chargers"
-        }
+        title={VIEW_TITLES[view] ?? "All chargers"}
         description="Your charging network, one charger at a time."
       >
         <div className="segmented min-w-max">
           <Link
             to="/connections"
-            className={view !== "favorites" ? "active min-w-max" : "min-w-max"}
+            className={
+              VIEW_TITLES[view] && view !== "attention"
+                ? "min-w-max"
+                : "active min-w-max"
+            }
           >
             All chargers
           </Link>
@@ -219,6 +242,12 @@ export default function ConnectionsPage() {
             className={view === "favorites" ? "active" : ""}
           >
             Starred
+          </Link>
+          <Link
+            to="/connections?view=pinned"
+            className={view === "pinned" ? "active" : ""}
+          >
+            Pinned
           </Link>
         </div>
         {canOperate && (
@@ -258,7 +287,7 @@ export default function ConnectionsPage() {
           </span>
           <span className="summary-divider" />
           <span>
-            Updated {resource.updatedAt?.toLocaleTimeString() ?? "\u2014"}
+            Updated {resource.updatedAt ? clock(resource.updatedAt) : "\u2014"}
           </span>
         </div>
         {recentStations.length > 0 && (
@@ -504,21 +533,46 @@ export default function ConnectionsPage() {
                     }}
                   >
                     <td onClick={(event) => event.stopPropagation()}>
-                      <button
-                        className={`star-button ${favorites.includes(station.identity) ? "is-starred" : ""}`}
-                        aria-label={`${favorites.includes(station.identity) ? "Unstar" : "Star"} ${station.identity}`}
-                        aria-pressed={favorites.includes(station.identity)}
-                        onClick={() => star(station.identity)}
-                      >
-                        <IconStar
-                          size={17}
-                          fill={
-                            favorites.includes(station.identity)
-                              ? "currentColor"
-                              : "none"
-                          }
-                        />
-                      </button>
+                      <div className="row-marks">
+                        <button
+                          className={`star-button ${favorites.includes(station.identity) ? "is-starred" : ""}`}
+                          aria-label={`${favorites.includes(station.identity) ? "Unstar" : "Star"} ${station.identity}`}
+                          aria-pressed={favorites.includes(station.identity)}
+                          onClick={() => star(station.identity)}
+                        >
+                          <IconStar
+                            size={17}
+                            fill={
+                              favorites.includes(station.identity)
+                                ? "currentColor"
+                                : "none"
+                            }
+                          />
+                        </button>
+                        {canOperate ? (
+                          <button
+                            type="button"
+                            className={`star-button pin-button ${pinned.includes(station.identity) ? "is-pinned" : ""}`}
+                            aria-label={`${pinned.includes(station.identity) ? "Unpin" : "Pin"} ${station.identity} for everyone`}
+                            aria-pressed={pinned.includes(station.identity)}
+                            onClick={() => void togglePin(station.identity)}
+                          >
+                            <IconPin size={16} />
+                          </button>
+                        ) : (
+                          pinned.includes(station.identity) && (
+                            <span
+                              className="star-button pin-button is-pinned"
+                              title="Pinned for everyone"
+                            >
+                              <IconPin
+                                size={16}
+                                aria-label="Pinned for everyone"
+                              />
+                            </span>
+                          )
+                        )}
+                      </div>
                     </td>
                     <td>
                       <Link

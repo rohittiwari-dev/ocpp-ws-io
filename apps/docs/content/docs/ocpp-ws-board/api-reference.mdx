@@ -133,13 +133,21 @@ Every charger the board knows, online or not. With `cluster`, the list also hold
 | `securityProfile` | The OCPP security profile it connected with, 0 to 3 |
 | `errorCount` | Errors recorded for it |
 | `node` | With `cluster`: the node it is connected to, or last connected to |
-| `remote` | With `cluster`: `true` when it is connected to another node. That node's board holds its messages, meters and events |
+| `remote` | With `cluster`: `true` when it is connected to another node. That node's board holds its messages, meters and events. The detail and meters routes ask that board for them |
 
 ---
 
 ### GET `/api/connections/:identity`
 
 One charger's record, as in the list above, with its newest 100 messages in `messages`. A charger the board does not know gets 404.
+
+With `cluster`, for a charger connected to another node, the board asks that node's board for the messages and the charger's `sessionData`, and adds `history`:
+
+| Field | Meaning |
+| --- | --- |
+| `history.node` | The node whose board was asked |
+| `history.status` | `"answered"`, or `"unanswered"` when that board did not answer within 3 seconds or its answer had the wrong shape. `messages` is then empty |
+| `history.total` | How many of the newest 100 messages that board holds. `messages` holds the newest of them that fit in 1 MB |
 
 **Response:**
 ```json
@@ -211,6 +219,8 @@ The board reads values as follows:
 - `SignedData` samples are skipped.
 - Power, current, voltage and EV charge are `null` once the connector's newest reading is more than an hour old. `energyKwh` keeps the register's last value.
 - When the energy register goes backwards, for example after a meter reset, the board counts no energy between those two readings.
+
+With `cluster`, for a charger connected to another node, the board asks that node's board for the report and adds `node`, the name of that node. When that board does not answer within 3 seconds, or its answer has the wrong shape, the route answers 504 with an `error` naming the node.
 
 The report covers only the messages still in the board's store. The default store keeps the newest 10,000 messages across all chargers, so a busy fleet holds less history per charger. An `offset` outside -840 to 840, or one that is not a whole number, gets 400.
 
@@ -597,6 +607,20 @@ The counters are the ones `RedisAdapter.metrics()` reports. Another adapter's ke
 
 ---
 
+### GET `/api/cluster`
+
+Nodes, connected chargers, and message activity for the Cluster Graph page. Works in both single-node and clustered deployments.
+
+**Response:**
+- `clustered`: `true` when the `cluster` option is set, `false` otherwise.
+- `localNode`: this board's node name (`"local"` without `cluster`).
+- `windowMs`: the recent activity window in milliseconds (`60000`).
+- `nodes`: array of nodes (`{ node, local, listening, duplicateNodeName, lastSeen, recentMessages, rosterMessages, chargers }`). Each online charger carries `activity`: `{ recentMessages, inbound, outbound, errors, totalMessages, lastMessageAt }`. Peer boards share their chargers' activity in roster announcements.
+- `rosterLinks`: board-to-board links on `ocpp-ws-board:roster`, each `{ from, to, recentMessages, receivedTotal, sentTotal, lastSeen, lastType }`.
+- `offlineChargers`: number of offline or evicted chargers in this board's local store.
+
+---
+
 ### GET `/api/commands`
 
 The last 200 commands sent from the board, newest first, with their status (`pending`, `succeeded` or `failed`), result or error, duration and operator.
@@ -661,6 +685,188 @@ The fields a call requires, with placeholder values: the first enum value, the m
 ```
 
 `known` is false, with `{}`, when there is no built-in schema. Each template passes the schema it comes from.
+
+### POST `/api/commands/batch`
+
+Sends one command to many chargers, ten at a time, on every node. Operators only. It answers `202` with the batch as it starts, before any charger has answered.
+
+**Request:**
+```json
+{
+  "identities": ["CP-001", "CP-002"],
+  "method": "SetDisplayMessage",
+  "params": { "message": { "id": 9001, "priority": "AlwaysFront", "message": { "format": "UTF8", "content": "This charger is temporarily unavailable." } } },
+  "protocols": ["ocpp2.0.1", "ocpp2.1"],
+  "timeoutMs": 30000
+}
+```
+
+- `identities` holds 1 to 1000 identities. A repeated identity is sent once.
+- A charger that is not connected, or uses a protocol not in `protocols`, is skipped.
+- `timeoutMs` applies to each charger, from 1000 to 120000.
+- Answers `400` for a request that breaks these rules, `403` when commands are disabled, `409` while another batch runs, and `503` when the board is not attached to a server.
+
+### GET `/api/commands/batches`
+
+The newest 20 batches, newest first. Viewers can read it.
+
+```json
+[
+  {
+    "id": "5b0e…",
+    "timestamp": "2026-12-16T10:00:00.000Z",
+    "operator": "Operator",
+    "method": "SetDisplayMessage",
+    "params": { "…": "…" },
+    "protocols": ["ocpp2.0.1", "ocpp2.1"],
+    "timeoutMs": 30000,
+    "status": "done",
+    "finishedAt": "2026-12-16T10:00:02.000Z",
+    "targets": [
+      { "identity": "CP-001", "protocol": "ocpp2.0.1", "status": "succeeded", "result": { "status": "Accepted" }, "durationMs": 41 },
+      { "identity": "CP-002", "protocol": "ocpp2.0.1", "node": "core-2", "status": "failed", "error": "…", "durationMs": 30000 },
+      { "identity": "CP-003", "protocol": "ocpp1.6", "status": "skipped", "error": "Uses ocpp1.6" }
+    ]
+  }
+]
+```
+
+- `status` is `running`, `done` or `stopped`.
+- Each target's `status` is `queued`, `pending`, `succeeded`, `failed`, `skipped` or `stopped` (not sent because the batch was stopped).
+- `node` names the node holding a charger on another node.
+
+### POST `/api/commands/batches/:id/stop`
+
+Stops a running batch. Operators only. Chargers not yet sent to become `stopped`; calls already sent keep running until they answer or time out. Answers with the batch, or `404` for an unknown id.
+
+---
+
+## Workspace
+
+### GET `/api/workspace`
+
+The shared workspace settings. Viewers can read them.
+
+```json
+{
+  "name": "OCPP WS IO",
+  "commandTimeoutMs": 30000,
+  "timeZone": "local",
+  "pinnedChargers": []
+}
+```
+
+### PUT `/api/workspace`
+
+Replaces the shared settings. Operators only. Send all four fields.
+
+- `name` holds 1 to 60 characters after trimming.
+- `commandTimeoutMs` is a whole number from 1000 to 120000.
+- `timeZone` is `local` or `utc`.
+- `pinnedChargers` lists at most 50 identities. A repeated identity is kept once.
+
+It answers with the saved settings, `400` for settings that break these rules, and `500` when a custom store's `setWorkspace` fails. With `store.persist` the snapshot is saved before it answers.
+
+---
+
+## Replay queue
+
+### GET `/api/replay-queue`
+
+The commands `replayBufferPlugin` holds for the offline chargers this board knows. Viewers can read it. Without the `replayBuffer` option, `enabled` is `false` and the lists are empty.
+
+```json
+{
+  "enabled": true,
+  "checked": 3,
+  "limited": false,
+  "queues": [
+    {
+      "identity": "CP-001",
+      "status": "offline",
+      "commands": [
+        { "messageId": "m-7f2", "method": "UnlockConnector", "params": { "connectorId": 1 }, "attempts": 0, "queuedAt": "2026-04-13T10:00:00.000Z" }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `checked` | Offline chargers read, at most 200, the most recently disconnected first |
+| `limited` | `true` when more chargers are offline than that |
+| `queues` | The chargers with queued commands. Each lists at most 100, oldest first |
+| `commands[].attempts` | How many replays of the command have failed |
+| `commands[].queuedAt` | When it was queued, or `null` for an entry queued before the plugin stamped the time |
+| `error` | Set when the board could not read Redis. The reason goes to `console.warn` |
+
+### DELETE `/api/replay-queue/:identity/:messageId`
+
+Removes one queued command, so it is never sent. Operators only.
+
+It answers `{ "removed": true }`. Other answers:
+
+- `404` when the command is no longer queued, or the board has no `replayBuffer`.
+- `403` with `commandsEnabled: false`.
+- `400` when an ID is longer than 255 characters.
+- `502` when Redis fails.
+
+---
+
+## Alerts
+
+### GET `/api/alerts`
+
+The alert rules and their state. Viewers can read it.
+
+**Response:**
+```json
+{
+  "configured": true,
+  "evaluateEveryMs": 30000,
+  "rules": [{ "rule": "offline", "threshold": 300000, "unit": "ms" }],
+  "webhooks": [{ "origin": "https://hooks.example.com", "events": ["alert.fired", "alert.resolved"] }],
+  "open": [
+    {
+      "id": "1d8f…",
+      "rule": "offline",
+      "subject": "CP-001",
+      "severity": "warning",
+      "message": "CP-001 has been offline for 6 min (alert after 5 min)",
+      "value": 360000,
+      "threshold": 300000,
+      "unit": "ms",
+      "firedAt": "2026-12-16T10:00:00.000Z"
+    }
+  ],
+  "resolved": []
+}
+```
+
+- `rule` is `offline`, `errorRate` or `authFailures`. `subject` is the charger's identity, or `node` for `authFailures`.
+- `value` is the latest measured value and `threshold` the value at which the rule fires, both in `unit`: `ms`, `percent` or `count`.
+- `open` is newest first. `resolved` holds the newest 200, each with `resolvedAt`.
+- `webhooks` lists origins only. Without the `alerts` option, `configured` is false and the lists are empty.
+
+### POST `/api/alerts/webhooks/test`
+
+Sends an `alert.test` to every webhook and answers with each result. Operators only.
+
+**Response:**
+```json
+{ "results": [{ "origin": "https://hooks.example.com", "ok": true, "status": 204 }] }
+```
+
+A failed webhook has `ok: false` and an `error`, such as `no answer within 5000 ms` or `answered 500`. Without the `alerts` option the route answers 404.
+
+### What a webhook receives
+
+```json
+{ "type": "alert.fired", "sentAt": "2026-12-16T10:00:00.000Z", "node": "core-1", "alert": { "rule": "offline", "subject": "CP-001", "…": "…" } }
+```
+
+`type` is `alert.fired`, `alert.resolved` or `alert.test` (whose `alert` is null). `node` is the board's cluster node name, or null without `cluster`. The headers are `Content-Type: application/json`, `User-Agent: ocpp-ws-board`, `X-Board-Event`, `X-Board-Timestamp` (milliseconds since 1970) and, with a `secret`, `X-Board-Signature`. See [Alerts and webhooks](/docs/ocpp-ws-board#alerts-and-webhooks) to check the signature.
 
 ---
 
