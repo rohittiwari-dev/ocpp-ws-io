@@ -131,6 +131,7 @@ export {
   type JsonValue,
   type KnownProtocol,
   type ListenOptions,
+  type LogEntry,
   type LoggerLike,
   type LoggingConfig,
   type ManagedWsClientOption,

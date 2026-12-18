@@ -1,5 +1,9 @@
 import type { IncomingMessage } from "node:http";
-import type WebSocket from "ws";
+import type {
+  RawData,
+  WebSocket,
+  ClientOptions as WsLibClientOptions,
+} from "ws";
 import type { MiddlewareStack } from "../core/middleware.js";
 import type { Queue } from "../core/queue.js";
 import type { Validator } from "../core/validation/validator.js";
@@ -182,8 +186,8 @@ export interface ClientContext extends InboundContext {
   stopPing(): void;
   connectInternal(): Promise<{ response: IncomingMessage }>;
   attachWebsocket(ws: WebSocket): void;
-  onMessage(data: WebSocket.RawData): void;
+  onMessage(data: RawData): void;
   onClose(code: number, reason: Buffer): void;
   buildEndpoint(): string;
-  buildWsOptions(): WebSocket.ClientOptions;
+  buildWsOptions(): WsLibClientOptions;
 }

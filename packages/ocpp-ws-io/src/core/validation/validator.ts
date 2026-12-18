@@ -1,4 +1,8 @@
-import Ajv, { type ErrorObject, type ValidateFunction } from "ajv";
+import Ajv, {
+  type Ajv as AjvInstance,
+  type ErrorObject,
+  type ValidateFunction,
+} from "ajv";
 import addFormats from "ajv-formats";
 import type { JsonObject } from "../../types/json.js";
 import type { AnyOCPPProtocol } from "../../types/protocol.js";
@@ -187,8 +191,11 @@ export interface ValidatorSchema {
 export class Validator<S extends string = string> {
   /** The subprotocol this validator checks, such as "ocpp1.6". */
   readonly subprotocol: S;
-  /** @internal */
-  _ajv: Ajv;
+  /**
+   * @internal Typed by the named export: under nodenext, an ES module's
+   * default import of ajv is its CommonJS module object, not the class.
+   */
+  _ajv: AjvInstance;
 
   constructor(subprotocol: S, schemas: ValidatorSchema[]) {
     this.subprotocol = subprotocol;

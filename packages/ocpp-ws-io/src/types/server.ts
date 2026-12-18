@@ -161,7 +161,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * value, such as the string `"3"` from an environment variable, throws
    * when the server is created and on `reconfigure()`.
    */
-  securityProfile?: SecurityProfile;
+  securityProfile?: SecurityProfile | undefined;
   /**
    * Under security profile 3, answer HTTP 401 to a connection whose client
    * certificate does not name its identity: neither the subject commonName
@@ -171,7 +171,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * `handshake.clientCertificate` in the auth callback. A connection without
    * a client certificate is refused too. (default: false)
    */
-  verifyClientCertIdentity?: boolean;
+  verifyClientCertIdentity?: boolean | undefined;
   /**
    * Under security profile 1 or 2, answer HTTP 401 to a connection that has
    * no Basic Auth username and password, or whose username is not its
@@ -180,7 +180,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * `undefined`. Checking the password itself is always the auth callback's
    * job. (default: true)
    */
-  requireBasicAuth?: boolean;
+  requireBasicAuth?: boolean | undefined;
   /**
    * Tells whether a charging station identity is known. When it returns
    * `false` the connection is answered with HTTP 404, before middleware and
@@ -190,7 +190,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * never reach the lookup. Without it, the auth callback decides; use
    * `ctx.reject(404, "Unknown charging station")` there.
    */
-  isKnownIdentity?: IdentityLookup;
+  isKnownIdentity?: IdentityLookup | undefined;
   /**
    * What to do when a charging station connects while its identity is already
    * connected to this server; OCPP does not say. `"replace"` closes the old
@@ -201,7 +201,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * after a newer connection is up is refused with HTTP 409.
    * (default: "replace")
    */
-  duplicateConnection?: DuplicateConnectionPolicy;
+  duplicateConnection?: DuplicateConnectionPolicy | undefined;
   /**
    * Longest charging station identity accepted, in characters. When set it
    * applies to every connection, with or without `strictMode`, and replaces
@@ -211,62 +211,62 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * is accepted. A violation is answered with HTTP 400. Must be a positive
    * integer.
    */
-  maxIdentityLength?: number;
+  maxIdentityLength?: number | undefined;
   /** TLS options for HTTPS server (Profile 2 & 3) */
-  tls?: TLSOptions;
+  tls?: TLSOptions | undefined;
   /** Call timeout in ms — inherited by server clients (default: 30000) */
-  callTimeoutMs?: number;
+  callTimeoutMs?: number | undefined;
   /**
    * How long (ms) a handler may take to answer a charger's call — inherited
    * by server clients; see `ClientOptions.handlerTimeoutMs`. `0` turns it
    * off. (default: 0)
    */
-  handlerTimeoutMs?: number;
+  handlerTimeoutMs?: number | undefined;
   /** Ping interval in ms — inherited by server clients (default: 30000) */
-  pingIntervalMs?: number;
+  pingIntervalMs?: number | undefined;
   /** Defer pings if activity detected — inherited (default: false) */
-  deferPingsOnActivity?: boolean;
+  deferPingsOnActivity?: boolean | undefined;
   /** Max concurrent outbound calls — inherited (default: 1) */
-  callConcurrency?: number;
+  callConcurrency?: number | undefined;
   /**
    * If defined, restricts strict mode validation ONLY to these methods: the
    * constructor takes the configured protocols' ({@link StrictModeMethodsFor})
    */
-  strictModeMethods?: readonly StrictModeMethod[];
+  strictModeMethods?: readonly StrictModeMethod[] | undefined;
   /** Custom validators, for configured protocols — inherited */
-  strictModeValidators?: readonly Configured<Validator<P>>[];
+  strictModeValidators?: readonly Configured<Validator<P>>[] | undefined;
   /**
    * Creates the message ID of each CALL sent to a charging station — inherited.
    * A per-call `idempotencyKey` still wins; without this, a random UUID is
    * used.
    */
-  idGenerator?: MessageIdGenerator;
+  idGenerator?: MessageIdGenerator | undefined;
   /**
    * Checks the message ID of each incoming CALL and SEND — inherited. Runs
    * with or without `strictMode`, in place of the built-in check. Without it,
    * strict mode rejects IDs over 36 characters (OCPP-J §4.1.4) and other
    * modes accept any string.
    */
-  idValidator?: MessageIdValidator;
+  idValidator?: MessageIdValidator | undefined;
   /** Rate Limiting configuration — inherited */
-  rateLimit?: RateLimitOptions;
+  rateLimit?: RateLimitOptions | undefined;
   /**
    * Max bad messages — inherited (default: 50).
    * @see {@link ClientOptions.maxBadMessages}
    */
-  maxBadMessages?: number;
+  maxBadMessages?: number | undefined;
   /**
    * Counting window for bad messages — inherited.
    * @see {@link ClientOptions.badMessageWindowMs}
    */
-  badMessageWindowMs?: number;
+  badMessageWindowMs?: number | undefined;
   /** Include error details in responses — inherited (default: false) */
-  respondWithDetailedErrors?: boolean;
+  respondWithDetailedErrors?: boolean | undefined;
   /**
    * Session inactivity timeout in milliseconds before garbage collection.
    * (default: 7200000 / 2 hours)
    */
-  sessionTtlMs?: number;
+  sessionTtlMs?: number | undefined;
   /**
    * How long `close()` waits for any one plugin's `onClosing` or `onClose`
    * before moving on. (default: 5000)
@@ -280,13 +280,13 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * `0` to wait indefinitely instead, if a plugin genuinely must finish and
    * you are willing to stake the shutdown on it.
    */
-  pluginShutdownTimeoutMs?: number;
+  pluginShutdownTimeoutMs?: number | undefined;
   /**
    * TTL (seconds) for cluster presence registry entries, and the basis for
    * the automatic presence heartbeat (refreshed every ttl/2 while clients
    * are connected). Default: 300.
    */
-  presenceTtlSeconds?: number;
+  presenceTtlSeconds?: number | undefined;
   /**
    * Extra time (ms) added to `callTimeoutMs` when waiting for a cross-node
    * call result, to cover adapter transport latency.
@@ -301,21 +301,21 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * succeeded. Lower it only if your adapter delivers faster than this.
    * (default: 2000)
    */
-  remoteCallGraceMs?: number;
+  remoteCallGraceMs?: number | undefined;
   /**
    * Maximum time (ms) to wait for the auth callback to resolve during
    * a WebSocket upgrade handshake. If the callback does not settle within
    * this window, the socket is destroyed and an `upgradeAborted` event
    * is emitted. Set to `0` to disable. (default: 30000)
    */
-  handshakeTimeoutMs?: number;
+  handshakeTimeoutMs?: number | undefined;
   /**
    * Logging configuration — inherited by server clients.
    * - `undefined` / not set → default voltlog-io with console
    * - `false` → logging disabled
    * - `LoggingConfig` → custom configuration
    */
-  logging?: LoggingConfig | false;
+  logging?: LoggingConfig | false | undefined;
   /**
    * Connection-level rate limiting (per-IP) applied at the HTTP upgrade boundary,
    * before any auth, TLS or JSON parsing occurs — blocks DDoS connection floods in ~1µs.
@@ -335,23 +335,25 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * proxy; otherwise a client can spoof the header to get its own bucket.
    * Falls back to `cors({ trustProxy })` when not set here.
    */
-  connectionRateLimit?: {
-    limit: number;
-    windowMs: number;
-    trustProxy?: TrustProxy;
-  };
+  connectionRateLimit?:
+    | {
+        limit: number;
+        windowMs: number;
+        trustProxy?: TrustProxy;
+      }
+    | undefined;
   /**
    * Maximum number of inactive sessions to retain in the bounded LRU cache.
    * Prevents OOM under DDoS or reconnection storms with transient identities.
    * (default: 50000)
    */
-  maxSessions?: number;
+  maxSessions?: number | undefined;
   /**
    * Hard cap on concurrent client connections, enforced before the TLS/auth
    * handshake work is done (the connection-guard plugin only closes after
    * the fact). Excess upgrades are rejected with HTTP 503.
    */
-  maxConnections?: number;
+  maxConnections?: number | undefined;
   /**
    * Enable the built-in HTTP health/metrics endpoint.
    * When enabled, non-upgrade HTTP requests to `/health` return a JSON health check,
@@ -384,14 +386,14 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * });
    * ```
    */
-  healthEndpoint?: boolean | HealthEndpointOptions;
+  healthEndpoint?: boolean | HealthEndpointOptions | undefined;
   /**
    * Maximum WebSocket payload size in bytes. Messages exceeding this limit
    * are rejected at the transport layer before JSON parsing, preventing OOM
    * from oversized or malicious payloads.
    * (default: 65536 / 64KB — sufficient for any standard OCPP message)
    */
-  maxPayloadBytes?: number;
+  maxPayloadBytes?: number | undefined;
   /**
    * Raw `ws` server options, passed to `new WebSocketServer()`: for example
    * `maxFragments` and `maxBufferedChunks` (limits against fragment floods),
@@ -402,7 +404,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * {@link ManagedWsServerOption}). Changes through `reconfigure()` apply to
    * new connections.
    */
-  wssOptions?: WsServerOptions;
+  wssOptions?: WsServerOptions | undefined;
   /**
    * Enable worker thread pool for JSON parsing (+ optional AJV validation).
    * Offloads CPU-heavy work to worker threads, keeping the main event loop free.
@@ -411,7 +413,10 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * - `true` → uses default pool size: `Math.max(2, os.cpus() - 2)`
    * - `{ poolSize, maxQueueSize }` → fine-tuned pool configuration
    */
-  workerThreads?: boolean | { poolSize?: number; maxQueueSize?: number };
+  workerThreads?:
+    | boolean
+    | { poolSize?: number; maxQueueSize?: number }
+    | undefined;
   /**
    * Accept WebSocket `permessage-deflate` compression (RFC 7692) from
    * charging stations that offer it.
@@ -425,7 +430,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * - `object` → fine-tuned configuration
    * (default: false)
    */
-  compression?: boolean | CompressionOptions;
+  compression?: boolean | CompressionOptions | undefined;
 
   /**
    * Telemetry configuration for plugin stats push.
@@ -435,7 +440,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * - `{ pushIntervalMs: 0 }` → disable periodic push
    * (default: disabled)
    */
-  telemetry?: TelemetryConfig;
+  telemetry?: TelemetryConfig | undefined;
 
   /**
    * Maximum time (ms) the HTTP server waits for a client to finish sending
@@ -463,7 +468,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * });
    * ```
    */
-  headersTimeout?: number;
+  headersTimeout?: number | undefined;
 
   /**
    * Maximum time (ms) the HTTP server waits for the complete request
@@ -485,7 +490,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * });
    * ```
    */
-  requestTimeout?: number;
+  requestTimeout?: number | undefined;
 }
 /**
  * Server options with schema validation switched on.
@@ -542,7 +547,7 @@ interface RelaxedServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
    * To enable it, set `true` (or a list of protocols), which also makes
    * `protocols` required. See {@link StrictServerOptions.strictMode}.
    */
-  strictMode?: false;
+  strictMode?: false | undefined;
 
   /**
    * Subprotocols this server accepts, most preferred first, offered during the
@@ -552,7 +557,7 @@ interface RelaxedServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
    * constraining it — fine for a plain WebSocket service, but a CSMS normally
    * names the versions it speaks.
    */
-  protocols?: readonly P[];
+  protocols?: readonly P[] | undefined;
 }
 /**
  * Options for {@link OCPPServer}.

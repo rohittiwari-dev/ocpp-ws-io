@@ -1,4 +1,4 @@
-import type WebSocket from "ws";
+import type { ClientOptions as WsLibClientOptions } from "ws";
 import { assertSecurityProfileValue } from "../core/security-profile.js";
 import { getPackageIdent } from "../core/util.js";
 import type { ClientOptions } from "../types/client.js";
@@ -62,7 +62,7 @@ export function warnIgnoredWsOpts(
   wsOpts: ClientOptions["wsOpts"],
   logger: LoggerLike,
 ): void {
-  const given: WebSocket.ClientOptions = { ...wsOpts };
+  const given: WsLibClientOptions = { ...wsOpts };
   const ignored = MANAGED_WS_OPTIONS.filter(
     (key) => given[key] !== undefined,
   ).map((key) => `${key} (${WS_OPTION_HINT[key]})`);
@@ -133,12 +133,12 @@ export function assertSecurityProfile(
 export function buildWsOptions<P extends AnyOCPPProtocol>(
   options: ClientOptions<P>,
   identity: string,
-): WebSocket.ClientOptions {
+): WsLibClientOptions {
   // wsOpts first. Its type leaves out the options set below; any that still
   // arrive, from JavaScript, are dropped (and were warned about).
-  const extra: WebSocket.ClientOptions = { ...options.wsOpts };
+  const extra: WsLibClientOptions = { ...options.wsOpts };
   for (const key of MANAGED_WS_OPTIONS) delete extra[key];
-  const opts: WebSocket.ClientOptions = {
+  const opts: WsLibClientOptions = {
     ...extra,
     headers: mergeHeaders(options.headers, {
       "User-Agent": getPackageIdent(),

@@ -1,0 +1,15 @@
+{
+  // An ES module consumer under nodenext: it reads the import condition's
+  // .d.mts files, with the package's declarations checked (skipLibCheck: false).
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "types": ["node"],
+    "strict": true,
+    "exactOptionalPropertyTypes": true,
+    "noEmit": true,
+    "skipLibCheck": false
+  },
+  "include": ["."]
+}

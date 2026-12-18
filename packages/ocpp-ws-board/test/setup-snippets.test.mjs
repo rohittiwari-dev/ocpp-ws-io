@@ -30,8 +30,11 @@ function typesFor(specifier) {
   const exportsMap = require(`${scope}/package.json`).exports;
   const subpath = rest.length ? `./${rest.join("/")}` : ".";
   const entry = exportsMap[subpath];
-  assert.ok(entry?.types, `${specifier} is an exported subpath with types`);
-  return join(pkgDir, entry.types).replaceAll("\\", "/");
+  // The snippets are ES modules: the import condition's types when the entry
+  // has types per condition, as ocpp-ws-io's do.
+  const types = entry?.import?.types ?? entry?.types;
+  assert.ok(types, `${specifier} is an exported subpath with types`);
+  return join(pkgDir, types).replaceAll("\\", "/");
 }
 
 test("the Integrations page setup snippets compile against the published types", () => {

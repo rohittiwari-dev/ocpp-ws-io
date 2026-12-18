@@ -52,7 +52,7 @@ export type StrictModeMethod<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
  * declared action.
  */
 export type StrictModeMethodsFor<P extends AnyOCPPProtocol> = {
-  strictModeMethods?: readonly Configured<StrictModeMethod<P>>[];
+  strictModeMethods?: readonly Configured<StrictModeMethod<P>>[] | undefined;
 };
 // ─── Connection State ────────────────────────────────────────────
 
@@ -160,9 +160,11 @@ export type UniqueProtocols<
  * listed twice can be reported.
  */
 export type WithUniqueProtocols<O, P extends AnyOCPPProtocol, L> = O & {
-  protocols?: L &
-    readonly P[] &
-    (L extends readonly unknown[] ? UniqueProtocols<L> : unknown);
+  protocols?:
+    | (L &
+        readonly P[] &
+        (L extends readonly unknown[] ? UniqueProtocols<L> : unknown))
+    | undefined;
 };
 // Payload types by indexed access. While TypeScript infers a call, the action
 // is still open, and resolving the conditional OCPPRequestType and

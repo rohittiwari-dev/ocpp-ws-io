@@ -24,6 +24,7 @@ import {
 import {
   assertWholeNumber,
   STABLE_CONNECTION_MS,
+  type WithoutUndefined,
   withoutUndefined,
 } from "../core/options.js";
 import { assertUniqueProtocols, supportsSend } from "../core/protocol-list.js";
@@ -203,25 +204,37 @@ export class BrowserOCPPClient<
   // The protocols list as given, so a protocol listed twice is a type error.
   const L extends readonly P[] = readonly P[],
 > extends EventEmitter<BrowserClientEvents> {
+  /**
+   * Never set. TypeScript 5.x measures `P` as invariant here, because the
+   * typed overloads use conditional types of it, so
+   * `BrowserOCPPClient<"ocpp1.6">` would not fit `BrowserOCPPClient`. A mapped
+   * type of `P` makes it compare the members instead, as TypeScript 6 does.
+   * It must stay the first instance member, so the comparison meets it before
+   * the overloads. A plain browser client still does not fit a typed one.
+   */
+  declare protected readonly _protocolVariance?: { readonly [K in P]?: K };
+
   // Static connection states
   static readonly CONNECTING = CONNECTING;
   static readonly OPEN = OPEN;
   static readonly CLOSING = CLOSING;
   static readonly CLOSED = CLOSED;
 
-  private _options: Required<
-    Pick<
-      BrowserClientOptions<P>,
-      | "identity"
-      | "endpoint"
-      | "callTimeoutMs"
-      | "callConcurrency"
-      | "maxBadMessages"
-      | "respondWithDetailedErrors"
-      | "reconnect"
-      | "maxReconnects"
-      | "backoffMin"
-      | "backoffMax"
+  private _options: WithoutUndefined<
+    Required<
+      Pick<
+        BrowserClientOptions<P>,
+        | "identity"
+        | "endpoint"
+        | "callTimeoutMs"
+        | "callConcurrency"
+        | "maxBadMessages"
+        | "respondWithDetailedErrors"
+        | "reconnect"
+        | "maxReconnects"
+        | "backoffMin"
+        | "backoffMax"
+      >
     >
   > &
     BrowserClientOptions<P>;

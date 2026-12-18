@@ -32,6 +32,7 @@ node scripts/third-party-notices.js
 node scripts/verify-dist.js
 node node_modules/typescript/bin/tsc -p test/types-published/tsconfig.json
 node node_modules/typescript/bin/tsc -p test/types-published/browser/tsconfig.json
+node node_modules/typescript/bin/tsc -p test/types-published/esm/tsconfig.json
 ```
 
 ## Which checks a change needs

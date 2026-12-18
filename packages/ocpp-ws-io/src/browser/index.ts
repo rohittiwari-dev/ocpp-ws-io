@@ -57,6 +57,7 @@ export {
   type HandlerOf,
   type JsonObject,
   type KnownProtocol,
+  type LogEntry,
   type LoggerLike,
   type LoggingConfig,
   type MessageIdGenerator,

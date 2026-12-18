@@ -79,6 +79,7 @@ export type {
 } from "./handshake.js";
 export type { JsonObject, JsonValue } from "./json.js";
 export type {
+  LogEntry,
   LoggerLike,
   LoggerLikeNotOptional,
   LoggingConfig,

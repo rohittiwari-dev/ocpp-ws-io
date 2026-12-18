@@ -2,14 +2,16 @@
 
 ## Unreleased
 
-Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1). One fix changes a documented behaviour: `broadcastBatch()` no longer rejects when the adapter fails. [Upgrading to 3.2.1](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-2-1) lists each change that can affect your code, and what to do.
+Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1). One fix changes a documented behaviour: `broadcastBatch()` no longer rejects when the adapter fails. [Upgrading to 3.2.1](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-2-1) lists each change that can affect your code, and what to do. Type fixes from a project moving from ocpp-rpc to 3.2.0 (T1, T3, T6) and from checking the published types on TypeScript 5.4 to 7.0 under each module setting (K3, E3, E4).
 
 ### Changed
 
+- **ES modules get the ES module declarations** (E4). Each entry point gave one `types` file to `import` and `require`, so TypeScript read the types as CommonJS in an ES module. Under `module: node16` or `nodenext` before TypeScript 5.8, `ocpp-ws-io/hono` failed with TS1479. `import` now has its own `.d.mts` files. Runtime files are unchanged.
 - **`broadcastBatch()` reports an adapter failure per identity instead of rejecting** (B4). When the adapter's presence lookup or publish failed or did not settle within `timeoutMs`, the promise rejected with a `TimeoutError`, and the caller lost the result for the chargers on this node, which had already received the call. Now the identities that step was for are listed under `failed`, each with the adapter's error, and the promise resolves. Code that caught the rejection should read `failed` instead.
 
 ### Added
 
+- **`LogEntry`**, the record `logging.handler` receives, from `ocpp-ws-io` and `ocpp-ws-io/browser`. It was a type from `voltlog-io/client`.
 - **`server.disconnectClient(identity, options?)` closes a charger's connection on any node.** A charger on this node is closed directly. With an adapter, a charger on another node is closed by that node, which answers once the socket is closed. It resolves `true`, or `false` when no node holds the charger, and rejects with a `TimeoutError` when the owning node does not answer within `timeoutMs` (else `callTimeoutMs`) plus `remoteCallGraceMs`. `options` takes `code`, `reason`, `awaitPending`, `force` and `timeoutMs`, typed as the new `DisconnectClientOptions`. Every node needs 3.2.1: an older node that holds the charger answers that it is not found.
 - **`readReplayQueue()` and `removeReplayCommand()` in `ocpp-ws-io/plugins`.** They list the commands `replayBufferPlugin` holds for a charger, oldest first, with each one's `method`, `params`, failed `attempts` and `queuedAt`, and remove one by its `messageId` so it is never sent. They need `lrange` and `lrem` on the Redis client (`ReplayQueueRedis`), and take the plugin's `prefix`.
 - **`server.adapter`.** A read-only getter for the adapter passed to `setAdapter()`, or `null` before it and after `close()` detaches it.
@@ -17,6 +19,11 @@ Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1
 
 ### Fixed
 
+- **A typed connection fits the plain type on TypeScript 5.x** (T1). On TypeScript 5.4 to 5.9, `OCPPServerClient<"ocpp1.6">` did not fit `OCPPServerClient`, a `Map` of them or an `on("client")` annotation (TS2345, TS2375, TS2379), and nor did typed `OCPPClient`, `OCPPServer` and routers. So the framework bindings and the bundled plugins did not take a typed server. `BrowserOCPPClient<"ocpp1.6">` did not fit `BrowserOCPPClient` on any version. All of them fit now. A plain connection still does not fit a typed one.
+- **An option given as `undefined` compiles with `exactOptionalPropertyTypes`** (K3). `pingIntervalMs: env.PING ? Number(env.PING) : undefined` failed with TS2345, though the option keeps its default at run time. The options of `OCPPServer`, `OCPPClient` and `BrowserOCPPClient`, of `reconfigure()`, `call()` and `close()` now take `undefined`.
+- **A session key can be declared as a `Date`** (T6). Declaring `lastSeen: Date` on `OCPPSession` failed with TS2411 when `skipLibCheck` is off, though `ctx.accept({ session })` takes a `Date`. A `Date` stored through the cluster adapter is still read back on another node as its ISO string.
+- **The types load under `moduleResolution: node10`** (T3). The declarations imported `voltlog-io/client`, a subpath `node10` cannot resolve, so every import failed with TS2307 when `skipLibCheck` is off. `node10` is the default for `module: commonjs` before TypeScript 6.
+- **The types load without `esModuleInterop`** (E3). The declarations default-imported `ws`, which failed with TS1259.
 - **`close()` no longer waits for calls that never reached the socket** (B1). A call queued behind an outstanding one, or buffered while the client reconnected, stayed pending until its own timeout, and `close()` waited for it. Such a call now rejects at once with "Client closed before the call was sent", and `close()` returns. Applies to `OCPPClient` and the server's connections.
 - **A `client` listener that throws closes the connection with 1011** (B2, B2b). The throw reached the upgrade handler, which dropped the socket (1006) after the charger had seen the connection open, and emitted `upgradeError`. Now the server logs the error with the identity, emits `error` with a message that names it, and closes the connection with 1011 "Internal error". This covers listeners on the server and on routes, and the common cause: one action handled twice for one connection.
 - **`replayBufferPlugin` queues only commands it would replay** (B3). A command outside `replayable` was answered `Queued` while its charger was offline, then dropped when the charger came back. A command that `replayable` refuses at age 0 is now not queued, and its caller gets the usual offline error.
@@ -25,6 +32,7 @@ Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1
 
 ### Docs
 
+- A handler registered without a version on a connection for several versions is checked against all those versions' answers together, so an answer for the wrong version compiles. The type safety page said the answer must fit every version; it now says so, and how to check each version's answer.
 - The payload limit page no longer says 64 KB is above any valid OCPP message (R1). OCPP sets no limit, and a large `NotifyReport` or `GetConfiguration` answer passes 64 KB. The default is unchanged.
 - `translateCallResult()` documents its `call` argument, which transaction answers need (TR1).
 - `server.reconfigure()` reaches only connections that open afterwards; `send()` returns a rejected promise; the proxy beta note is gone.

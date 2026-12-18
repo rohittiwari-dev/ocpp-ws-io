@@ -1,7 +1,22 @@
 /** Logger contract and logging options. */
-// From the browser entry: the same LogEntry, without the main entry's Node
-// types (NodeJS.WritableStream), which the browser client's options reach.
-import type { LogEntry } from "voltlog-io/client";
+
+/** A log record, as `LoggingConfig.handler` receives it. */
+export interface LogEntry {
+  /** Unique ID of the record. */
+  id: string;
+  /** Numeric level: 10 TRACE, 20 DEBUG, 30 INFO, 40 WARN, 50 ERROR, 60 FATAL. */
+  level: number;
+  levelName: "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR" | "FATAL" | "SILENT";
+  message: string;
+  /** When it was logged, in ms since the Unix epoch. */
+  timestamp: number;
+  /** The structured data logged with the message. */
+  meta: Record<string, unknown>;
+  /** What a child logger was bound to, such as the identity. */
+  context?: Record<string, unknown>;
+  correlationId?: string;
+  error?: { message: string; stack?: string; code?: string };
+}
 
 // ─── Logger Interface ────────────────────────────────────────────
 

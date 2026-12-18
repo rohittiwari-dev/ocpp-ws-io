@@ -40,7 +40,7 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    *
    * Set `0` to disable and reject immediately. (default: 1000)
    */
-  handlerGraceMs?: number;
+  handlerGraceMs?: number | undefined;
 
   /**
    * Retry in the background when the *first* `connect()` fails.
@@ -54,7 +54,7 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * Off by default: without it, `connect()` failing leaves no timers behind,
    * which is what callers that handle their own retry expect. (default: false)
    */
-  retryInitialConnect?: boolean;
+  retryInitialConnect?: boolean | undefined;
 
   /**
    * Maximum time (ms) to wait for the WebSocket upgrade to complete.
@@ -65,7 +65,7 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * ever scheduled because the attempt never fails. Set `0` to disable.
    * (default: 30000)
    */
-  connectTimeoutMs?: number;
+  connectTimeoutMs?: number | undefined;
 
   /** Unique identity for this client (charging station ID) */
   identity: string;
@@ -76,25 +76,25 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * value, such as the string `"3"` from an environment variable, throws
    * when the client is created and on `reconfigure()`.
    */
-  securityProfile?: SecurityProfile;
+  securityProfile?: SecurityProfile | undefined;
   /**
    * Password for HTTP Basic Auth, with the identity as the username. Sent
    * whenever it is set, on any security profile; profiles 1 and 2 require it.
    * A `Buffer` is sent as its bytes (1.6's AuthorizationKey is binary), a
    * string as UTF-8.
    */
-  password?: string | Buffer;
+  password?: string | Buffer | undefined;
   /**
    * TLS settings for a `wss://` endpoint, used on every security profile:
    * `ca` to trust a CSMS on a private CA, for example, even on profile 0.
    * Profile 3 needs `cert` and `key`, the certificate that identifies the
    * charging station.
    */
-  tls?: TLSOptions;
+  tls?: TLSOptions | undefined;
   /** OCPP subprotocols to negotiate */
-  protocols?: readonly P[];
+  protocols?: readonly P[] | undefined;
   /** Additional WebSocket headers */
-  headers?: Record<string, string>;
+  headers?: Record<string, string> | undefined;
   /**
    * Raw `ws` client options, passed to `new WebSocket()`
    * `wsOpts` are: for example `agent` (an HTTP proxy), `localAddress`,
@@ -103,41 +103,41 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * use `connectTimeoutMs`, `compression`, `headers` and `tls` for those.
    * Node client only.
    */
-  wsOpts?: WsClientOptions;
+  wsOpts?: WsClientOptions | undefined;
   /**
    * Query parameters for the connection URL, as an object or a query string
    * (`"a=1&b=2"`, a leading `?` is optional). Added after any query the
    * endpoint already has; the identity stays the last path segment.
    */
-  query?: Record<string, string> | string;
+  query?: Record<string, string> | string | undefined;
   /** Enable automatic reconnection (default: true) */
-  reconnect?: boolean;
+  reconnect?: boolean | undefined;
   /** Maximum reconnection attempts (default: Infinity) */
-  maxReconnects?: number;
+  maxReconnects?: number | undefined;
   /**
    * Reconnect back-off before the first attempt, in ms (default: 1000). It
    * doubles after every failed attempt, up to `backoffMax`, and every wait
    * gets a new random addition of up to 25%, so it never drops below this.
    */
-  backoffMin?: number;
+  backoffMin?: number | undefined;
   /**
    * Where the doubling back-off stops growing, in ms (default: 30000). The
    * random addition of up to 25% still applies on top of it.
    */
-  backoffMax?: number;
+  backoffMax?: number | undefined;
   /**
    * How long (ms) a connection must stay up before a later drop starts a new
    * reconnect count (default: 10000). A connection the CSMS closes sooner,
    * such as an eviction, counts toward `maxReconnects` and keeps the
    * back-off growing.
    */
-  stableConnectionMs?: number;
+  stableConnectionMs?: number | undefined;
   /**
    * The most frames held while the client is not connected, sent once it is
    * (default: 1000). Past it the oldest frame is dropped, and its call
    * rejects with `Outbound buffer full`.
    */
-  outboundBufferMax?: number;
+  outboundBufferMax?: number | undefined;
   /** Call timeout in ms (default: 30000) */
   callTimeoutMs?: number | undefined;
   /**
@@ -159,7 +159,7 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * window after a ping, the connection is considered dead and terminated.
    * (default: pingIntervalMs + 5000, 0 to disable)
    */
-  pongTimeoutMs?: number;
+  pongTimeoutMs?: number | undefined;
   /** Maximum concurrent outbound calls (default: 1) */
   callConcurrency?: number | undefined;
   /**
@@ -225,12 +225,12 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * If true, calls made while disconnected are queued in-memory
    * and flushed automatically on reconnect. (default: false)
    */
-  offlineQueue?: boolean;
+  offlineQueue?: boolean | undefined;
   /**
    * Maximum number of messages to queue while offline.
    * Oldest messages are dropped when exceeded. (default: 100)
    */
-  offlineQueueMaxSize?: number;
+  offlineQueueMaxSize?: number | undefined;
   /**
    * Offer WebSocket `permessage-deflate` compression (RFC 7692) to the CSMS.
    * Off by default — nothing is offered — because it costs memory and CPU.
@@ -240,5 +240,5 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * - `object` → fine-tuned configuration
    * (default: false)
    */
-  compression?: boolean | CompressionOptions;
+  compression?: boolean | CompressionOptions | undefined;
 }

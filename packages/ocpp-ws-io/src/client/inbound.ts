@@ -1,4 +1,4 @@
-import type WebSocket from "ws";
+import type { RawData, WebSocket } from "ws";
 import {
   type RPCError,
   RPCFormatViolationError,
@@ -50,7 +50,7 @@ const { OPEN } = ConnectionState;
  */
 export function handleMessage(
   client: InboundContext,
-  rawData: WebSocket.RawData,
+  rawData: RawData,
   preParsed?: unknown,
 ): void {
   client.recordActivity();

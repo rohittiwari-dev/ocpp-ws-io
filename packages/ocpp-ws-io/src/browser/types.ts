@@ -23,6 +23,7 @@ import type {
 } from "../types/handlers.js";
 import type { JsonObject as _JsonObject } from "../types/json.js";
 import type {
+  LogEntry as _LogEntry,
   LoggerLike as _LoggerLike,
   LoggerLikeNotOptional as _LoggerLikeNotOptional,
   LoggingConfig as _LoggingConfig,
@@ -104,6 +105,7 @@ export type MessageIdGenerator = _MessageIdGenerator;
 export type MessageIdValidator = _MessageIdValidator;
 export type LoggerLike = _LoggerLike;
 export type LoggerLikeNotOptional = _LoggerLikeNotOptional;
+export type LogEntry = _LogEntry;
 export type LoggingConfig = _LoggingConfig;
 export type AllMethodNames<V extends OCPPProtocol> = _AllMethodNames<V>;
 export type OCPPRequestType<
@@ -139,90 +141,90 @@ export interface BrowserClientOptions<
   /** WebSocket endpoint URL (ws:// or wss://) */
   endpoint: string;
   /** OCPP subprotocols to negotiate */
-  protocols?: readonly P[];
+  protocols?: readonly P[] | undefined;
   /**
    * Query parameters for the connection URL, as an object or a query string
    * (`"a=1&b=2"`, a leading `?` is optional). Added after any query the
    * endpoint already has; the identity stays the last path segment.
    */
-  query?: Record<string, string> | string;
+  query?: Record<string, string> | string | undefined;
   /** Enable automatic reconnection (default: true) */
-  reconnect?: boolean;
+  reconnect?: boolean | undefined;
   /** Maximum reconnection attempts (default: Infinity) */
-  maxReconnects?: number;
+  maxReconnects?: number | undefined;
   /**
    * Reconnect back-off before the first attempt, in ms (default: 1000). It
    * doubles after every failed attempt, up to `backoffMax`, and every wait
    * gets a new random addition of up to 25%, so it never drops below this.
    */
-  backoffMin?: number;
+  backoffMin?: number | undefined;
   /**
    * Where the doubling back-off stops growing, in ms (default: 30000). The
    * random addition of up to 25% still applies on top of it.
    */
-  backoffMax?: number;
+  backoffMax?: number | undefined;
   /**
    * How long (ms) a connection must stay up before a later drop starts a new
    * reconnect count (default: 10000). A connection the CSMS closes sooner,
    * such as an eviction, counts toward `maxReconnects` and keeps the
    * back-off growing.
    */
-  stableConnectionMs?: number;
+  stableConnectionMs?: number | undefined;
   /** Call timeout in ms (default: 30000) */
-  callTimeoutMs?: number;
+  callTimeoutMs?: number | undefined;
   /**
    * How long (ms) a handler may take to answer an incoming call. Past it, the
    * call is answered `InternalError` with the code's standard text, the
    * handler's `signal` aborts with a `TimeoutError`, and the error is logged.
    * What the handler returns later is dropped. `0` turns it off. (default: 0)
    */
-  handlerTimeoutMs?: number;
+  handlerTimeoutMs?: number | undefined;
   /**
    * Outbound calls in flight at once (default: 1). Calls still waiting
    * their turn are rejected when the connection drops or closes.
    */
-  callConcurrency?: number;
+  callConcurrency?: number | undefined;
   /**
    * Hold calls made while the connection is not open (before `connect()`,
    * or while reconnecting) and send them, in order, once it opens. `close()`
    * and giving up on reconnecting reject what is still held. (default: false)
    */
-  offlineQueue?: boolean;
+  offlineQueue?: boolean | undefined;
   /**
    * The most calls `offlineQueue` holds. Past it, the oldest is dropped and
    * its promise rejected. (default: 100)
    */
-  offlineQueueMaxSize?: number;
+  offlineQueueMaxSize?: number | undefined;
   /**
    * Creates the message ID of each outgoing CALL and SEND. A per-call
    * `idempotencyKey` still wins; without this, a random UUID is used.
    */
-  idGenerator?: MessageIdGenerator;
+  idGenerator?: MessageIdGenerator | undefined;
   /**
    * Checks the message ID of each incoming CALL and SEND. The browser client
    * has no strict mode, so without this any string is accepted.
    */
-  idValidator?: MessageIdValidator;
+  idValidator?: MessageIdValidator | undefined;
   /**
    * Bad messages in a row before closing with code 4002 (default: 50). A
    * valid message resets the count.
    * @see Node `ClientOptions.maxBadMessages` for full documentation.
    */
-  maxBadMessages?: number;
+  maxBadMessages?: number | undefined;
   /**
    * Counting window in ms for a run of bad messages (default: undefined = no time limit).
    * @see Node `ClientOptions.badMessageWindowMs` for full documentation.
    */
-  badMessageWindowMs?: number;
+  badMessageWindowMs?: number | undefined;
   /** Include error details in responses (default: false) */
-  respondWithDetailedErrors?: boolean;
+  respondWithDetailedErrors?: boolean | undefined;
   /**
    * Logging configuration.
    * - `undefined` / not set → uses `console` as default logger
    * - `false` → logging disabled entirely
    * - `LoggingConfig` → custom configuration (use `handler` for custom logger)
    */
-  logging?: LoggingConfig | false;
+  logging?: LoggingConfig | false | undefined;
 }
 
 // ─── Browser Client Events ──────────────────────────────────────

@@ -64,90 +64,170 @@
 	},
 	"exports": {
 		".": {
-			"types": "./dist/index.d.ts",
-			"import": "./dist/index.mjs",
-			"require": "./dist/index.js"
+			"import": {
+				"types": "./dist/index.d.mts",
+				"default": "./dist/index.mjs"
+			},
+			"require": {
+				"types": "./dist/index.d.ts",
+				"default": "./dist/index.js"
+			}
 		},
 		"./adapters/redis": {
-			"types": "./dist/adapters/redis.d.ts",
-			"import": "./dist/adapters/redis.mjs",
-			"require": "./dist/adapters/redis.js"
+			"import": {
+				"types": "./dist/adapters/redis.d.mts",
+				"default": "./dist/adapters/redis.mjs"
+			},
+			"require": {
+				"types": "./dist/adapters/redis.d.ts",
+				"default": "./dist/adapters/redis.js"
+			}
 		},
 		"./browser": {
-			"types": "./dist/browser.d.ts",
-			"import": "./dist/browser.mjs",
-			"require": "./dist/browser.js"
+			"import": {
+				"types": "./dist/browser.d.mts",
+				"default": "./dist/browser.mjs"
+			},
+			"require": {
+				"types": "./dist/browser.d.ts",
+				"default": "./dist/browser.js"
+			}
 		},
 		"./logger": {
-			"types": "./dist/logger.d.ts",
-			"import": "./dist/logger.mjs",
-			"require": "./dist/logger.js"
+			"import": {
+				"types": "./dist/logger.d.mts",
+				"default": "./dist/logger.mjs"
+			},
+			"require": {
+				"types": "./dist/logger.d.ts",
+				"default": "./dist/logger.js"
+			}
 		},
 		"./enums": {
-			"types": "./dist/enums.d.ts",
-			"import": "./dist/enums.mjs",
-			"require": "./dist/enums.js"
+			"import": {
+				"types": "./dist/enums.d.mts",
+				"default": "./dist/enums.mjs"
+			},
+			"require": {
+				"types": "./dist/enums.d.ts",
+				"default": "./dist/enums.js"
+			}
 		},
 		"./plugins": {
-			"types": "./dist/plugins.d.ts",
-			"import": "./dist/plugins.mjs",
-			"require": "./dist/plugins.js"
+			"import": {
+				"types": "./dist/plugins.d.mts",
+				"default": "./dist/plugins.mjs"
+			},
+			"require": {
+				"types": "./dist/plugins.d.ts",
+				"default": "./dist/plugins.js"
+			}
 		},
 		"./express": {
-			"types": "./dist/express.d.ts",
-			"import": "./dist/express.mjs",
-			"require": "./dist/express.js"
+			"import": {
+				"types": "./dist/express.d.mts",
+				"default": "./dist/express.mjs"
+			},
+			"require": {
+				"types": "./dist/express.d.ts",
+				"default": "./dist/express.js"
+			}
 		},
 		"./nestjs": {
-			"types": "./dist/nestjs.d.ts",
-			"import": "./dist/nestjs.mjs",
-			"require": "./dist/nestjs.js"
+			"import": {
+				"types": "./dist/nestjs.d.mts",
+				"default": "./dist/nestjs.mjs"
+			},
+			"require": {
+				"types": "./dist/nestjs.d.ts",
+				"default": "./dist/nestjs.js"
+			}
 		},
 		"./fastify": {
-			"types": "./dist/fastify.d.ts",
-			"import": "./dist/fastify.mjs",
-			"require": "./dist/fastify.js"
+			"import": {
+				"types": "./dist/fastify.d.mts",
+				"default": "./dist/fastify.mjs"
+			},
+			"require": {
+				"types": "./dist/fastify.d.ts",
+				"default": "./dist/fastify.js"
+			}
 		},
 		"./hono": {
-			"types": "./dist/hono.d.ts",
-			"import": "./dist/hono.mjs",
-			"require": "./dist/hono.js"
+			"import": {
+				"types": "./dist/hono.d.mts",
+				"default": "./dist/hono.mjs"
+			},
+			"require": {
+				"types": "./dist/hono.d.ts",
+				"default": "./dist/hono.js"
+			}
 		},
 		"./smart-charge": {
-			"types": "./dist/smart-charge.d.ts",
-			"import": "./dist/smart-charge.mjs",
-			"require": "./dist/smart-charge.js"
+			"import": {
+				"types": "./dist/smart-charge.d.mts",
+				"default": "./dist/smart-charge.mjs"
+			},
+			"require": {
+				"types": "./dist/smart-charge.d.ts",
+				"default": "./dist/smart-charge.js"
+			}
 		},
 		"./smart-charge/strategies": {
-			"types": "./dist/smart-charge/strategies.d.ts",
-			"import": "./dist/smart-charge/strategies.mjs",
-			"require": "./dist/smart-charge/strategies.js"
+			"import": {
+				"types": "./dist/smart-charge/strategies.d.mts",
+				"default": "./dist/smart-charge/strategies.mjs"
+			},
+			"require": {
+				"types": "./dist/smart-charge/strategies.d.ts",
+				"default": "./dist/smart-charge/strategies.js"
+			}
 		},
 		"./smart-charge/builders": {
-			"types": "./dist/smart-charge/builders.d.ts",
-			"import": "./dist/smart-charge/builders.mjs",
-			"require": "./dist/smart-charge/builders.js"
+			"import": {
+				"types": "./dist/smart-charge/builders.d.mts",
+				"default": "./dist/smart-charge/builders.mjs"
+			},
+			"require": {
+				"types": "./dist/smart-charge/builders.d.ts",
+				"default": "./dist/smart-charge/builders.js"
+			}
 		},
 		"./proxy": {
-			"types": "./dist/proxy.d.ts",
-			"import": "./dist/proxy.mjs",
-			"require": "./dist/proxy.js"
+			"import": {
+				"types": "./dist/proxy.d.mts",
+				"default": "./dist/proxy.mjs"
+			},
+			"require": {
+				"types": "./dist/proxy.d.ts",
+				"default": "./dist/proxy.js"
+			}
 		},
 		"./proxy/presets": {
-			"types": "./dist/proxy/presets.d.ts",
-			"import": "./dist/proxy/presets.mjs",
-			"require": "./dist/proxy/presets.js"
+			"import": {
+				"types": "./dist/proxy/presets.d.mts",
+				"default": "./dist/proxy/presets.mjs"
+			},
+			"require": {
+				"types": "./dist/proxy/presets.d.ts",
+				"default": "./dist/proxy/presets.js"
+			}
 		},
 		"./proxy/adapters": {
-			"types": "./dist/proxy/adapters.d.ts",
-			"import": "./dist/proxy/adapters.mjs",
-			"require": "./dist/proxy/adapters.js"
+			"import": {
+				"types": "./dist/proxy/adapters.d.mts",
+				"default": "./dist/proxy/adapters.mjs"
+			},
+			"require": {
+				"types": "./dist/proxy/adapters.d.ts",
+				"default": "./dist/proxy/adapters.js"
+			}
 		},
 		"./package.json": "./package.json"
 	},
 	"scripts": {
 		"clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-		"build": "npm run clean && tsup && node scripts/third-party-notices.js && node scripts/verify-dist.js && tsc -p test/types-published/tsconfig.json && tsc -p test/types-published/browser/tsconfig.json",
+		"build": "npm run clean && tsup && node scripts/third-party-notices.js && node scripts/verify-dist.js && tsc -p test/types-published/tsconfig.json && tsc -p test/types-published/browser/tsconfig.json && tsc -p test/types-published/esm/tsconfig.json",
 		"generate": "node scripts/generate-types.js",
 		"test": "vitest run",
 		"test:watch": "vitest",

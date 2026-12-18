@@ -1,5 +1,9 @@
 import { EventEmitter } from "node:events";
-import type WebSocket from "ws";
+import type {
+  RawData,
+  WebSocket,
+  ClientOptions as WsLibClientOptions,
+} from "ws";
 import { initLogger } from "../core/init-logger.js";
 import { type MiddlewareFunction, MiddlewareStack } from "../core/middleware";
 import { assertWholeNumber, withoutUndefined } from "../core/options.js";
@@ -130,6 +134,16 @@ export class OCPPClient<
   // The protocols list as given, so a protocol listed twice is a type error.
   const L extends readonly P[] = readonly P[],
 > extends (EventEmitter as new () => TypedEventEmitter<ClientEvents>) {
+  /**
+   * Never set. TypeScript 5.x measures `P` as invariant here, because the
+   * typed overloads use conditional types of it, so `OCPPClient<"ocpp1.6">`
+   * would not fit `OCPPClient`. A mapped type of `P` makes it compare the
+   * members instead, as TypeScript 6 does. It must stay the first instance
+   * member, so the comparison meets it before the overloads. A plain client
+   * still does not fit a typed one.
+   */
+  declare protected readonly _protocolVariance?: { readonly [K in P]?: K };
+
   // Static connection states
   static readonly CONNECTING = CONNECTING;
   static readonly OPEN = OPEN;
@@ -1254,7 +1268,7 @@ export class OCPPClient<
   // ─── Internal: Message handling ──────────────────────────────
 
   /** The server client's entry point, and a test seam: see handleMessage in client/inbound.ts. */
-  protected _onMessage(rawData: WebSocket.RawData, preParsed?: unknown): void {
+  protected _onMessage(rawData: RawData, preParsed?: unknown): void {
     handleMessage(this._context, rawData, preParsed);
   }
 
@@ -1349,7 +1363,7 @@ export class OCPPClient<
   }
 
   /** Test seam: see buildWsOptions in client/ws-options.ts. */
-  private _buildWsOptions(): WebSocket.ClientOptions {
+  private _buildWsOptions(): WsLibClientOptions {
     return buildWsOptions(this._options, this._identity);
   }
 }
