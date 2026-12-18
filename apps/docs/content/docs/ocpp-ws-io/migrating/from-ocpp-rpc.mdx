@@ -97,7 +97,7 @@ With `protocols` written out like this, TypeScript knows each action's request a
 
 | ocpp-rpc | ocpp-ws-io |
 | --- | --- |
-| `protocols` | Same. Required with `strictMode`, as in ocpp-rpc |
+| `protocols` | Same. Required with `strictMode`, as in ocpp-rpc. A listed protocol without types takes any action name: `client.call("vendor-x", "Ping", params)`. See [protocols without types](/docs/ocpp-ws-io/type-safety#protocols-without-types) |
 | `callTimeoutMs` (30000), `pingIntervalMs` (30000), `deferPingsOnActivity`, `respondWithDetailedErrors`, `callConcurrency` (1) | Same names and defaults |
 | `strictMode`, `strictModeValidators` | Same. `createValidator(subprotocol, schemas)` takes the same arguments |
 | `maxBadMessages` (`Infinity`) | Same name. The default is **50** |

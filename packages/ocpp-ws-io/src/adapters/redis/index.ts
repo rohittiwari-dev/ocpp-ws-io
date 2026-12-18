@@ -10,6 +10,8 @@ import {
 } from "./helpers.js";
 
 export type {
+  IoRedisClient,
+  NodeRedisCommands,
   RedisLikeClient,
   RedisPubSubDriver,
   StreamEntry,

@@ -118,7 +118,10 @@ export type {
   StrictModeMethodsFor,
   UncheckedAction,
   UncheckedHandler,
+  UncheckedName,
   UniqueProtocols,
+  UntypedProtocol,
+  VersionActionName,
   WithUniqueProtocols,
 } from "./protocol.js";
 export {

@@ -14,6 +14,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { RedisAdapter } from "../src/adapters/redis/index.js";
 import {
   createDriver,
+  type NodeRedisClient,
   type RedisPubSubDriver,
   type StreamEntry,
 } from "../src/adapters/redis/helpers.js";
@@ -1001,7 +1002,7 @@ describe("H2: each driver reads where a stream ends", () => {
       unsubscribe: vi.fn(),
       disconnect: vi.fn(),
       xRevRange,
-    };
+    } as Partial<NodeRedisClient> as NodeRedisClient; // only the commands this test reaches
     const driver = createDriver(client, client);
     expect(await driver.xlastId?.("h2:s")).toBe("7-0");
     expect(await driver.xlastId?.("h2:empty")).toBeNull();

@@ -1,7 +1,10 @@
 import type {
+  IoRedisClient,
+  NodeRedisCommands,
   RedisLikeClient,
   RedisPubSubDriver,
 } from "ocpp-ws-io/adapters/redis";
+import { RedisAdapter } from "ocpp-ws-io/adapters/redis";
 import {
   type AnyOCPPRouter,
   type BatchCall,
@@ -18,6 +21,9 @@ import {
   type StreamEntry,
   type StrictModeMethod,
   type StrictServerOptions,
+  type UncheckedName,
+  type UntypedProtocol,
+  type VersionActionName,
 } from "ocpp-ws-io";
 import type { SmartChargingEngine as Engine } from "ocpp-ws-io/smart-charge";
 import type {
@@ -140,3 +146,37 @@ declare const sc: Engine;
 sc.addListener("no-such-event", () => {});
 // @ts-expect-error an event the engine never emits
 sc.removeListener("no-such-event", () => {});
+
+// OP1 (WS-2): a protocol without types takes its actions by name, as in
+// ocpp-rpc. Typed versions keep their checks.
+const openServer = new OCPPServer({ protocols: ["ocpp1.6", "vendor-x"] });
+openServer.on("client", (c) => {
+  void c.call("vendor-x", "VendorPing", { a: 1 });
+  c.handle("vendor-x", "VendorPing", () => ({}));
+  // @ts-expect-error "ocpp1.6" has types: a vendor action there needs unchecked()
+  void c.call("ocpp1.6", "VendorPing", {});
+  // @ts-expect-error a 1.6 action keeps exact params
+  void c.call("BootNotification", { bogus: 1 });
+});
+const anyServer = new OCPPServer({ protocols: [] });
+anyServer.on("client", (c) => {
+  void c.call("VendorPing", {});
+});
+const untyped: UntypedProtocol<"ocpp1.6" | "vendor-x"> = "vendor-x";
+// @ts-expect-error "ocpp1.6" has types
+const typedVersion: UntypedProtocol<"ocpp1.6" | "vendor-x"> = "ocpp1.6";
+const anyName: UncheckedName<"vendor-x"> = "VendorPing";
+const vendorName: VersionActionName<"ocpp1.6" | "vendor-x", "vendor-x"> = "VendorPing";
+void untyped;
+void typedVersion;
+void anyName;
+void vendorName;
+
+// RD1: RedisAdapter takes a client with the commands it sends.
+declare const ioClient: IoRedisClient;
+declare const nodeClient: NodeRedisCommands;
+new RedisAdapter({ pubClient: ioClient, subClient: ioClient });
+new RedisAdapter({ pubClient: nodeClient, subClient: nodeClient });
+declare const pubSubOnly: Pick<RedisLikeClient, "publish" | "subscribe" | "unsubscribe">;
+// @ts-expect-error the adapter also sends get, set, del, xadd and pipelines
+new RedisAdapter({ pubClient: pubSubOnly, subClient: pubSubOnly });

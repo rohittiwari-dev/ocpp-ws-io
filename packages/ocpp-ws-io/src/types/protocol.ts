@@ -22,6 +22,39 @@ export type KnownProtocol<P extends AnyOCPPProtocol> = string extends P
   ? OCPPProtocol
   : Extract<P, OCPPProtocol>;
 /**
+ * The protocols among P without types: listed names not in `OCPPMethodMap`,
+ * such as `"vendor-x"` before `ocpp generate` adds its types. Their actions
+ * are sent and handled by name, as ocpp-rpc takes them:
+ * `call("vendor-x", "VendorPing", params)`. A plain `string` has none: it
+ * stands for the typed versions.
+ */
+export type UntypedProtocol<P extends AnyOCPPProtocol> = string extends P
+  ? never
+  : Exclude<P, OCPPProtocol>;
+/**
+ * The action name the overloads for unchecked actions take without a
+ * version. Any name when no protocol of P has types (only names such as
+ * `"vendor-x"`, or `protocols: []`, which negotiates none), as in ocpp-rpc.
+ * Otherwise `unchecked("X")`, so a misspelt action of a typed version stays
+ * a type error.
+ */
+/**
+ * The action names a version-named overload for unchecked actions takes on
+ * version V of P: any name when V has no types (`call("vendor-x",
+ * "VendorPing", params)`), otherwise `unchecked("X")`.
+ */
+export type VersionActionName<
+  P extends AnyOCPPProtocol,
+  V extends AnyOCPPProtocol,
+> = UncheckedAction | (V extends UntypedProtocol<P> ? string : never);
+export type UncheckedName<P extends AnyOCPPProtocol> = [P] extends [never]
+  ? string
+  : string extends P
+    ? UncheckedAction
+    : [Extract<P, OCPPProtocol>] extends [never]
+      ? string
+      : UncheckedAction;
+/**
  * `ctx.protocol` in a handler registered without a version, on a client or
  * route for P: one of P's protocols, or any string when P is untyped.
  * @internal

@@ -54,7 +54,8 @@ import {
   type RequestOf,
   SecurityProfile,
   type StrictModeMethodsFor,
-  type UncheckedAction,
+  type UncheckedName,
+  type VersionActionName,
   type WithUniqueProtocols,
 } from "../types/protocol.js";
 import type {
@@ -2048,16 +2049,16 @@ export class OCPPServer<
   /** Send an action the types do not check — `sendToClient(id, unchecked("VendorPing"), params)`. */
   async sendToClient<TResult = JsonObject>(
     identity: string,
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
   /** Send an action the types do not check on one of the server's protocols. */
-  async sendToClient<TResult = JsonObject>(
+  async sendToClient<TResult = JsonObject, V extends P = P>(
     identity: string,
-    version: P,
-    method: UncheckedAction,
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
@@ -2129,15 +2130,15 @@ export class OCPPServer<
 
   async safeSendToClient<TResult = JsonObject>(
     identity: string,
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
-  async safeSendToClient<TResult = JsonObject>(
+  async safeSendToClient<TResult = JsonObject, V extends P = P>(
     identity: string,
-    version: P,
-    method: UncheckedAction,
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
@@ -2453,7 +2454,7 @@ export class OCPPServer<
 
   /** Broadcast an action the types do not check — `broadcast(unchecked("VendorPing"), params)`. */
   async broadcast(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
   ): Promise<import("../types/index.js").BroadcastResult>;
 
@@ -2491,7 +2492,7 @@ export class OCPPServer<
   /** broadcastBatch for an action the types do not check. */
   async broadcastBatch(
     identities: string[],
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
     options?: CallOptions,
   ): Promise<BroadcastBatchResult>;

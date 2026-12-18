@@ -1,9 +1,12 @@
 import { describe, it, expect, vi } from "vitest";
 import { RedisAdapter } from "../src/adapters/redis/index.js";
+import type { IoRedisClient } from "../src/adapters/redis/helpers.js";
 import { InMemoryAdapter } from "../src/adapters/adapter.js";
 
 // Mock Redis client with all required methods
-const createMockRedis = () => ({
+// Only the commands these tests reach; typed as a client for RedisAdapter.
+const createMockRedis = () => {
+  const mock = {
   publish: vi.fn().mockResolvedValue(1),
   subscribe: vi.fn().mockResolvedValue(undefined),
   unsubscribe: vi.fn().mockResolvedValue(undefined),
@@ -20,7 +23,9 @@ const createMockRedis = () => ({
     set: vi.fn().mockReturnThis(),
     exec: vi.fn().mockResolvedValue([]),
   }),
-});
+};
+  return mock as typeof mock & IoRedisClient;
+};
 
 // ─── C1: Batch Presence Pipeline ─────────────────────────────────
 

@@ -30,8 +30,9 @@ import type {
   SessionData,
   StrictModeMethodsFor,
   TypedEventEmitter,
-  UncheckedAction,
   UncheckedHandler,
+  UncheckedName,
+  VersionActionName,
   WithUniqueProtocols,
 } from "../types/index.js";
 import { EventEmitterBase } from "./emitter-base.js";
@@ -372,7 +373,7 @@ export class OCPPRouter<
    * @throws {Error} AT RUNTIME when a client connects, if a handler for this method is already registered for that client.
    */
   handle(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     handler: UncheckedHandler<RouterHandlerContext<JsonObject, P>>,
   ): this;
 
@@ -382,9 +383,9 @@ export class OCPPRouter<
    *
    * @throws {Error} AT RUNTIME when a client connects, if a handler for this version and method is already registered for that client.
    */
-  handle(
-    version: P,
-    method: UncheckedAction,
+  handle<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     handler: UncheckedHandler<RouterHandlerContext<JsonObject, P>>,
   ): this;
 

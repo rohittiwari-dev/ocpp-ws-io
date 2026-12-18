@@ -92,11 +92,13 @@ Furthermore, if the Redis connection itself experiences a temporary blackout, th
 
 ### Configuration Options
 
+The clients are ioredis `Redis` instances (v5 or v6) or node-redis clients (v4 or v5) on the default RESP2 protocol. For Redis Cluster, use [`ClusterDriver`](#redis-cluster-mode). `RedisLikeClient` lists the commands the adapter sends, so a client object you build yourself, such as a wrapper or a test double, must have them all: `set`, `get`, `del`, `expire`, `eval`, the stream commands and `pipeline()` (ioredis) or `multi()` (node-redis). `IoRedisClient` and `NodeRedisCommands` name the two shapes.
+
 | Option               | Type       | Description                                                        |
 | :------------------- | :--------- | :----------------------------------------------------------------- |
-| `pubClient`          | `Redis`    | Used for publishing and setting keys.                              |
-| `subClient`          | `Redis`    | Used for Pub/Sub subscriptions.                                    |
-| `blockingClient`     | `Redis`    | (Optional) Dedicated for `XREAD`.                                  |
+| `pubClient`          | `RedisLikeClient` | Used for publishing and setting keys.                       |
+| `subClient`          | `RedisLikeClient` | Used for Pub/Sub subscriptions.                             |
+| `blockingClient`     | `RedisLikeClient` | (Optional) Dedicated for `XREAD`.                           |
 | `prefix`             | `string`   | Key prefix (default: `ocpp-ws-io:`).                               |
 | `streamMaxLen`       | `number`   | Entries kept per node stream (default: `1000`). Older entries are trimmed, read or not. |
 | `streamTtlSeconds`   | `number`   | TTL for ephemeral stream keys (default: `300`).                    |

@@ -62,6 +62,8 @@ import {
   type StrictModeMethodsFor,
   type UncheckedAction,
   type UncheckedHandler,
+  type UncheckedName,
+  type VersionActionName,
   type WithUniqueProtocols,
 } from "../types/protocol.js";
 import { safeSend } from "./backpressure.js";
@@ -503,7 +505,7 @@ export class OCPPClient<
    *
    * @throws {Error} If a handler for this method is already registered on this client instance.
    */
-  handle(method: UncheckedAction, handler: UncheckedHandler): void;
+  handle(method: UncheckedName<P>, handler: UncheckedHandler): void;
 
   /**
    * Register a version-specific handler for an action the types do not check —
@@ -512,7 +514,11 @@ export class OCPPClient<
    *
    * @throws {Error} If a handler for this version and method is already registered on this client instance.
    */
-  handle(version: P, method: UncheckedAction, handler: UncheckedHandler): void;
+  handle<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
+    handler: UncheckedHandler,
+  ): void;
 
   /**
    * Register a wildcard handler for all unhandled methods.
@@ -571,6 +577,8 @@ export class OCPPClient<
       | SendMethodNames<KnownProtocol<P>>
       | UncheckedAction,
   ): void;
+  /** The same for an action of a protocol without types, as `handle(name, …)` takes it. */
+  removeHandler<M extends UncheckedName<P>>(method: M): void;
   /**
    * Remove a registered handler for a specific version and method.
    */
@@ -581,7 +589,10 @@ export class OCPPClient<
   /**
    * Remove a version-specific handler for an action the types do not check.
    */
-  removeHandler(version: P, method: UncheckedAction): void;
+  removeHandler<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
+  ): void;
   removeHandler(versionOrMethod?: string, method?: string): void {
     if (versionOrMethod && method) {
       // removeHandler(version, method) — version-specific
@@ -692,7 +703,7 @@ export class OCPPClient<
    * `call(unchecked("VendorPing"), params, { noReply: true })`.
    */
   async call(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params: object,
     options: NoReplyCallOptions,
   ): Promise<void>;
@@ -703,7 +714,7 @@ export class OCPPClient<
    * object unless a type is given: `call<VendorPong>(unchecked("VendorPing"), params)`.
    */
   async call<TResult = JsonObject>(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult>;
@@ -712,9 +723,9 @@ export class OCPPClient<
    * A version-specific CALL of an action the types do not check, without
    * waiting for its answer. The version must be one of the client's protocols.
    */
-  async call(
-    version: P,
-    method: UncheckedAction,
+  async call<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params: object,
     options: NoReplyCallOptions,
   ): Promise<void>;
@@ -724,9 +735,9 @@ export class OCPPClient<
    * `call("vendor-proto", unchecked("Ping"), params)`. The version must be
    * one of the client's protocols.
    */
-  async call<TResult = JsonObject>(
-    version: P,
-    method: UncheckedAction,
+  async call<TResult = JsonObject, V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult>;
@@ -770,7 +781,7 @@ export class OCPPClient<
 
   /** callImmediate for an action the types do not check — \`callImmediate(unchecked("VendorPing"), params)\`. */
   callImmediate<TResult = JsonObject>(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult>;
@@ -814,7 +825,7 @@ export class OCPPClient<
    * Send a SEND message the types do not check —
    * `send(unchecked("VendorEvent"), params)`.
    */
-  async send(method: UncheckedAction, params?: object): Promise<void>;
+  async send(method: UncheckedName<P>, params?: object): Promise<void>;
 
   send(
     method: string,
@@ -863,7 +874,7 @@ export class OCPPClient<
 
   /** Safe call of an action the types do not check — `safeCall(unchecked("VendorPing"), params)`. */
   async safeCall<TResult = JsonObject>(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
@@ -872,9 +883,9 @@ export class OCPPClient<
    * Version-specific safe call of an action the types do not check. The
    * version must be one of the client's protocols.
    */
-  async safeCall<TResult = JsonObject>(
-    version: P,
-    method: UncheckedAction,
+  async safeCall<TResult = JsonObject, V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;

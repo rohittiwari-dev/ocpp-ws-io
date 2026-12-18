@@ -581,6 +581,7 @@ A custom protocol needs its types, declared in `OCPPMethodMap` so calls and hand
 | JSON schemas for the protocol      | `ocpp generate --schema ./vendor-schemas.json --name vendor-proto` (the CLI in `ocpp-ws-io`; see [Project Setup & Generation](/docs/cli/project-setup)) | Types, their declaration and the validator from the same schemas, so they never disagree. Run it again when the schemas change |
 | No schemas, only the shapes        | Declare the types by hand, as below                                                                                                                | Types; nothing validates the messages                                                                                          |
 | Schemas you write or load yourself | Declare the types by hand and build the validator with `createValidator`                                                                           | Validation, with types you keep in step with the schemas yourself                                                              |
+| Nothing yet                        | List the protocol in `protocols` and use its actions by name, as in ocpp-rpc. See [protocols without types](#protocols-without-types)              | Any action name and any params. Responses are JSON objects unless you give a type                                              |
 
 Declared by hand, in one file, with a CALL action, a SEND message and a validator:
 
@@ -727,10 +728,31 @@ const pong = await client.call(unchecked('VendorPing'), { n: 1 }); // a JSON obj
 const typed = await client.call<{ pong: boolean }>(unchecked('VendorPing'), {});
 typed.pong; // boolean, as you said
 client.handle(unchecked('VendorPing'), () => ({ pong: true }));
-await client.call('vendor-proto', unchecked('Ping'), {});
+await client.call('ocpp1.6', unchecked('VendorPing'), {});
 ```
 
 Prefer declaring the action, as above: an `unchecked()` call is checked neither for its params nor its response.
+
+### Protocols without types
+
+A protocol in `protocols` that has no types in `OCPPMethodMap` takes any action name, as ocpp-rpc does. You need neither `unchecked()` nor a validator, unless strict mode covers that protocol.
+
+```typescript
+const server = new OCPPServer({ protocols: ['ocpp1.6', 'vendor-proto'] });
+
+server.on('client', (client) => {
+	client.handle('vendor-proto', 'Ping', () => ({ pong: true })); // any name
+	void client.call('vendor-proto', 'Ping', { n: 1 }); // any params
+	void client.call('BootNotification', { bogus: 1 }); // error: 1.6 params are still checked
+	void client.call('ocpp1.6', 'Ping', {}); // error: ocpp1.6 has types, so use unchecked('Ping')
+});
+```
+
+- **Name the version** when the list mixes typed and untyped protocols: `call('vendor-proto', 'Ping', params)`. Without a version, a name is checked against the typed versions.
+- **Leave the version out** when no listed protocol has types (`protocols: ['vendor-proto']`), or with `protocols: []`, which accepts every client and negotiates no protocol: `call('Ping', params)`.
+- **Without `protocols`**, the server offers the OCPP versions, so names are checked against them.
+- **Typed suggestions stay.** Your editor still suggests the typed versions' actions and their fields.
+- **Add types later** with `ocpp generate` or a declaration, as in [Custom protocols](#custom-protocols). The calls then become checked.
 
 ## Common type errors
 
