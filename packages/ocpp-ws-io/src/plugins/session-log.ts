@@ -22,7 +22,7 @@ export interface SessionLogOptions {
    * - `"verbose"`: + bad messages, security events
    * @default "standard"
    */
-  logLevel?: "minimal" | "standard" | "verbose";
+  logLevel?: "minimal" | "standard" | "verbose" | undefined;
 }
 
 /**

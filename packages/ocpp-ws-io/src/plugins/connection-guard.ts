@@ -13,24 +13,24 @@ export interface ConnectionGuardOptions {
    * Close code sent when the limit is exceeded.
    * @default 4029
    */
-  closeCode?: number;
+  closeCode?: number | undefined;
   /**
    * Close reason sent when the limit is exceeded.
    * @default "Connection limit reached"
    */
-  closeReason?: string;
+  closeReason?: string | undefined;
   /**
    * Force-close clients that exceed pong timeout (dead peers).
    * Reclaims connection slots held by unresponsive clients.
    * @default true
    */
-  forceCloseOnPongTimeout?: boolean;
+  forceCloseOnPongTimeout?: boolean | undefined;
   /**
    * Force-close clients experiencing backpressure (slow consumers).
    * Useful for freeing slots when a client can't keep up.
    * @default false
    */
-  forceCloseOnBackpressure?: boolean;
+  forceCloseOnBackpressure?: boolean | undefined;
   /**
    * Logger for guard events.
    */

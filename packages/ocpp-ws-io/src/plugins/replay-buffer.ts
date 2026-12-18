@@ -124,7 +124,7 @@ export interface ReplayBufferOptions {
    * Prefix for Redis keys
    * @default "ocpp:replay:"
    */
-  prefix?: string;
+  prefix?: string | undefined;
 
   /**
    * Resolve the caller's promise with a {@link QueuedOfflineResponse} when a
@@ -140,20 +140,20 @@ export interface ReplayBufferOptions {
    * is still queued either way; this only decides how the caller hears about
    * it.
    */
-  syntheticResponse?: boolean;
+  syntheticResponse?: boolean | undefined;
 
   /**
    * Maximum number of messages to flush concurrently on reconnection.
    * Prevents overwhelming a freshly-connected client.
    * @default 5
    */
-  flushConcurrency?: number;
+  flushConcurrency?: number | undefined;
 
   /**
    * Delay in ms between each flush batch to avoid overwhelming the client.
    * @default 200
    */
-  flushDelayMs?: number;
+  flushDelayMs?: number | undefined;
 
   /**
    * How many times one queued command may be replayed before it is dropped.
@@ -169,7 +169,7 @@ export interface ReplayBufferOptions {
    * Requires `lpush` on the Redis client. Set `0` for the previous
    * behaviour of one attempt and no return to the queue.
    */
-  maxReplayAttempts?: number;
+  maxReplayAttempts?: number | undefined;
 
   /**
    * How old a queued command may be when the charger reconnects, before it is
@@ -191,7 +191,7 @@ export interface ReplayBufferOptions {
    * Set `0` to disable expiry and replay regardless of age — only when every
    * queued command is genuinely time-independent.
    */
-  maxQueueAgeMs?: number;
+  maxQueueAgeMs?: number | undefined;
 
   /**
    * Which commands may still be replayed. Unset replays everything that is
@@ -221,7 +221,9 @@ export interface ReplayBufferOptions {
    *
    * See {@link SAFE_TO_REPLAY} for a starting point.
    */
-  replayable?: string[] | ((action: string, ageMs: number) => boolean);
+  replayable?:
+    | (string[] | ((action: string, ageMs: number) => boolean))
+    | undefined;
 
   /**
    * Optional logger. Falls back to silent no-op if not provided.
@@ -614,7 +616,7 @@ export interface ReplayQueueOptions {
    * The plugin's key prefix.
    * @default "ocpp:replay:"
    */
-  prefix?: string;
+  prefix?: string | undefined;
 }
 
 /** A command waiting in a charger's replay queue. */

@@ -10,12 +10,14 @@ export interface AttachOcppHonoOptions {
    * Only requests with a URL starting with this prefix will be upgraded.
    * E.g., "/ocpp" or ["/v1/ocpp", "/v2/ocpp"]
    */
-  upgradePathPrefix?: string | string[];
+  upgradePathPrefix?: string | string[] | undefined;
   /**
    * Advanced filter for upgrade requests. If provided, this overrides `upgradePathPrefix`.
    * Return true to allow the upgrade.
    */
-  upgradeFilter?: (pathname: string, req: IncomingMessage) => boolean;
+  upgradeFilter?:
+    | ((pathname: string, req: IncomingMessage) => boolean)
+    | undefined;
 }
 
 declare module "hono" {

@@ -86,26 +86,26 @@ export interface LoggerLikeNotOptional {
  */
 export interface LoggingConfig {
   /** Enable/disable logging (default: true) */
-  enabled?: boolean;
+  enabled?: boolean | undefined;
   /**
    * Enable OCPP exchange logging (default: false).
    * Adds `direction: 'IN' | 'OUT'` to OCPP message logs.
    * When combined with `prettify`, renders styled exchange lines:
    * `⚡ CP-101  →  BootNotification  [IN]`
    */
-  exchangeLog?: boolean;
+  exchangeLog?: boolean | undefined;
   /**
    * Enable pretty-printed colored output (default: false).
    * Uses voltlog-io's prettyTransport with icons, colors, and timestamps.
    * Without this, logs are structured JSON.
    */
-  prettify?: boolean;
+  prettify?: boolean | undefined;
   /** Log level for the default voltlog-io logger (default: 'INFO') */
-  level?: string;
+  level?: string | undefined;
   /** Custom logger — replaces the default voltlog-io entirely */
-  logger?: LoggerLike;
+  logger?: LoggerLike | undefined;
   /** Custom VoltLog transport function — receives formatted logs */
-  handler?: (entry: LogEntry) => void | Promise<void>;
+  handler?: ((entry: LogEntry) => void | Promise<void>) | undefined;
 
   // ─── Display Options (only apply to default voltlog-io logger) ──
 
@@ -114,21 +114,21 @@ export interface LoggingConfig {
    * `INFO Server listening {"port":5000,"host":"0.0.0.0"}`
    *                         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ ← hidden when false
    */
-  showMetadata?: boolean;
+  showMetadata?: boolean | undefined;
   /**
    * Show source context object in log output (default: true).
    * `INFO Server listening {"component":"OCPPServer"} {"port":5000}`
    *                         ^^^^^^^^^^^^^^^^^^^^^^^^ ← hidden when false
    */
-  showSourceMeta?: boolean;
+  showSourceMeta?: boolean | undefined;
   /**
    * Prettify source context into a compact tag (default: false).
    * `{"component":"OCPPServer","identity":"CP-1"}` → `[OCPPServer/CP-1]`
    */
-  prettifySource?: boolean;
+  prettifySource?: boolean | undefined;
   /**
    * Prettify trailing metadata into readable key=value pairs (default: false).
    * `{"port":5000,"host":"0.0.0.0"}` → `port=5000 host=0.0.0.0`
    */
-  prettifyMetadata?: boolean;
+  prettifyMetadata?: boolean | undefined;
 }

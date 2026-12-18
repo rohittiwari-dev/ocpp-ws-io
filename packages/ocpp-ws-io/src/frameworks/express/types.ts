@@ -42,16 +42,18 @@ export interface AttachOcppExpressOptions {
    * Only pass matching upgrade requests to OCPP.
    * Example: "/ocpp" handles "/ocpp/CP-001"; "/ocpp/*" does the same.
    */
-  upgradePathPrefix?: string | string[];
+  upgradePathPrefix?: string | string[] | undefined;
   /**
    * Advanced upgrade filter. Return true to let OCPP handle the request.
    */
-  upgradeFilter?: (pathname: string, req: IncomingMessage) => boolean;
+  upgradeFilter?:
+    | ((pathname: string, req: IncomingMessage) => boolean)
+    | undefined;
   /**
    * Also close the owning HTTP server when binding.close() is called.
    * Defaults to false because Express usually owns the HTTP server lifecycle.
    */
-  closeHttpServer?: boolean;
+  closeHttpServer?: boolean | undefined;
 }
 
 export interface OcppExpressBinding {

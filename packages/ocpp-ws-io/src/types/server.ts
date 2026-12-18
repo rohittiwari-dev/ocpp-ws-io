@@ -37,12 +37,13 @@ export interface RateLimitOptions {
     | ((
         client: import("../server/server-client.js").OCPPServerClient,
         rawData: JsonValue,
-      ) => void | Promise<void>);
+      ) => void | Promise<void>)
+    | undefined;
   /**
    * Specific limits applied purely to individual methods (e.g. Heartbeat, BootNotification).
    * Note: The method must be parsed from the raw JSON payload to apply this.
    */
-  methods?: Record<string, { limit: number; windowMs: number }>;
+  methods?: Record<string, { limit: number; windowMs: number }> | undefined;
 
   // ─── Adaptive Rate Limiting ──────────────────────────────────────
 
@@ -51,50 +52,50 @@ export interface RateLimitOptions {
    * When enabled, the token refill rate is automatically reduced under
    * high load and restored after a cooldown period. (default: false)
    */
-  adaptive?: boolean;
+  adaptive?: boolean | undefined;
   /**
    * CPU usage percent threshold to begin throttling.
    * Applies only when `adaptive` is true. (default: 70)
    */
-  cpuThresholdPercent?: number;
+  cpuThresholdPercent?: number | undefined;
   /**
    * Memory usage percent threshold to begin throttling. This is process-wide
    * memory against the applicable limit — the cgroup limit when one is set,
    * otherwise host memory — not V8 heap.
    * Applies only when `adaptive` is true. (default: 85)
    */
-  memThresholdPercent?: number;
+  memThresholdPercent?: number | undefined;
   /**
    * Time (ms) both CPU and memory must stay below their thresholds
    * before restoring the original rate. (default: 10000)
    */
-  cooldownMs?: number;
+  cooldownMs?: number | undefined;
   /**
    * How often (ms) to sample CPU and memory.
    * Applies only when `adaptive` is true. (default: 2000)
    */
-  sampleIntervalMs?: number;
+  sampleIntervalMs?: number | undefined;
 }
 // ─── Router Options ──────────────────────────────────────────────
 
 export interface RouterConfig<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   /** Accepted OCPP subprotocols (e.g. ["ocpp1.6"]) */
-  protocols?: readonly P[];
+  protocols?: readonly P[] | undefined;
   /** Call timeout in ms — overrides server default */
-  callTimeoutMs?: number;
+  callTimeoutMs?: number | undefined;
   /** Ping interval in ms — overrides server default */
-  pingIntervalMs?: number;
+  pingIntervalMs?: number | undefined;
   /** Defer pings if activity detected — overrides server default */
-  deferPingsOnActivity?: boolean;
+  deferPingsOnActivity?: boolean | undefined;
   /** Max concurrent outbound calls — overrides server default */
-  callConcurrency?: number;
+  callConcurrency?: number | undefined;
   /** Enable strict mode validation — overrides server default */
-  strictMode?: boolean | readonly Configured<P>[];
+  strictMode?: boolean | readonly Configured<P>[] | undefined;
   /**
    * If defined, restricts strict mode validation ONLY to these methods:
    * `config()` takes the route's protocols' ({@link StrictModeMethodsFor})
    */
-  strictModeMethods?: readonly StrictModeMethod[];
+  strictModeMethods?: readonly StrictModeMethod[] | undefined;
   /**
    * Rate Limiting configuration — overrides server default.
    *
@@ -104,7 +105,7 @@ export interface RouterConfig<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
    * memory, so it cannot be scoped to one route. Set those in
    * `ServerOptions.rateLimit`; setting them here logs a warning and is ignored.
    */
-  rateLimit?: RateLimitOptions;
+  rateLimit?: RateLimitOptions | undefined;
 }
 /**
  * Which reverse proxies to trust: `true` for one, a number for that many, or
@@ -120,7 +121,7 @@ export interface CORSOptions {
    * Allowed exact IPv4/IPv6 addresses or CIDR ranges
    * (e.g. "10.0.0.0/8", "2001:db8::/32").
    */
-  allowedIPs?: string[];
+  allowedIPs?: string[] | undefined;
   /**
    * Allowed `Origin` header values (e.g. "https://dashboard.example.com").
    *
@@ -130,9 +131,9 @@ export interface CORSOptions {
    * Do not rely on `allowedOrigins` for authentication — use `auth()` / Basic
    * Auth / mTLS for that.
    */
-  allowedOrigins?: string[];
+  allowedOrigins?: string[] | undefined;
   /** Allowed WebSocket protocol schemes */
-  allowedSchemes?: ("ws" | "wss")[];
+  allowedSchemes?: ("ws" | "wss")[] | undefined;
   /**
    * Trust reverse proxies' forwarding headers. (default: false)
    *
@@ -151,7 +152,7 @@ export interface CORSOptions {
    * `connectionRateLimit.trustProxy` overrides this for IP resolution, so
    * rate limiting can trust a proxy without enabling CORS.
    */
-  trustProxy?: TrustProxy;
+  trustProxy?: TrustProxy | undefined;
 }
 // ─── Server Options ──────────────────────────────────────────────
 
@@ -339,7 +340,7 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
     | {
         limit: number;
         windowMs: number;
-        trustProxy?: TrustProxy;
+        trustProxy?: TrustProxy | undefined;
       }
     | undefined;
   /**
@@ -578,7 +579,7 @@ export interface TelemetryConfig {
    * Interval in ms to push server stats to plugins via `onTelemetry`.
    * Set to 0 to disable. (default: 0 — disabled)
    */
-  pushIntervalMs?: number;
+  pushIntervalMs?: number | undefined;
 }
 // ─── Observability ─────────────────────────────────────────────────
 
@@ -632,15 +633,15 @@ export interface HealthEndpointOptions {
    *
    * Omit to leave the endpoints open (equivalent to `healthEndpoint: true`).
    */
-  auth?: HealthEndpointAuth;
+  auth?: HealthEndpointAuth | undefined;
 }
 // ─── Listen Options ──────────────────────────────────────────────
 
 export interface ListenOptions {
   /** Existing HTTP/HTTPS server to attach to */
-  server?: import("node:http").Server | import("node:https").Server;
+  server?: import("node:http").Server | import("node:https").Server | undefined;
   /** Hostname to bind to */
-  host?: string;
+  host?: string | undefined;
   /** Signal to abort the listen */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
 }

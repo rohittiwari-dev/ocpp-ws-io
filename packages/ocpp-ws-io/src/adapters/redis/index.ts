@@ -43,9 +43,9 @@ export type RedisAdapterMetrics = {
 
 export interface RedisAdapterOptions {
   /** Redis client for publishing (required unless `driver` is provided) */
-  pubClient?: RedisLikeClient;
+  pubClient?: RedisLikeClient | undefined;
   /** Redis client for subscribing — must be a separate connection (required unless `driver` is provided) */
-  subClient?: RedisLikeClient;
+  subClient?: RedisLikeClient | undefined;
   /**
    * A third, dedicated Redis client used only for blocking stream reads.
    *
@@ -57,14 +57,14 @@ export interface RedisAdapterOptions {
    * works, falling back to a non-blocking poll plus a 1s sleep, which adds up
    * to a second to each leg of a cross-node call.
    */
-  blockingClient?: RedisLikeClient;
+  blockingClient?: RedisLikeClient | undefined;
   /**
    * Pre-built driver (e.g. a ClusterDriver) used directly as the primary
    * driver. When set, pubClient/subClient/blockingClient are ignored.
    */
-  driver?: RedisPubSubDriver;
+  driver?: RedisPubSubDriver | undefined;
   /** Optional key prefix for channels (default: 'ocpp-ws-io:') */
-  prefix?: string;
+  prefix?: string | undefined;
   /**
    * Where the adapter reports transport problems.
    *
@@ -72,27 +72,29 @@ export interface RedisAdapterOptions {
    * to any structured logging setup and unroutable in production. Pass the
    * server's logger (or any object with these methods) to get them.
    */
-  logger?: {
-    warn?(msg: string, meta?: Record<string, unknown>): void;
-    error?(msg: string, meta?: Record<string, unknown>): void;
-  };
+  logger?:
+    | {
+        warn?(msg: string, meta?: Record<string, unknown>): void;
+        error?(msg: string, meta?: Record<string, unknown>): void;
+      }
+    | undefined;
   /**
    * Entries kept per node stream (default: 1000). XADD trims the oldest past
    * this, read or not, so a node that falls this many entries behind loses the
    * oldest unread ones. `metrics().streamOverruns` counts the times it fell
    * that far behind.
    */
-  streamMaxLen?: number;
+  streamMaxLen?: number | undefined;
   /**
    * TTL in seconds for ephemeral stream keys (default: 300).
    * Prevents abandoned channel keys from leaking memory in Redis.
    */
-  streamTtlSeconds?: number;
+  streamTtlSeconds?: number | undefined;
   /**
    * Presence TTL in seconds (default: 300).
    * Used for batch presence heartbeat pipeline.
    */
-  presenceTtlSeconds?: number;
+  presenceTtlSeconds?: number | undefined;
   /**
    * Number of Redis connections to pool for message publishing (default: 1),
    * spreading load across TCP connections instead of queueing behind one.
@@ -110,7 +112,7 @@ export interface RedisAdapterOptions {
    * Requires `driverFactory`; without one the pool stays at a single
    * connection and the adapter warns.
    */
-  poolSize?: number;
+  poolSize?: number | undefined;
   /**
    * Creates the extra driver instances for the pool. Each call must return a
    * fresh, independent set of Redis connections — reusing one client across
@@ -120,7 +122,7 @@ export interface RedisAdapterOptions {
    * connection, so the adapter logs a warning rather than leaving you to
    * discover it from throughput.
    */
-  driverFactory?: () => RedisPubSubDriver;
+  driverFactory?: (() => RedisPubSubDriver) | undefined;
 }
 
 /**

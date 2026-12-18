@@ -52,13 +52,13 @@ export interface SchemaVersioningOptions {
    *   a call this side makes, or the reply to one, fails with the error.
    * @default "passthrough"
    */
-  unmatchedBehavior?: "passthrough" | "reject";
+  unmatchedBehavior?: "passthrough" | "reject" | undefined;
 
   /**
    * Optional: Only apply transformations when client protocol matches this version.
    * If not set, applies to all clients.
    */
-  applyWhen?: string;
+  applyWhen?: string | undefined;
 
   /**
    * Optional logger.

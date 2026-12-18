@@ -519,7 +519,7 @@ export class OCPPClient<
    *
    * @throws {Error} If a wildcard handler is already registered on this client instance.
    */
-  handle(handler: WildcardHandler): void;
+  handle(handler: WildcardHandler<P>): void;
 
   handle(...args: HandleArgs): void {
     if (args.length === 1 && typeof args[0] === "function") {

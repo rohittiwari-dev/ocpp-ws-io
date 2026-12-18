@@ -323,7 +323,7 @@
 		"@types/ws": "^8.18.2",
 		"ajv": "^8.20.0",
 		"ajv-formats": "^3.0.1",
-		"voltlog-io": "^1.0.10",
+		"voltlog-io": "^1.0.11",
 		"ws": "^8.23.2"
 	},
 	"devDependencies": {

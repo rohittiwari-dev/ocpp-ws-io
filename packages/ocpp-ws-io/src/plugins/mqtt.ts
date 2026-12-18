@@ -55,7 +55,7 @@ export interface MqttPluginOptions {
    * Purely observational — it cannot retry, and returning does not change what
    * the plugin does next.
    */
-  onPublishError?: (error: Error, ctx: { topic: string }) => void;
+  onPublishError?: ((error: Error, ctx: { topic: string }) => void) | undefined;
 
   /**
    * Topic prefix for all published messages.
@@ -64,13 +64,13 @@ export interface MqttPluginOptions {
    * (`CP#` is `CP%23`); `decodeURIComponent` gives the identity back.
    * @default "ocpp"
    */
-  topicPrefix?: string;
+  topicPrefix?: string | undefined;
 
   /**
    * Which events to publish.
    * @default ["connect", "disconnect", "message", "security"]
    */
-  events?: MqttEvent[];
+  events?: MqttEvent[] | undefined;
 
   /**
    * QoS level for published messages.
@@ -79,13 +79,13 @@ export interface MqttPluginOptions {
    * - 2: exactly once (slowest)
    * @default 0
    */
-  qos?: 0 | 1 | 2;
+  qos?: 0 | 1 | 2 | undefined;
 
   /**
    * Whether to publish full message payloads or just metadata.
    * @default false
    */
-  includePayload?: boolean;
+  includePayload?: boolean | undefined;
 
   /**
    * Custom topic builder for full control over topic structure.
@@ -93,19 +93,21 @@ export interface MqttPluginOptions {
    * it: escape `#`, `+` and `/` yourself, or one charger can break the
    * broker connection for all.
    */
-  topicBuilder?: (event: string, identity?: string) => string;
+  topicBuilder?: ((event: string, identity?: string) => string) | undefined;
 
   /**
    * Transform the payload before publishing.
    * Useful for filtering sensitive data or reformatting.
    */
-  transform?: (payload: Record<string, unknown>) => Record<string, unknown>;
+  transform?:
+    | ((payload: Record<string, unknown>) => Record<string, unknown>)
+    | undefined;
 
   /**
    * Optional async worker for non-blocking publishes.
    * When provided, all publish calls are enqueued to the worker.
    */
-  worker?: AsyncWorkerPlugin;
+  worker?: AsyncWorkerPlugin | undefined;
 }
 
 /**

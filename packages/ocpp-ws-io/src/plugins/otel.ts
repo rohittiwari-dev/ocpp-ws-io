@@ -5,24 +5,29 @@ import type { OCPPPlugin, OCPPServerStats } from "../types/index.js";
  */
 export interface OtelPluginOptions {
   /** Service name for the tracer (default: "ocpp-server") */
-  serviceName?: string;
+  serviceName?: string | undefined;
   /**
    * Custom OpenTelemetry Tracer instance.
    * If omitted, the plugin will attempt to get a tracer from the global
    * `@opentelemetry/api` module (must be installed as a peer dependency).
    */
-  tracer?: {
-    startSpan: (
-      name: string,
-      options?: Record<string, unknown>,
-    ) => {
-      setAttribute: (key: string, value: string | number | boolean) => void;
-      setStatus: (status: { code: number; message?: string }) => void;
-      addEvent: (name: string, attributes?: Record<string, unknown>) => void;
-      recordException: (error: Error) => void;
-      end: () => void;
-    };
-  };
+  tracer?:
+    | {
+        startSpan: (
+          name: string,
+          options?: Record<string, unknown>,
+        ) => {
+          setAttribute: (key: string, value: string | number | boolean) => void;
+          setStatus: (status: { code: number; message?: string }) => void;
+          addEvent: (
+            name: string,
+            attributes?: Record<string, unknown>,
+          ) => void;
+          recordException: (error: Error) => void;
+          end: () => void;
+        };
+      }
+    | undefined;
 }
 
 interface SpanLike {

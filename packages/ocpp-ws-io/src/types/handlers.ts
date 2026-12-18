@@ -114,12 +114,18 @@ export type SendHandlerOf<
 /**
  * A handler for every action without one of its own. It gets the payload as
  * a JSON object and answers with an object, sent as JSON. `undefined` or
- * `null` is sent as `{}`; `NOREPLY` sends nothing.
+ * `null` is sent as `{}`; `NOREPLY` sends nothing. `context.protocol` is
+ * one of the connection's protocols P.
  */
-export type WildcardHandler = (
-  context: HandlerContext<JsonObject>,
-  // biome-ignore lint/suspicious/noConfusingVoidType: a declared handler that returns nothing is typed void
-) => HandlerResult<object | null | undefined | void>;
+export type WildcardHandler<P extends AnyOCPPProtocol = AnyOCPPProtocol> = {
+  // A method, so a handler for the client's protocols P can be kept where a
+  // handler for any protocol is (strictFunctionTypes leaves methods
+  // bivariant). One for protocols the client does not use is still refused.
+  handler(
+    context: HandlerContext<JsonObject, string, P | undefined>,
+    // biome-ignore lint/suspicious/noConfusingVoidType: a declared handler that returns nothing is typed void
+  ): HandlerResult<object | null | undefined | void>;
+}["handler"];
 /**
  * `handle()`'s arguments as its implementation reads them, whichever overload
  * was called: a wildcard handler, an action and its handler, or a version, an

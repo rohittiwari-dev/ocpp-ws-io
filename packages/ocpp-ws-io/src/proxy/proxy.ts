@@ -38,7 +38,7 @@ export interface OCPPProtocolProxyOptions {
   upstreamEndpoint: string;
   /** The version the proxy speaks to the CSMS, such as `"ocpp2.1"`. */
   upstreamProtocol: OCPPProtocol;
-  sessionStore?: ISessionStore;
+  sessionStore?: ISessionStore | undefined;
   /**
    * How long a charger's session (its open transactions and their ids) is
    * kept after it disconnects. A charger that reconnects within this time
@@ -46,8 +46,8 @@ export interface OCPPProtocolProxyOptions {
    * clears it: with a store that several proxies share, expire keys in the
    * store instead. (default: 604800000, a week)
    */
-  sessionTtlMs?: number;
-  middlewares?: ProxyMiddleware[];
+  sessionTtlMs?: number | undefined;
+  middlewares?: ProxyMiddleware[] | undefined;
   /**
    * Check each translated message against the schema of the version it is
    * sent in: a call to the CSMS against `upstreamProtocol`, a call or an
@@ -55,7 +55,7 @@ export interface OCPPProtocolProxyOptions {
    * emits `invalidTranslation`. `"warn"` sends it anyway. `"refuse"` does
    * not send it, and answers its sender `InternalError`. Off by default.
    */
-  validateTranslations?: "warn" | "refuse";
+  validateTranslations?: "warn" | "refuse" | undefined;
   /**
    * Options for the connection to the CSMS that the proxy opens for each
    * charger: `password`, `securityProfile`, `tls`, `headers` and
@@ -66,7 +66,8 @@ export interface OCPPProtocolProxyOptions {
    */
   upstream?:
     | ProxyUpstreamOptions
-    | ((charger: ProxyUpstreamCharger) => ProxyUpstreamOptions);
+    | ((charger: ProxyUpstreamCharger) => ProxyUpstreamOptions)
+    | undefined;
 }
 
 export class OCPPProtocolProxy extends EventEmitter {

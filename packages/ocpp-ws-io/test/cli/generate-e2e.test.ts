@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -13,6 +13,9 @@ import type { SchemaEntry } from "../../src/codegen/generator.js";
  * its validator must validate what the types describe.
  */
 const libraryDir = fileURLToPath(new URL("../../", import.meta.url));
+
+/** Type-checking the generated files against the library's source is slow. */
+const COMPILE_TIMEOUT_MS = 120_000;
 
 const schema: SchemaEntry[] = [
   {
@@ -114,9 +117,9 @@ describe("ocpp generate, end to end", () => {
 
   beforeAll(() => {
     dir = mkdtempSync(join(tmpdir(), "ocpp-generate-"));
-    for (const [name, content] of generated.files) {
+    generated.files.forEach((content, name) => {
       writeFileSync(join(dir, name), content);
-    }
+    });
     writeFileSync(join(dir, "usage.ts"), usage);
   });
 
@@ -164,7 +167,7 @@ describe("ocpp generate, end to end", () => {
           `${d.file?.fileName ?? ""}: ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`,
       );
     expect(errors).toEqual([]);
-  }, 120_000);
+  }, COMPILE_TIMEOUT_MS);
 
   it("validates what the types describe", async () => {
     const mod: { vendorProtoValidator: GeneratedValidator } = await import(
@@ -182,4 +185,143 @@ describe("ocpp generate, end to end", () => {
       settings: { mode: "eco", vendorKey: 1 },
     });
   });
+});
+
+/**
+ * CG1–CG11: vendor schemas with shapes the OCA files do not use must still
+ * generate TypeScript that compiles, and types that keep the schema's shape.
+ */
+describe("ocpp generate, schemas outside the OCA set", () => {
+  const obj = (properties: Record<string, SchemaEntry>, extra: Partial<SchemaEntry> = {}): SchemaEntry => ({
+    type: "object",
+    additionalProperties: false,
+    properties,
+    ...extra,
+  });
+  const pair = (name: string, req: SchemaEntry, conf: SchemaEntry = obj({})): SchemaEntry[] => [
+    { $id: `urn:${name}.req`, ...req },
+    { $id: `urn:${name}.conf`, ...conf },
+  ];
+  const TUPLE_LENGTH = 2;
+  const cases: { name: string; protocol: string; schema: SchemaEntry[]; use: string }[] = [
+    {
+      name: "CG1",
+      protocol: "vendor-cg1",
+      schema: pair("my-action", obj({ a: { type: "string" } }, { required: ["a"] })),
+      use: `const a: string = ({} as M["my-action"]["request"]).a;`,
+    },
+    {
+      name: "CG2",
+      protocol: "vendor-cg2",
+      schema: pair("Ping", obj({ meta: obj({ "x-id": { type: "string" } }, { required: ["x-id"] }) }, { required: ["meta"] })),
+      use: `const id: string = ({} as M["Ping"]["request"]).meta["x-id"];`,
+    },
+    {
+      name: "CG3",
+      protocol: "vendor-cg3",
+      schema: pair("Ping", obj({ s: { type: "string", enum: ['a"b', "c\\d"] } }, { required: ["s"] })),
+      use: `const s: 'a"b' | "c\\\\d" = ({} as M["Ping"]["request"]).s;`,
+    },
+    {
+      name: "CG5",
+      protocol: "vendor-cg5",
+      schema: pair("Ping", obj({ f: { $ref: "#/$defs/Foo" } }, { required: ["f"], $defs: { Foo: obj({ n: { type: "number" } }, { required: ["n"] }) } })),
+      use: `const n: number = ({} as M["Ping"]["request"]).f.n;`,
+    },
+    {
+      name: "CG6",
+      protocol: "vendor-cg6",
+      schema: pair("Ping", { $ref: "#/definitions/Req", definitions: { Req: obj({ n: { type: "number" } }, { required: ["n"] }) } }),
+      use: `const n: number = ({} as M["Ping"]["request"]).n;`,
+    },
+    {
+      name: "CG7",
+      protocol: "vendor-cg7",
+      // A closed tuple of two required items, then one that takes more items.
+      schema: pair(
+        "Ping",
+        obj({ t: { type: "array", items: [{ type: "string" }, { type: "number" }], minItems: TUPLE_LENGTH, additionalItems: false } }, { required: ["t"] }),
+        obj({ t: { type: "array", items: [{ type: "string" }, { type: "number" }] } }, { required: ["t"] }),
+      ),
+      use: `import type { JsonValue } from "ocpp-ws-io";\nconst t: [string, number] = ({} as M["Ping"]["request"]).t;\nconst open: [string?, number?, ...JsonValue[]] = ({} as M["Ping"]["response"]).t;\n// @ts-expect-error the second item may be missing\nconst two: [string, number] = ({} as M["Ping"]["response"]).t;`,
+    },
+    {
+      name: "CG8",
+      protocol: "vendor-cg8",
+      schema: pair("Ping", { allOf: [obj({ a: { type: "string" } }, { required: ["a"] })] }),
+      use: `const a: string = ({} as M["Ping"]["request"]).a;`,
+    },
+    {
+      name: "CG9",
+      protocol: "vendor-cg9",
+      schema: pair("Ping", { type: "object", properties: { a: { type: "string" } }, additionalProperties: { type: "number" } }),
+      use: `const r = {} as M["Ping"]["request"];\nconst x: number | string | undefined = r["other"];\n// @ts-expect-error other keys hold numbers\nconst bad: M["Ping"]["request"] = { other: true };`,
+    },
+    {
+      name: "CG10",
+      protocol: "vendor-cg10",
+      schema: [{ $id: "urn:Vendor_Tick", ...obj({ n: { type: "number" } }) }],
+      use: `const k: keyof S = "Vendor_Tick";`,
+    },
+    {
+      name: "CG11",
+      protocol: "2custom",
+      schema: pair("Ping", obj({})),
+      use: "",
+    },
+  ];
+
+  let dir: string;
+  const roots: string[] = [];
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "ocpp-generate-shapes-"));
+    cases.forEach((c) => {
+      const caseDir = join(dir, c.name);
+      mkdirSync(caseDir);
+      const { files, version, validatorName } = generateProtocolFiles(c.schema, c.protocol, "vendor.json");
+      files.forEach((content, name) => writeFileSync(join(caseDir, name), content));
+      const usageFile = join(caseDir, "use.ts");
+      writeFileSync(
+        usageFile,
+        [
+          `import type { ${version.mapName} as M, ${version.sendMapName} as S } from "./${version.key}.js";`,
+          `import { ${validatorName} } from "./${version.key}.validator.js";`,
+          `export type Keep = [M, S, typeof ${validatorName}];`,
+          c.use,
+          "",
+        ].join("\n"),
+      );
+      roots.push(usageFile);
+    });
+  });
+
+  afterAll(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it("compiles every case, with the schema's types", () => {
+    const config = ts.getParsedCommandLineOfConfigFile(join(libraryDir, "tsconfig.json"), {}, {
+      ...ts.sys,
+      onUnRecoverableConfigFileDiagnostic: (d) => {
+        throw new Error(ts.flattenDiagnosticMessageText(d.messageText, "\n"));
+      },
+    });
+    if (!config) throw new Error("the library's tsconfig.json did not parse");
+    const program = ts.createProgram(roots, {
+      ...config.options,
+      noEmit: true,
+      noUnusedLocals: false,
+      rootDir: undefined,
+      outDir: undefined,
+      paths: { "ocpp-ws-io": [join(libraryDir, "src", "index.ts")] },
+    });
+    // TypeScript names files with forward slashes: "C:/tmp/x", not "C:\\tmp\\x".
+    const ownDir = dir.split("\\").join("/");
+    const errors = ts
+      .getPreEmitDiagnostics(program)
+      .filter((d) => d.file?.fileName.startsWith(ownDir))
+      .map((d) => `${d.file?.fileName.slice(dir.length + 1) ?? ""}: ${ts.flattenDiagnosticMessageText(d.messageText, "\n")}`);
+    expect(errors).toEqual([]);
+  }, COMPILE_TIMEOUT_MS);
 });

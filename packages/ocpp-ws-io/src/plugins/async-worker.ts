@@ -8,13 +8,13 @@ export interface AsyncWorkerOptions {
    * Maximum number of concurrent tasks.
    * @default 10
    */
-  concurrency?: number;
+  concurrency?: number | undefined;
 
   /**
    * Maximum queue depth. When exceeded, tasks are handled per `overflowStrategy`.
    * @default 1000
    */
-  maxQueueSize?: number;
+  maxQueueSize?: number | undefined;
 
   /**
    * What to do when queue is full.
@@ -22,12 +22,12 @@ export interface AsyncWorkerOptions {
    * - `"drop-newest"`: Reject the incoming task
    * @default "drop-oldest"
    */
-  overflowStrategy?: "drop-oldest" | "drop-newest";
+  overflowStrategy?: "drop-oldest" | "drop-newest" | undefined;
 
   /**
    * Error handler for failed tasks.
    */
-  onError?: (error: Error, taskName: string) => void;
+  onError?: ((error: Error, taskName: string) => void) | undefined;
 
   /**
    * Logger for queue warnings (overflow, drain).
@@ -39,7 +39,7 @@ export interface AsyncWorkerOptions {
    * The worker will attempt to complete in-flight tasks before force-closing.
    * @default 5000
    */
-  drainTimeoutMs?: number;
+  drainTimeoutMs?: number | undefined;
 }
 
 interface QueueEntry {

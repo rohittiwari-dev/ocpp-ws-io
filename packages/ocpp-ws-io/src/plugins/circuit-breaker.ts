@@ -10,36 +10,34 @@ export interface CircuitBreakerOptions {
    * Bounds memory under identity churn / random-identity floods (LRU eviction).
    * @default 10000
    */
-  maxTrackedClients?: number;
+  maxTrackedClients?: number | undefined;
 
   /**
    * Number of consecutive failures before the circuit opens.
    * @default 5
    */
-  failureThreshold?: number;
+  failureThreshold?: number | undefined;
 
   /**
    * Duration in ms the circuit stays OPEN before attempting a HALF_OPEN probe.
    * @default 30000 (30 seconds)
    */
-  resetTimeoutMs?: number;
+  resetTimeoutMs?: number | undefined;
 
   /**
    * Maximum number of concurrent outgoing calls per client.
    * When exceeded, calls are rejected immediately (fail-fast).
    * @default 20
    */
-  maxConcurrent?: number;
+  maxConcurrent?: number | undefined;
 
   /**
    * Optional callback when a circuit state changes.
    * Useful for alerting/metrics integrations.
    */
-  onStateChange?: (
-    identity: string,
-    from: CircuitState,
-    to: CircuitState,
-  ) => void;
+  onStateChange?:
+    | ((identity: string, from: CircuitState, to: CircuitState) => void)
+    | undefined;
 
   /**
    * Optional logger. Falls back to silent no-op.

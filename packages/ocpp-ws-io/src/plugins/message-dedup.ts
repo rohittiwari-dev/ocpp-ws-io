@@ -37,13 +37,13 @@ export interface MessageDedupOptions {
    * Time-to-Live for the deduplication cache in milliseconds.
    * @default 300000 (5 minutes)
    */
-  ttlMs?: number;
+  ttlMs?: number | undefined;
 
   /**
    * Prefix for Redis keys.
    * @default "ocpp:dedup:"
    */
-  prefix?: string;
+  prefix?: string | undefined;
 
   /**
    * Which Redis calling convention to use:
@@ -51,7 +51,7 @@ export interface MessageDedupOptions {
    * - `"options"` (node-redis v4): `set(key, val, { PX: ms, NX: true })`
    * @default "positional"
    */
-  redisStyle?: "positional" | "options";
+  redisStyle?: "positional" | "options" | undefined;
 
   /**
    * Optional logger. Falls back to silent no-op if not provided.

@@ -55,6 +55,22 @@ declare interface SmartChargingEngine {
     event: K,
     listener: SmartChargingEngineEvents[K],
   ): this;
+  addListener<K extends keyof SmartChargingEngineEvents>(
+    event: K,
+    listener: SmartChargingEngineEvents[K],
+  ): this;
+  prependListener<K extends keyof SmartChargingEngineEvents>(
+    event: K,
+    listener: SmartChargingEngineEvents[K],
+  ): this;
+  prependOnceListener<K extends keyof SmartChargingEngineEvents>(
+    event: K,
+    listener: SmartChargingEngineEvents[K],
+  ): this;
+  removeListener<K extends keyof SmartChargingEngineEvents>(
+    event: K,
+    listener: SmartChargingEngineEvents[K],
+  ): this;
   off<K extends keyof SmartChargingEngineEvents>(
     event: K,
     listener: SmartChargingEngineEvents[K],

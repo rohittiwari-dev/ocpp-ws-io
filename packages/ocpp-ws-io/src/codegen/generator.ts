@@ -48,8 +48,17 @@ export interface SchemaEntry {
   properties?: Record<string, SchemaEntry>;
   required?: string[];
   definitions?: Record<string, SchemaEntry>;
-  items?: SchemaEntry;
+  /** Draft 2019 and later name the shared definitions `$defs`. */
+  $defs?: Record<string, SchemaEntry>;
+  /** One schema for every item, or (draft-07) one per position: a tuple. */
+  items?: SchemaEntry | SchemaEntry[] | boolean;
+  /** Draft 2020: one schema per position. `items` then covers the rest. */
+  prefixItems?: SchemaEntry[];
+  /** Draft-07: the items past a tuple's positions. `false` allows none. */
+  additionalItems?: SchemaEntry | boolean;
+  minItems?: number;
   $ref?: string;
+  allOf?: SchemaEntry[];
   anyOf?: SchemaEntry[];
   oneOf?: SchemaEntry[];
   additionalProperties?: SchemaEntry | boolean;
@@ -126,7 +135,8 @@ export function extractSendMethods(
   for (const entry of schema) {
     const id = entry.$id;
     if (!id) continue;
-    const match = id.match(/^urn:([A-Za-z][A-Za-z0-9]*)$/);
+    // Any name the CALL ids allow, as long as it has no suffix of theirs.
+    const match = id.match(/^urn:([^.:\s]+)$/);
     if (!match || /(Request|Response)$/.test(match[1]!)) continue;
     sendMethods.set(match[1]!, entry);
   }
@@ -145,6 +155,94 @@ function isOpen(schema: SchemaEntry): boolean {
   return schema.additionalProperties !== false;
 }
 
+const IDENTIFIER = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
+
+/** A property or map key: as written if it is an identifier, else quoted. */
+function propertyKey(name: string): string {
+  return IDENTIFIER.test(name) ? name : JSON.stringify(name);
+}
+
+/** An enum value as a literal type, with quotes and backslashes escaped. */
+function literalType(value: JsonPrimitive): string {
+  return typeof value === "string" ? JSON.stringify(value) : String(value);
+}
+
+/**
+ * A schema, action or protocol name as a type name: each character an
+ * identifier cannot hold becomes `_`, and a leading digit gets one before it.
+ * `my-action` gives `my_action`; OCA names are identifiers and stay as they are.
+ */
+export function typeIdentifier(name: string): string {
+  const safe = name.replace(/[^A-Za-z0-9_$]/g, "_");
+  return /^[0-9]/.test(safe) ? `_${safe}` : safe;
+}
+
+/** The type a local `$ref` names: `#/definitions/X` or `#/$defs/X`. */
+function refName(ref: string): string {
+  return typeIdentifier(ref.replace(/^#\/(?:definitions|\$defs)\//, ""));
+}
+
+/** The one schema every item of an array has, if the schema gives one. */
+function itemSchema(schema: SchemaEntry): SchemaEntry | undefined {
+  const { items } = schema;
+  return typeof items === "object" && !Array.isArray(items) ? items : undefined;
+}
+
+/** `A | B`, in parentheses when more than one, for use inside another type. */
+function grouped(types: string[], separator: " | " | " & "): string {
+  return types.length > 1 ? `(${types.join(separator)})` : types[0]!;
+}
+
+/**
+ * The value of an object's index signature. An open object takes any JSON
+ * value; one whose `additionalProperties` is a schema takes that type. Either
+ * way the signature must also cover the named properties (TS2411), and
+ * `undefined` when one is optional.
+ */
+function indexValue(
+  schema: SchemaEntry,
+  definitions: Map<string, SchemaEntry>,
+  allowUndefined: boolean,
+): string {
+  const extra = schema.additionalProperties;
+  if (typeof extra !== "object") {
+    return allowUndefined ? OPEN_VALUE : "JsonValue";
+  }
+  const types = [
+    jsonSchemaToTS(extra, definitions),
+    ...Object.values(schema.properties ?? {}).map((ps) =>
+      jsonSchemaToTS(ps, definitions),
+    ),
+  ];
+  if (allowUndefined) types.push("undefined");
+  return [...new Set(types)].join(" | ");
+}
+
+/**
+ * A tuple from per-position schemas (draft-07 `items: [...]`, draft 2020
+ * `prefixItems`). Positions past `minItems` are optional, and a tuple takes
+ * more items unless the schema says it does not.
+ */
+function tupleType(
+  positions: SchemaEntry[],
+  rest: SchemaEntry | boolean | undefined,
+  minItems: number,
+  definitions: Map<string, SchemaEntry>,
+): string {
+  const elements = positions.map(
+    (s, i) => `${jsonSchemaToTS(s, definitions)}${i < minItems ? "" : "?"}`,
+  );
+  if (rest !== false) {
+    const restType =
+      typeof rest === "object"
+        ? jsonSchemaToTS(rest, definitions)
+        : "JsonValue";
+    const needsParens = restType.includes("|") || restType.includes("{");
+    elements.push(`...${needsParens ? `(${restType})` : restType}[]`);
+  }
+  return `[${elements.join(", ")}]`;
+}
+
 // ── JSON Schema → TypeScript Type ──────────────────────────────
 
 export function jsonSchemaToTS(
@@ -155,26 +253,30 @@ export function jsonSchemaToTS(
   if (!schema) return "JsonValue";
 
   // $ref
-  if (schema.$ref) {
-    return schema.$ref.replace("#/definitions/", "");
-  }
+  if (schema.$ref) return refName(schema.$ref);
 
-  // anyOf / oneOf
+  // allOf / anyOf / oneOf
+  if (schema.allOf) {
+    return grouped(
+      schema.allOf.map((s) => jsonSchemaToTS(s, definitions)),
+      " & ",
+    );
+  }
   if (schema.anyOf) {
-    const types = schema.anyOf.map((s) => jsonSchemaToTS(s, definitions));
-    return types.length > 1 ? `(${types.join(" | ")})` : types[0]!;
+    return grouped(
+      schema.anyOf.map((s) => jsonSchemaToTS(s, definitions)),
+      " | ",
+    );
   }
   if (schema.oneOf) {
-    const types = schema.oneOf.map((s) => jsonSchemaToTS(s, definitions));
-    return types.length > 1 ? `(${types.join(" | ")})` : types[0]!;
+    return grouped(
+      schema.oneOf.map((s) => jsonSchemaToTS(s, definitions)),
+      " | ",
+    );
   }
 
   // enum
-  if (schema.enum) {
-    return schema.enum
-      .map((v) => (typeof v === "string" ? `"${v}"` : String(v)))
-      .join(" | ");
-  }
+  if (schema.enum) return schema.enum.map(literalType).join(" | ");
 
   const type = schema.type;
 
@@ -194,7 +296,25 @@ export function jsonSchemaToTS(
   if (type === "null") return "null";
 
   if (type === "array") {
-    if (schema.items) {
+    const minItems = schema.minItems ?? 0;
+    if (schema.prefixItems) {
+      return tupleType(
+        schema.prefixItems,
+        schema.items as SchemaEntry | boolean | undefined,
+        minItems,
+        definitions,
+      );
+    }
+    if (Array.isArray(schema.items)) {
+      return tupleType(
+        schema.items,
+        schema.additionalItems,
+        minItems,
+        definitions,
+      );
+    }
+    if (schema.items === false) return "[]";
+    if (typeof schema.items === "object") {
       const itemType = jsonSchemaToTS(schema.items, definitions);
       const needsParens = itemType.includes("|") || itemType.includes("{");
       return needsParens ? `(${itemType})[]` : `${itemType}[]`;
@@ -212,9 +332,11 @@ export function jsonSchemaToTS(
       const required = new Set(schema.required || []);
       const props = Object.entries(schema.properties).map(([name, ps]) => {
         const opt = required.has(name) ? "" : "?";
-        return `${name}${opt}: ${jsonSchemaToTS(ps, definitions)}`;
+        return `${propertyKey(name)}${opt}: ${jsonSchemaToTS(ps, definitions)}`;
       });
-      if (isOpen(schema)) props.push(`[key: string]: ${OPEN_VALUE}`);
+      if (isOpen(schema)) {
+        props.push(`[key: string]: ${indexValue(schema, definitions, true)}`);
+      }
       return `{ ${props.join("; ")} }`;
     }
     if (
@@ -248,10 +370,11 @@ function nameInlineObjects(
   definitions: Map<string, SchemaEntry>,
   owner: string,
 ): SchemaEntry {
-  if (schema.type === "array" && schema.items) {
+  const items = itemSchema(schema);
+  if (schema.type === "array" && items) {
     return {
       ...schema,
-      items: nameInlineObjects(schema.items, names, definitions, owner),
+      items: nameInlineObjects(items, names, definitions, owner),
     };
   }
   if (!schema.properties) return schema;
@@ -276,8 +399,9 @@ function defineNamed(
   schema: SchemaEntry,
   definitions: Map<string, SchemaEntry>,
 ): SchemaEntry {
-  if (schema.type === "array" && schema.items) {
-    return { ...schema, items: defineNamed(name, schema.items, definitions) };
+  const items = itemSchema(schema);
+  if (schema.type === "array" && items) {
+    return { ...schema, items: defineNamed(name, items, definitions) };
   }
   const isObject = schema.type === "object" && schema.properties;
   if (!isObject && !schema.enum) return schema;
@@ -329,7 +453,7 @@ function generateNamedType(
 ): string[] {
   if (schema.type === "string" && schema.enum) {
     return [
-      `export type ${name} = ${schema.enum.map((v) => `"${v}"`).join(" | ")};`,
+      `export type ${name} = ${schema.enum.map(literalType).join(" | ")};`,
     ];
   }
   if (schema.type === "object") {
@@ -346,6 +470,14 @@ function generateInterface(
   definitions: Map<string, SchemaEntry>,
   asAlias = false,
 ): string[] {
+  // A schema that is a reference or a combination, with no fields of its
+  // own, is the type it describes.
+  if (
+    !schema.properties &&
+    (schema.$ref || schema.allOf || schema.anyOf || schema.oneOf)
+  ) {
+    return [`export type ${name} = ${jsonSchemaToTS(schema, definitions)};`];
+  }
   const lines: string[] = [];
   // As in jsonSchemaToTS: a closed interface with no fields takes only `{}`.
   const emptyClosed =
@@ -363,10 +495,7 @@ function generateInterface(
     for (const [propName, propSchema] of Object.entries(schema.properties)) {
       const opt = required.has(propName) ? "" : "?";
       const tsType = jsonSchemaToTS(propSchema, definitions);
-      const safeName = /^[a-zA-Z_$][a-zA-Z0-9_$]*$/.test(propName)
-        ? propName
-        : `"${propName}"`;
-      lines.push(`  ${safeName}${opt}: ${tsType};`);
+      lines.push(`  ${propertyKey(propName)}${opt}: ${tsType};`);
     }
   }
   if (isOpen(schema)) {
@@ -375,7 +504,7 @@ function generateInterface(
     const allRequired = Object.keys(schema.properties || {}).every((key) =>
       required.has(key),
     );
-    const value = asAlias && allRequired ? "JsonValue" : OPEN_VALUE;
+    const value = indexValue(schema, definitions, !(asAlias && allRequired));
     lines.push(`  [key: string]: ${value};`);
   }
 
@@ -405,12 +534,11 @@ function namedDefinitions(
   ];
   for (const entries of entryGroups) {
     for (const entry of entries) {
-      if (!entry?.definitions) continue;
-      for (const [defName, defSchema] of Object.entries(entry.definitions)) {
+      const shared = { ...entry?.definitions, ...entry?.$defs };
+      for (const [defName, defSchema] of Object.entries(shared)) {
         // Use first occurrence (schemas often duplicate definitions)
-        if (!definitions.has(defName)) {
-          definitions.set(defName, defSchema);
-        }
+        const name = typeIdentifier(defName);
+        if (!definitions.has(name)) definitions.set(name, defSchema);
       }
     }
   }
@@ -509,10 +637,11 @@ export function generateVersionFile(
   // Method types
   lines.push("// ═══ Method Types ═══", "");
   for (const [methodName, schemas] of methods) {
+    const typeName = typeIdentifier(methodName);
     if (schemas.request) {
       lines.push(
         ...generateInterface(
-          `${methodName}Request`,
+          `${typeName}Request`,
           schemas.request,
           allDefinitions,
           asAlias,
@@ -523,7 +652,7 @@ export function generateVersionFile(
     if (schemas.response) {
       lines.push(
         ...generateInterface(
-          `${methodName}Response`,
+          `${typeName}Response`,
           schemas.response,
           allDefinitions,
           asAlias,
@@ -542,11 +671,10 @@ export function generateVersionFile(
     "",
     `export interface ${version.mapName} {`,
     ...[...methods].map(([methodName, schemas]) => {
-      const req = schemas.request ? `${q}${methodName}Request` : "EmptyObject";
-      const res = schemas.response
-        ? `${q}${methodName}Response`
-        : "EmptyObject";
-      return `  ${methodName}: { request: ${req}; response: ${res} };`;
+      const typeName = typeIdentifier(methodName);
+      const req = schemas.request ? `${q}${typeName}Request` : "EmptyObject";
+      const res = schemas.response ? `${q}${typeName}Response` : "EmptyObject";
+      return `  ${propertyKey(methodName)}: { request: ${req}; response: ${res} };`;
     }),
     "}",
     "",
@@ -559,7 +687,7 @@ export function generateVersionFile(
     "",
   ];
   const sendTypes = [...sendMethods].flatMap(([name, entry]) => [
-    ...generateInterface(name, entry, allDefinitions, asAlias),
+    ...generateInterface(typeIdentifier(name), entry, allDefinitions, asAlias),
     "",
   ]);
   const sendMap =
@@ -568,7 +696,8 @@ export function generateVersionFile(
       : [
           `export interface ${version.sendMapName} {`,
           ...[...sendMethods.keys()].map(
-            (name) => `  ${name}: { request: ${q}${name} };`,
+            (name) =>
+              `  ${propertyKey(name)}: { request: ${q}${typeIdentifier(name)} };`,
           ),
           "}",
           "",

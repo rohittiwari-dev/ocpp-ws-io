@@ -114,7 +114,7 @@ export type LatencyListener = (
 /** Options of `createTelemetryMiddleware()`. */
 export interface TelemetryOptions {
   /** Called with each translation step's latency. */
-  onLatency?: LatencyListener;
+  onLatency?: LatencyListener | undefined;
 }
 
 /** `"ocpp1.6:BootNotification"`: a protocol and one of its actions. */

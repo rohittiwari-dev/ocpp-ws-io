@@ -44,43 +44,43 @@ export interface RedisPubSubPluginOptions {
    * - `"stream"`: Uses XADD to Redis Streams (persistent, consumer groups)
    * @default "pubsub"
    */
-  mode?: "pubsub" | "stream";
+  mode?: "pubsub" | "stream" | undefined;
 
   /**
    * Channel/stream key prefix.
    * @default "ocpp"
    */
-  prefix?: string;
+  prefix?: string | undefined;
 
   /**
    * Which events to publish.
    * @default ["connect", "disconnect", "message", "security"]
    */
-  events?: RedisPubSubEvent[];
+  events?: RedisPubSubEvent[] | undefined;
 
   /**
    * For stream mode: max stream length (MAXLEN ~approximate trimming).
    * Older entries are trimmed automatically.
    * @default 10000
    */
-  maxStreamLength?: number;
+  maxStreamLength?: number | undefined;
 
   /**
    * Include full message payloads.
    * @default false
    */
-  includePayload?: boolean;
+  includePayload?: boolean | undefined;
 
   /**
    * Custom serializer.
    * @default JSON.stringify
    */
-  serialize?: (data: Record<string, unknown>) => string;
+  serialize?: ((data: Record<string, unknown>) => string) | undefined;
 
   /**
    * Optional async worker for non-blocking publishes.
    */
-  worker?: AsyncWorkerPlugin;
+  worker?: AsyncWorkerPlugin | undefined;
 
   /**
    * Quit `client` when the server closes. Set false when the app shares the
@@ -88,7 +88,7 @@ export interface RedisPubSubPluginOptions {
    * `listen()`: a quit client cannot publish after the restart.
    * @default true
    */
-  closeClient?: boolean;
+  closeClient?: boolean | undefined;
 }
 
 /**

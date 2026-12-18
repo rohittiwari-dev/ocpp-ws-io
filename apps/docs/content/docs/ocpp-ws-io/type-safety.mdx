@@ -181,7 +181,7 @@ client.handle('StatusNotification', async (): Promise<Acknowledged> => ({}));
 client.handle('MeterValues', () => ({ received: true }));
 ```
 
-A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
+A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, its `ctx.protocol` is one of the client's protocols, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
 
 ## Modular apps
 

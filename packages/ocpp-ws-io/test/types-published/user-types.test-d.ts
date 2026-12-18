@@ -19,6 +19,11 @@ import {
   type StrictModeMethod,
   type StrictServerOptions,
 } from "ocpp-ws-io";
+import type { SmartChargingEngine as Engine } from "ocpp-ws-io/smart-charge";
+import type {
+  HeapUsageOptions,
+  IpMiddlewareOptions,
+} from "ocpp-ws-io/logger";
 import {
   type AmqpEvent,
   circuitBreakerPlugin,
@@ -114,3 +119,24 @@ export async function perCall() {
   void reset?.configurationKey;
   return [keys, status] as const;
 }
+
+// voltlog-io 1.0.11: ocpp-ws-io/logger re-exports every middleware's options.
+export const heap: HeapUsageOptions = { fieldName: "memory" };
+export const ip: IpMiddlewareOptions = { headerKeys: undefined };
+
+// WS-7: a wildcard handler's context.protocol is one of the client's protocols.
+declare const only16: OCPPClient<"ocpp1.6">;
+only16.handle((ctx) => {
+  const version: "ocpp1.6" | undefined = ctx.protocol;
+  void version;
+  return {};
+});
+// @ts-expect-error a handler written for 2.0.1 connections
+only16.handle((ctx: { protocol: "ocpp2.0.1" | undefined }) => ({ version: ctx.protocol }));
+
+// SC-EV: every listener method of the engine takes only its events.
+declare const sc: Engine;
+// @ts-expect-error an event the engine never emits
+sc.addListener("no-such-event", () => {});
+// @ts-expect-error an event the engine never emits
+sc.removeListener("no-such-event", () => {});
