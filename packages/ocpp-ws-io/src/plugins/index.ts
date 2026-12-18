@@ -1,9 +1,11 @@
 // ─── Built-in Plugins for ocpp-ws-io ────────────────────────────
 // Import from 'ocpp-ws-io/plugins'
 
+export type { LogDetail, PluginLogger } from "../types/index.js";
 // ─── Data Transport Sinks ───────────────────────────────────────
 export {
   type AmqpChannelLike,
+  type AmqpEvent,
   type AmqpPluginOptions,
   amqpPlugin,
 } from "./amqp.js";
@@ -27,6 +29,7 @@ export {
 // ─── Protocol Handlers ──────────────────────────────────────────
 export { heartbeatPlugin } from "./heartbeat.js";
 export {
+  type KafkaEvent,
   type KafkaPluginOptions,
   type KafkaProducerLike,
   kafkaPlugin,
@@ -46,6 +49,7 @@ export {
 } from "./metrics.js";
 export {
   type MqttClientLike,
+  type MqttEvent,
   type MqttPluginOptions,
   mqttPlugin,
 } from "./mqtt.js";
@@ -62,6 +66,7 @@ export {
 } from "./rate-limit-notifier.js";
 export {
   type RedisClientLike,
+  type RedisPubSubEvent,
   type RedisPubSubPluginOptions,
   redisPubSubPlugin,
 } from "./redis-pubsub.js";
@@ -83,7 +88,11 @@ export {
   schemaVersioningPlugin,
   type TransformRule,
 } from "./schema-versioning.js";
-export { type SessionLogOptions, sessionLogPlugin } from "./session-log.js";
+export {
+  type SessionLogLogger,
+  type SessionLogOptions,
+  sessionLogPlugin,
+} from "./session-log.js";
 export {
   type FlattenedJws,
   type SignedMessageActions,
@@ -96,4 +105,8 @@ export {
   signedMessagesPlugin,
 } from "./signed-messages.js";
 // ─── Event Delivery ─────────────────────────────────────────────
-export { type WebhookPluginOptions, webhookPlugin } from "./webhook.js";
+export {
+  type WebhookEvent,
+  type WebhookPluginOptions,
+  webhookPlugin,
+} from "./webhook.js";

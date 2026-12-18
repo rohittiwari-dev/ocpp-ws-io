@@ -24,7 +24,7 @@ export interface MqttClientLike {
   connected: boolean;
 }
 
-type MqttEvent =
+export type MqttEvent =
   | "connect"
   | "disconnect"
   | "message"

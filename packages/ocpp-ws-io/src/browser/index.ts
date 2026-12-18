@@ -52,6 +52,7 @@ export {
   type CallOptions,
   type CloseOptions,
   ConnectionState,
+  type EmptyObject,
   type HandlerContext,
   type HandlerContextOf,
   type HandlerOf,

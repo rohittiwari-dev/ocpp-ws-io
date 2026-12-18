@@ -500,8 +500,9 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
  * prepare — the compiler enforces it here and the constructor throws as a
  * backstop for JavaScript callers.
  */
-interface StrictServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
-  extends ServerOptionsBase<P> {
+export interface StrictServerOptions<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> extends ServerOptionsBase<P> {
   /**
    * Validate every message against the official OCPP JSON schemas.
    *
@@ -538,8 +539,9 @@ interface StrictServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
  * Nothing checks message shape, so a malformed payload reaches your handler
  * as-is. Set `strictMode` to switch to {@link StrictServerOptions}.
  */
-interface RelaxedServerOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol>
-  extends ServerOptionsBase<P> {
+export interface RelaxedServerOptions<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> extends ServerOptionsBase<P> {
   /**
    * Schema validation. **Off by default** — omit it, or set `false`, and no
    * message is validated in either direction.

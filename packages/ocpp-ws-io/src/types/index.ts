@@ -51,6 +51,7 @@ export type {
   BatchCall,
   BatchExactKeys,
   BatchResult,
+  BatchResults,
   CheckedAction,
   CheckedHandler,
   ExactKeys,
@@ -77,12 +78,14 @@ export type {
   HandshakeInfo,
   IdentityLookup,
 } from "./handshake.js";
-export type { JsonObject, JsonValue } from "./json.js";
+export type { EmptyObject, JsonObject, JsonValue } from "./json.js";
 export type {
+  LogDetail,
   LogEntry,
   LoggerLike,
   LoggerLikeNotOptional,
   LoggingConfig,
+  PluginLogger,
 } from "./logger.js";
 export type {
   MiddlewareContext,
@@ -141,8 +144,10 @@ export type {
   ListenOptions,
   OCPPServerStats,
   RateLimitOptions,
+  RelaxedServerOptions,
   RouterConfig,
   ServerOptions,
+  StrictServerOptions,
   TelemetryConfig,
   TrustProxy,
 } from "./server.js";

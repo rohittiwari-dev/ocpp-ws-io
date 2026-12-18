@@ -1,4 +1,4 @@
-import type { OCPPPlugin } from "../types/index.js";
+import type { OCPPPlugin, PluginLogger } from "../types/index.js";
 
 /**
  * Minimal Redis interface for the Deduplication plugin.
@@ -56,10 +56,7 @@ export interface MessageDedupOptions {
   /**
    * Optional logger. Falls back to silent no-op if not provided.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    error: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 /**
@@ -179,7 +176,10 @@ export function messageDedupPlugin(options: MessageDedupOptions): OCPPPlugin {
         }
       } catch (err) {
         // If Redis is down, we must fail open to keep the charging station online.
-        log?.error?.(`[message-dedup] Redis failure, falling through:`, err);
+        log?.error?.(
+          `[message-dedup] Redis failure, falling through:`,
+          err instanceof Error ? err : new Error(String(err)),
+        );
       }
 
       // Undefined strictly continues the middleware chain

@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { Queue } from "../core/queue.js";
 import type { OCPPPlugin } from "../types/index.js";
 
-type WebhookEvent =
+export type WebhookEvent =
   | "init"
   | "connect"
   | "disconnect"

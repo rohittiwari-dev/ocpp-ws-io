@@ -9,6 +9,11 @@ import {
   type RedisPubSubDriver,
 } from "./helpers.js";
 
+export type {
+  RedisLikeClient,
+  RedisPubSubDriver,
+  StreamEntry,
+} from "./helpers.js";
 // For RedisAdapterOptions.driverFactory: one driver per pooled connection.
 export { createDriver };
 

@@ -939,7 +939,9 @@ export class OCPPClient<
 
   // ─── Reconfigure ─────────────────────────────────────────────
 
-  reconfigure(options: Partial<ClientOptions<P>>): void {
+  reconfigure(
+    options: Partial<ClientOptions<P>> & StrictModeMethodsFor<P>,
+  ): void {
     const given = withoutUndefined(options);
     // Checked on the combined options before any is applied.
     const next = { ...this._options, ...given };

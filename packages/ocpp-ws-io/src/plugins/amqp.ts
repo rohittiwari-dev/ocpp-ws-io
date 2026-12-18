@@ -22,7 +22,7 @@ export interface AmqpChannelLike {
   close(): Promise<void> | void;
 }
 
-type AmqpEvent =
+export type AmqpEvent =
   | "connect"
   | "disconnect"
   | "message"

@@ -139,6 +139,18 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 
 ---
 
+## Loggers
+
+Every plugin with a `logger` option takes `console`, a pino or voltlog-io logger, or the server's own `server.log`. The option is typed `PluginLogger`: `debug`, `info`, `warn` and `error`, each optional and called with a message and its details. `sessionLogPlugin` needs `info` and `warn`.
+
+```typescript
+import { OCPPServer } from 'ocpp-ws-io';
+import { circuitBreakerPlugin } from 'ocpp-ws-io/plugins';
+
+const server = new OCPPServer({ protocols: ['ocpp1.6'] });
+server.plugin(circuitBreakerPlugin({ logger: server.log }));
+```
+
 ## Plugin Initialization & Validation
 
 `ocpp-ws-io` enforces strict validation checks when plugins are initialized to prevent silent failures and ensure system resilience:
@@ -566,7 +578,7 @@ Logs connect/disconnect events with identity, IP, protocol, and connection durat
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `logger` | `{ info, warn }` | `console` | Custom logger instance. |
+| `logger` | `SessionLogLogger` | `console` | A logger with `info` and `warn`: `console`, pino, voltlog-io or `server.log`. |
 | `logLevel` | `"minimal" \| "standard" \| "verbose"` | `"standard"` | Verbosity level. |
 
 ```typescript

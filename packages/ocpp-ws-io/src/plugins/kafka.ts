@@ -19,7 +19,7 @@ export interface KafkaProducerLike {
   }): Promise<unknown>;
 }
 
-type KafkaEvent =
+export type KafkaEvent =
   | "connect"
   | "disconnect"
   | "message"

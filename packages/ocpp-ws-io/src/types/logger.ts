@@ -21,6 +21,24 @@ export interface LogEntry {
 // ─── Logger Interface ────────────────────────────────────────────
 
 /**
+ * The `logger` option of the plugins: `console`, `pino()`, a voltlog-io logger,
+ * or the server's own `server.log`.
+ *
+ * Methods, not function-valued properties: TypeScript compares method
+ * parameters both ways, so a logger whose `warn` takes `(message: string, ...)`
+ * fits, while the plugins pass a message and whatever detail they hold.
+ */
+export interface PluginLogger {
+  debug?(...args: LogDetail[]): void;
+  info?(...args: LogDetail[]): void;
+  warn?(...args: LogDetail[]): void;
+  error?(...args: LogDetail[]): void;
+}
+
+/** What a plugin passes its logger: a message, then details such as an `Error`. */
+export type LogDetail = string | number | boolean | null | undefined | object;
+
+/**
  * Minimal logger contract — compatible with `console`, `pino`, `voltlog-io`,
  * or any custom object with these methods.
  *

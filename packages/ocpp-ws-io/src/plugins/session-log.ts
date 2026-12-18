@@ -1,4 +1,10 @@
-import type { OCPPPlugin } from "../types/index.js";
+import type { LogDetail, OCPPPlugin, PluginLogger } from "../types/index.js";
+
+/** A plugin logger with the two methods the session log always calls. */
+export interface SessionLogLogger extends PluginLogger {
+  info(...args: LogDetail[]): void;
+  warn(...args: LogDetail[]): void;
+}
 
 /**
  * Options for the session log plugin.
@@ -8,11 +14,7 @@ export interface SessionLogOptions {
    * Logger instance. Must have at least `info` and `warn`.
    * @default console
    */
-  logger?: {
-    info: (...args: unknown[]) => void;
-    warn: (...args: unknown[]) => void;
-    error?: (...args: unknown[]) => void;
-  };
+  logger?: SessionLogLogger | undefined;
   /**
    * Logging verbosity level:
    * - `"minimal"`: connect/disconnect only

@@ -19,7 +19,7 @@ export interface RedisClientLike {
   disconnect?(): void;
 }
 
-type RedisPubSubEvent =
+export type RedisPubSubEvent =
   | "connect"
   | "disconnect"
   | "message"

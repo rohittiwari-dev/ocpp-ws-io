@@ -162,6 +162,25 @@ server.route('/ocpp/:identity').handle(Action.StatusNotification, (ctx) => {
 
 To answer each version in its own shape, register one handler per version with its version: `client.handle('ocpp1.6', 'Reset', onReset)`. There, `ctx.protocol` is that one version.
 
+An action whose answer has no fields, such as 1.6's `StatusNotification` or `MeterValues`, is answered with `{}`. Its type is `EmptyObject`, which also takes your own empty interface or `Record<string, never>`, and refuses any key, a number or a string:
+
+```typescript
+import { OCPPClient } from 'ocpp-ws-io';
+
+interface Acknowledged {}
+
+const client = new OCPPClient({
+	identity: 'CP001',
+	endpoint: 'ws://localhost:3000',
+	protocols: ['ocpp1.6'],
+});
+
+client.handle('StatusNotification', async (): Promise<Acknowledged> => ({}));
+
+// @ts-expect-error a key the schema does not define
+client.handle('MeterValues', () => ({ received: true }));
+```
+
 A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
 
 ## Modular apps
@@ -470,6 +489,23 @@ const v201 = new OCPPClient({
 const all: AnyOCPPClient[] = [v16, v201];
 await Promise.all(all.map(client => client.close()));
 ```
+
+### Naming the library's types
+
+Every type a public method takes or returns can be imported by name, so a project that emits declarations can export what it builds on them:
+
+| Type | From | What it is |
+| --- | --- | --- |
+| `RequestOf<V, M>`, `ResponseOf<V, M>`, `SendRequestOf<V, M>` | `ocpp-ws-io` | The request and answer of action `M` in version `V`, and the payload of a SEND message |
+| `StrictModeMethod<P>` | `ocpp-ws-io` | An action `strictModeMethods` can name for protocols `P` |
+| `StrictServerOptions<P>`, `RelaxedServerOptions<P>` | `ocpp-ws-io` | The two forms of `ServerOptions`, with and without `strictMode` |
+| `BatchCall<V>`, `BatchResult<V, C>`, `BatchResults<V, C>` | `ocpp-ws-io` | One call of `sendBatch()`, its result, and the results of a whole batch |
+| `AnyOCPPRouter` | `ocpp-ws-io` | A router of any protocols, as `attachRouters()` takes it |
+| `EmptyObject` | `ocpp-ws-io`, `ocpp-ws-io/browser` | The payload of an action with no fields |
+| `LoggerLikeNotOptional`, `PluginLogger`, `LogDetail` | `ocpp-ws-io`, `ocpp-ws-io/plugins` | `server.log`, the `logger` option of the plugins, and what a plugin logs |
+| `StreamEntry`, `RedisLikeClient`, `RedisPubSubDriver` | `ocpp-ws-io/adapters/redis` | The Redis client and stream shapes the adapter uses |
+| `AmqpEvent`, `KafkaEvent`, `MqttEvent`, `RedisPubSubEvent`, `WebhookEvent` | `ocpp-ws-io/plugins` | The events those plugins publish |
+| `CallMessage`, `TranslatedCall` | `ocpp-ws-io/proxy` | A CALL, and what a call mapper turns it into |
 
 ## Types of actions
 

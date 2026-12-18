@@ -1,4 +1,4 @@
-import type { OCPPPlugin } from "../types/index.js";
+import type { OCPPPlugin, PluginLogger } from "../types/index.js";
 
 /**
  * Options for the async worker plugin.
@@ -32,7 +32,7 @@ export interface AsyncWorkerOptions {
   /**
    * Logger for queue warnings (overflow, drain).
    */
-  logger?: { warn: (...args: unknown[]) => void };
+  logger?: PluginLogger | undefined;
 
   /**
    * Drain timeout during shutdown (ms).

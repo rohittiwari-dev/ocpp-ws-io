@@ -206,7 +206,7 @@ export function jsonSchemaToTS(
     // A closed object with no fields takes only `{}`: an empty object type
     // would take any value but null and undefined, a number included.
     if (!isOpen(schema) && Object.keys(schema.properties || {}).length === 0) {
-      return "Record<string, never>";
+      return "EmptyObject";
     }
     if (schema.properties) {
       const required = new Set(schema.required || []);
@@ -226,7 +226,7 @@ export function jsonSchemaToTS(
         definitions,
       )}>`;
     }
-    if (schema.additionalProperties === false) return "Record<string, never>";
+    if (schema.additionalProperties === false) return "EmptyObject";
     return `{ [key: string]: ${OPEN_VALUE} }`;
   }
 
@@ -351,9 +351,9 @@ function generateInterface(
   const emptyClosed =
     !isOpen(schema) && Object.keys(schema.properties || {}).length === 0;
   if (asAlias && emptyClosed) {
-    return [`export type ${name} = Record<string, never>;`];
+    return [`export type ${name} = EmptyObject;`];
   }
-  const base = emptyClosed ? " extends Record<string, never>" : "";
+  const base = emptyClosed ? " extends EmptyObject" : "";
   lines.push(
     asAlias ? `export type ${name} = {` : `export interface ${name}${base} {`,
   );
@@ -542,12 +542,10 @@ export function generateVersionFile(
     "",
     `export interface ${version.mapName} {`,
     ...[...methods].map(([methodName, schemas]) => {
-      const req = schemas.request
-        ? `${q}${methodName}Request`
-        : "Record<string, never>";
+      const req = schemas.request ? `${q}${methodName}Request` : "EmptyObject";
       const res = schemas.response
         ? `${q}${methodName}Response`
-        : "Record<string, never>";
+        : "EmptyObject";
       return `  ${methodName}: { request: ${req}; response: ${res} };`;
     }),
     "}",
@@ -583,15 +581,19 @@ export function generateVersionFile(
     lines.push(...methodMap, ...sendHeading, ...sendTypes, ...sendMap);
   }
 
-  // Open objects and untyped fields use JsonValue from the library's types.
+  // Open objects and untyped fields use JsonValue, and fieldless payloads
+  // EmptyObject, from the library's types.
   const body = lines.join("\n");
-  if (!/\bJsonValue\b/.test(body)) return body;
+  const used = ["EmptyObject", "JsonValue"].filter((t) =>
+    new RegExp(`\\b${t}\\b`).test(body),
+  );
+  if (used.length === 0) return body;
   const [first, second, ...rest] = lines;
   const typesModule = options.typesModule ?? "../types/json.js";
   return [
     first,
     second,
-    `import type { JsonValue } from "${typesModule}";`,
+    `import type { ${used.join(", ")} } from "${typesModule}";`,
     ...rest,
   ].join("\n");
 }

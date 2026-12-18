@@ -338,3 +338,31 @@ describe("the response a caller gets while the charger is offline", () => {
     expect(redis.lists.get(QUEUE) ?? []).toHaveLength(1);
   });
 });
+
+describe("a queued frame whose params are not an object", () => {
+  it("is skipped with a warning, and the next command still replays", async () => {
+    const redis = fakeRedis();
+    const stamped = (params: string) =>
+      `[2,"mid-1","RemoteStopTransaction",${params},0,${Date.now()}]`;
+    redis.seed(QUEUE, [stamped("null"), stamped('"x"'), stamped('{"transactionId":7}')]);
+    const warnings: string[] = [];
+    const call = vi.fn((_method: string, _params: object) =>
+      Promise.resolve({ status: "Accepted" }),
+    );
+
+    const plugin = replayBufferPlugin({
+      redis: redis as never,
+      logger: { warn: (m) => warnings.push(String(m)), error: () => {} },
+    });
+    plugin.onConnection?.(client(call as never));
+    await settle();
+
+    // A CALL's payload is a JSON object in every OCPP version.
+    expect(call).toHaveBeenCalledTimes(1);
+    expect(call.mock.calls[0]?.slice(0, 2)).toEqual([
+      "RemoteStopTransaction",
+      { transactionId: 7 },
+    ]);
+    expect(warnings.filter((w) => w.includes("params are not an object"))).toHaveLength(2);
+  });
+});

@@ -1,4 +1,4 @@
-import type { OCPPPlugin } from "../types/index.js";
+import type { OCPPPlugin, PluginLogger } from "../types/index.js";
 
 /**
  * Options for the connection guard plugin.
@@ -34,7 +34,7 @@ export interface ConnectionGuardOptions {
   /**
    * Logger for guard events.
    */
-  logger?: { warn: (...args: unknown[]) => void };
+  logger?: PluginLogger | undefined;
 }
 
 /**

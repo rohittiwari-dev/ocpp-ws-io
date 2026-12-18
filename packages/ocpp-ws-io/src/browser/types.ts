@@ -21,7 +21,10 @@ import type {
   SendHandlerOf as _SendHandlerOf,
   WildcardHandler as _WildcardHandler,
 } from "../types/handlers.js";
-import type { JsonObject as _JsonObject } from "../types/json.js";
+import type {
+  EmptyObject as _EmptyObject,
+  JsonObject as _JsonObject,
+} from "../types/json.js";
 import type {
   LogEntry as _LogEntry,
   LoggerLike as _LoggerLike,
@@ -76,6 +79,8 @@ export type CallHandler<TParams = unknown, TResult = unknown> = _CallHandler<
 >;
 export type WildcardHandler = _WildcardHandler;
 export type JsonObject = _JsonObject;
+/** The payload of a message whose schema has no fields. */
+export type EmptyObject = _EmptyObject;
 /** @internal */
 export type AnyVersionContext<
   P extends AnyOCPPProtocol,

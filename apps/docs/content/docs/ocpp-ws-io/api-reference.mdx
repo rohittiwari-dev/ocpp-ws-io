@@ -611,7 +611,7 @@ if (result !== undefined) {
 
 #### `sendBatch(identity, calls)`
 
-Sends several CALLs to one charger **without waiting for each answer**, for a faster warm-up after a reconnect. This pipelines on purpose and breaks OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out: use it only with chargers known to cope, as with `callConcurrency` above 1. Results come back in the order of `calls`; a call that failed gives `undefined`. In a cluster, a charger connected to another node gets each call through `sendToClient()` instead.
+Sends several CALLs to one charger **without waiting for each answer**, for a faster warm-up after a reconnect. This pipelines on purpose and breaks OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out: use it only with chargers known to cope, as with `callConcurrency` above 1. Results come back in the order of `calls`, each typed by its own call's action; a call that failed gives `undefined`. Below, `config` is a `GetConfiguration` answer and `trigger` a `TriggerMessage` answer. In a cluster, a charger connected to another node gets each call through `sendToClient()` instead.
 
 ```typescript
 const [config, , trigger] = await server.sendBatch('CP-101', [

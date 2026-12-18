@@ -1,7 +1,12 @@
 import type { MiddlewareFunction } from "../core/middleware.js";
+import { unchecked } from "../core/unchecked.js";
 import { createId } from "../core/util.js";
 import type { CallOptions } from "../types/calls.js";
-import type { MiddlewareContext, OCPPPlugin } from "../types/index.js";
+import type {
+  MiddlewareContext,
+  OCPPPlugin,
+  PluginLogger,
+} from "../types/index.js";
 import type { JsonValue } from "../types/json.js";
 import { ConnectionState, MessageType } from "../types/protocol.js";
 
@@ -221,10 +226,7 @@ export interface ReplayBufferOptions {
   /**
    * Optional logger. Falls back to silent no-op if not provided.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    error: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 /**
@@ -288,7 +290,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
    * The count rides in a fifth slot appended to the queued frame. Entries
    * written before this existed have four, and read as zero attempts.
    */
-  function readAttempts(parsed: unknown[]): number {
+  function readAttempts(parsed: readonly JsonValue[]): number {
     const n = parsed[4];
     return typeof n === "number" && Number.isFinite(n) ? n : 0;
   }
@@ -312,7 +314,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
    * timestamp. Entries with no stamp are replayed rather than discarded —
    * dropping a queue on upgrade would be its own kind of loss.
    */
-  function readAgeMs(parsed: unknown[]): number | null {
+  function readAgeMs(parsed: readonly JsonValue[]): number | null {
     const queuedAt = parsed[5];
     if (typeof queuedAt !== "number" || !Number.isFinite(queuedAt)) return null;
     return Math.max(0, Date.now() - queuedAt);
@@ -345,7 +347,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
     } catch (redisErr) {
       log?.error?.(
         `[replay-buffer] Redis rpush failed for ${identity}:`,
-        redisErr,
+        redisErr instanceof Error ? redisErr : new Error(String(redisErr)),
       );
       return false;
     }
@@ -454,7 +456,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
             const msg = await redis.lpop(queueKey);
             if (!msg) break;
 
-            let parsed: unknown;
+            let parsed: JsonValue;
             try {
               parsed = JSON.parse(msg);
             } catch {
@@ -467,6 +469,17 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
             if (!Array.isArray(parsed) || parsed[0] !== 2) continue;
 
             const action = String(parsed[2]);
+            const params = parsed[3];
+            if (
+              params === null ||
+              typeof params !== "object" ||
+              Array.isArray(params)
+            ) {
+              log?.warn?.(
+                `[replay-buffer] Skipping queued ${action} for ${client.identity}: its params are not an object`,
+              );
+              continue;
+            }
             const ageMs = readAgeMs(parsed);
 
             // These commands act on whatever the connector is doing when they
@@ -493,9 +506,13 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
             const replayOptions: CallOptions = {};
             replays.add(replayOptions);
             pending.push(
-              client.call(parsed[2], parsed[3], replayOptions).then(
+              client.call(unchecked(action), params, replayOptions).then(
                 () => {},
-                (callErr) => {
+                (callErr: unknown) => {
+                  const reason =
+                    callErr instanceof Error
+                      ? callErr
+                      : new Error(String(callErr));
                   // The interceptor re-queues a closed socket. Every other
                   // failure reaches here having already been lpop'd, so
                   // without this the command is simply gone.
@@ -505,15 +522,15 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
 
                   if (exhausted || !redis.lpush) {
                     log?.error?.(
-                      `[replay-buffer] Dropping queued ${parsed[2]} for ${client.identity} after ${attempts} attempt(s):`,
-                      callErr,
+                      `[replay-buffer] Dropping queued ${action} for ${client.identity} after ${attempts} attempt(s):`,
+                      reason,
                     );
                     return;
                   }
 
                   log?.warn?.(
-                    `[replay-buffer] Replay of ${parsed[2]} for ${client.identity} failed (attempt ${attempts}), returning it to the queue:`,
-                    callErr,
+                    `[replay-buffer] Replay of ${action} for ${client.identity} failed (attempt ${attempts}), returning it to the queue:`,
+                    reason,
                   );
                   requeue.push(
                     JSON.stringify([
@@ -551,14 +568,16 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
               .catch((pushErr: unknown) => {
                 log?.error?.(
                   `[replay-buffer] Could not return ${requeue.length} command(s) to the queue for ${client.identity}:`,
-                  pushErr,
+                  pushErr instanceof Error
+                    ? pushErr
+                    : new Error(String(pushErr)),
                 );
               });
           }
         } catch (err) {
           log?.error?.(
             `[replay-buffer] Error flushing queue for ${client.identity}:`,
-            err,
+            err instanceof Error ? err : new Error(String(err)),
           );
         }
       })();

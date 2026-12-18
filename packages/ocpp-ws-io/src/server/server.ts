@@ -40,7 +40,7 @@ import type {
 import type {
   BatchCall,
   BatchExactKeys,
-  BatchResult,
+  BatchResults,
   CheckedAction,
 } from "../types/exact-keys.js";
 import type { SendToClientArgs } from "../types/handlers.js";
@@ -1896,7 +1896,9 @@ export class OCPPServer<
 
   // ─── Reconfigure ─────────────────────────────────────────────
 
-  reconfigure(options: Partial<ServerOptions<P>>): void {
+  reconfigure(
+    options: Partial<ServerOptions<P>> & StrictModeMethodsFor<P>,
+  ): void {
     assertMaxIdentityLength(options.maxIdentityLength);
     assertSecurityProfileValue(options.securityProfile);
     assertTrustProxy(
@@ -2168,8 +2170,8 @@ export class OCPPServer<
    *
    * @param identity The client identity to send calls to
    * @param calls Array of { method, params, options? } to execute concurrently
-   * @returns Array of results in the same order as the calls array.
-   *          Each element is the call result, or `undefined` if that individual call failed.
+   * @returns The results in the order of the calls, each typed by its own
+   *          call's action, or `undefined` where that call failed.
    *
    * @example
    * ```ts
@@ -2180,10 +2182,10 @@ export class OCPPServer<
    * ]);
    * ```
    */
-  async sendBatch<C extends BatchCall<KnownProtocol<P>>>(
-    identity: string & BatchExactKeys<KnownProtocol<P>, C>,
-    calls: readonly C[],
-  ): Promise<Array<BatchResult<KnownProtocol<P>, C> | undefined>>;
+  async sendBatch<const C extends readonly BatchCall<KnownProtocol<P>>[]>(
+    identity: string & BatchExactKeys<KnownProtocol<P>, C[number]>,
+    calls: C,
+  ): Promise<BatchResults<KnownProtocol<P>, C>>;
 
   async sendBatch(
     identity: string,

@@ -21,6 +21,13 @@ Coming from 3.1? Read [Upgrading to 3.2](/docs/ocpp-ws-io/upgrading-to-v3-2) fir
 | **`replayBufferPlugin` refuses commands outside `replayable` while the charger is offline.** The call rejects with the usual offline error (it resolved `{ status: "Queued" }`, and the command was dropped when the charger came back). A `replayable` function is also asked with `ageMs` 0 when a command would be queued | You treat `Queued` as success for such commands, or your `replayable` function returns `false` for age 0 or counts its calls | Catch the rejection, or add the action to `replayable` |
 | **The close code for a refused frame is the one sent**: 1009 for a frame over `maxPayloadBytes`, 1007 for text that is not UTF-8, 1002 or 1008 for broken framing (the side that refused the frame reported 1006). It shows in the `close` and `disconnect` events and in pending calls' "Connection closed (code: )" error. On `OCPPClient` and the server's connections | Your dashboards count 1006 as network drops, or your code matches "1006" in error text | Count 1002, 1007, 1008 and 1009 as protocol errors. Reconnecting is unchanged: it does not depend on the code |
 
+## Types
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **`sendBatch()` resolves to one result per call, each typed by its own call** (it was an array of the union of every call's answer). | You annotated the results with a type narrower than `Array<… \| undefined>`, or read a key that only some of the calls' answers have. | Read each result as its own call's answer, such as `const [config, reset] = await server.sendBatch(…)`. An `Array<…>` annotation still compiles. |
+| **`reconfigure({ strictModeMethods })` takes only actions of the configured versions**, as the constructor does (it took any version's actions). | You reconfigure a server or client with an action its `protocols` do not have. | Remove the action, or add its version to `protocols`. No charger on those versions sends it, so the entry had no effect. |
+
 ## Protocol proxy
 
 | Change | Affects you if | What to do |

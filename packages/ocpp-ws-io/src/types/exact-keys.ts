@@ -38,6 +38,11 @@ type DeclaredKeys<S> = keyof {
  * is not on the wire (JSON drops it); TypeScript adds such keys to the
  * objects of a union, such as the calls of a sendBatch.
  */
+/** `a.b.` → `a.b`, so an array item reads `a.b[].key`. */
+type WithoutDot<Prefix extends string> = Prefix extends `${infer Path}.`
+  ? Path
+  : Prefix;
+
 type ExtraPathsIn<Shape, T, Prefix extends string> =
   true extends IsAny<T>
     ? never
@@ -47,7 +52,7 @@ type ExtraPathsIn<Shape, T, Prefix extends string> =
         ? never
         : T extends readonly (infer Item)[]
           ? Shape extends readonly (infer ShapeItem)[]
-            ? ExtraPaths<ShapeItem, Item, `${Prefix}[]`>
+            ? ExtraPaths<ShapeItem, Item, `${WithoutDot<Prefix>}[].`>
             : never
           : {
               [K in keyof T & string]-?: K extends DeclaredKeys<Shape>
@@ -221,6 +226,14 @@ export type BatchExactKeys<V extends keyof OCPPMethodMap, C> = [
         C
       >;
     };
+/**
+ * What `sendBatch` resolves to: one result per call, in order, each typed by
+ * its own call's action, or `undefined` where that call failed.
+ */
+export type BatchResults<
+  V extends keyof OCPPMethodMap,
+  C extends readonly BatchCall<V>[],
+> = { -readonly [I in keyof C]: BatchResult<V, C[I]> | undefined };
 /** The response of one batch call: typed by its action, or a JSON object. */
 export type BatchResult<V extends keyof OCPPMethodMap, C> = C extends {
   method: infer M;

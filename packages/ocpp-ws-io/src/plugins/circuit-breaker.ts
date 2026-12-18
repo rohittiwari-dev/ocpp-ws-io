@@ -1,5 +1,5 @@
 import { LRUMap } from "../core/lru-map.js";
-import type { OCPPPlugin } from "../types/index.js";
+import type { OCPPPlugin, PluginLogger } from "../types/index.js";
 
 /**
  * Options for the circuit-breaker plugin.
@@ -44,10 +44,7 @@ export interface CircuitBreakerOptions {
   /**
    * Optional logger. Falls back to silent no-op.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    error: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 export type CircuitState = "CLOSED" | "OPEN" | "HALF_OPEN";

@@ -1,5 +1,9 @@
 import { LRUMap } from "../core/lru-map.js";
-import type { OCPPPlugin, SecurityEvent } from "../types/index.js";
+import type {
+  OCPPPlugin,
+  PluginLogger,
+  SecurityEvent,
+} from "../types/index.js";
 
 /**
  * Destination for rate-limit alerts.
@@ -79,10 +83,7 @@ export interface RateLimitNotifierOptions {
   /**
    * Optional logger.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    error: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 /**
