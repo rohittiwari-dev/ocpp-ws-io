@@ -240,7 +240,9 @@ try {
     await page
       .locator(".message-compare-table tbody tr")
       .evaluateAll((rows) =>
-        rows.map((row) => [...row.cells].map((cell) => cell.innerText.trim())),
+        rows.map((row) =>
+          [...row.cells].map((cell) => cell.textContent.trim()),
+        ),
       ),
     [
       ["connectorId", "Changed", "1", "2"],
@@ -313,7 +315,7 @@ try {
     await schemaStatus
       .locator("li")
       .evaluateAll((items) =>
-        items.map((item) => item.innerText.replace(/\s+/g, " ")),
+        items.map((item) => item.textContent.replace(/\s+/g, " ")),
       ),
     [
       "connectorId must be integer",

@@ -661,6 +661,8 @@ A protocol without SEND messages needs no `OCPPSendMethodMap` entry. The validat
 
 Strict mode validates every message, both ways, against the JSON schemas. A failure throws an `RPCError` with the OCPP error code and emits `strictValidationFailure`.
 
+Strict mode is off by default. Set `strictMode: true`, or a list of protocols, to turn it on. It needs `protocols`: the `OCPPClient` and `OCPPServer` constructors and `reconfigure()` throw `strictMode requires protocols to be specified` without them. The browser client has no strict mode.
+
 ```typescript
 import { createValidator, OCPPClient, unchecked } from 'ocpp-ws-io';
 
@@ -681,14 +683,57 @@ const client = new OCPPClient({
 	strictModeMethods: ['BootNotification', unchecked('VendorPing')], // only these actions
 });
 
-client.on('strictValidationFailure', ({ error }) => {
-	console.error('Validation failed:', error.message);
+client.on('strictValidationFailure', ({ method, messageId, outbound, isCall, error }) => {
+	const what = `${outbound ? 'sent' : 'received'} ${isCall ? 'call' : 'answer'}`;
+	console.error(`${method} (${messageId}), ${what}: ${error.message}`);
 });
 ```
 
-- Every protocol strict mode covers needs a validator: built in for OCPP 1.6, 2.0.1 and 2.1, or one of yours. Otherwise the constructor throws `Missing strictMode validator for subprotocol "…"`, and a route that turns strict mode on refuses a connection on such a protocol.
+- Every protocol strict mode covers needs a validator: built in for OCPP 1.6, 2.0.1 and 2.1, or one of yours. Otherwise the constructor throws `Missing strictMode validator for subprotocol "…"`. A route's `config()` that turns strict mode on throws the same way when the route is configured, and so does `server.reconfigure()` when it would leave a route without a validator.
 - `createValidator("vendor-proto", schemas)` returns a `Validator<"vendor-proto">` and suggests the declared protocols. `strictModeValidators`, a `strictMode` list and `strictModeMethods` take only what the client, server or route is configured with; `strictModeMethods` also takes OCPP 2.1 SEND messages and `unchecked()` names, and `reconfigure()` takes any declared action there.
 - Each schema's `$id` names the message it validates: `urn:<Action>.req` and `urn:<Action>.conf` (as in OCPP 1.6 and 2.0.1), `urn:<Action>Request` and `urn:<Action>Response` (as in OCPP 2.1), or `urn:<Message>` for a SEND message. `createValidator` throws a `TypeError` for an `$id` that mentions `urn:` but names no action, such as `'"urn:Heartbeat.req"'` with the quotes inside the string.
+
+### Actions with no schema
+
+Strict mode refuses an action it has no schema for, as ocpp-rpc does, since it cannot check it. That is a vendor action such as `VendorPing` on `ocpp1.6`, or an action your custom validator leaves out.
+
+| Message | What happens |
+| --- | --- |
+| A call or SEND you send | It rejects before it is sent, with an `RPCNotImplementedError`: `No schema for VendorPing (urn:VendorPing.req) in ocpp1.6; strict mode refuses it` |
+| A call you receive | The peer gets a CALLERROR `NotImplemented`, and your handler does not run. OCPP-J defines `NotImplemented` as an action the receiver does not know. ocpp-rpc sends `ProtocolError`, whose meaning is an incomplete payload |
+| A SEND you receive (2.1) | It is dropped without a reply, as an invalid SEND is |
+| An answer you receive | The call rejects with the same error |
+
+Each emits `strictValidationFailure`. OCPP's own extension points pass strict mode: `DataTransfer` in every version, and `customData` in 2.0.1 and 2.1. To use a vendor action on a strict protocol, pick one of these:
+
+- Add its schema with a validator in `strictModeValidators`. It is then validated, not refused.
+- List the actions to validate in `strictModeMethods`. Actions left off pass unchecked.
+- Give `strictMode` a list of protocols that leaves its protocol out.
+- Turn strict mode off on its route: `config({ strictMode: false })`.
+
+### Routes
+
+A route's `config({ strictMode, strictModeMethods })` overrides the server's for connections on that route, with the route's `protocols`, or the server's when the route has none. A route with `protocols: []` takes clients that offer no subprotocol and negotiates none, so strict mode could check nothing there. On a strict server such a route must say so:
+
+```typescript
+const server = new OCPPServer({ protocols: ['ocpp1.6'], strictMode: true });
+server.route('/apps/:id').config({ protocols: [], strictMode: false }); // without strictMode: false, config() throws
+```
+
+### The `strictValidationFailure` event
+
+| Field | Value |
+| --- | --- |
+| `message` | The payload that failed: the params of a call or SEND, or the answer |
+| `error` | The RPC error, with the code a CALLERROR for it carries (`error.rpcErrorCode`) |
+| `messageId` | The message ID of the call, SEND or answer |
+| `method` | The action |
+| `params` | The params of the call. For an answer, the params of the call it answers |
+| `result` | The answer, or `null` for a call or SEND |
+| `outbound` | `true` for a message this side sends, `false` for one it receives |
+| `isCall` | `true` for a call or SEND, `false` for an answer |
+
+The fields after `error` are the ones ocpp-rpc reports, so its listeners work unchanged. The type is `StrictValidationFailure`.
 
 ### Check a payload without sending it
 
