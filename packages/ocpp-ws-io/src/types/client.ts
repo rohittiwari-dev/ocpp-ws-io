@@ -163,8 +163,9 @@ export interface ClientOptions<P extends AnyOCPPProtocol = AnyOCPPProtocol> {
   /** Maximum concurrent outbound calls (default: 1) */
   callConcurrency?: number | undefined;
   /**
-   * Enable strict mode validation (default: false): `true` for every
-   * configured protocol, or a list of them.
+   * Enable strict mode validation (default: false, nothing is validated):
+   * `true` for every configured protocol, or a list of them. Needs
+   * `protocols`: the constructor and `reconfigure()` throw without them.
    */
   strictMode?: boolean | readonly Configured<P>[] | undefined;
   /**

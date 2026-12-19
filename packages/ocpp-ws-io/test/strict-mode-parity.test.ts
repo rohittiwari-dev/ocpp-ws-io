@@ -250,17 +250,31 @@ describe("SM-6: a route's strict mode is checked when it is configured", () => {
       server
         .route("/apps/:identity")
         .config({ protocols: [], strictMode: true }),
-    ).toThrow(NO_PROTOCOLS);
+    ).toThrow(/protocols: \[\] negotiates no protocol/);
   });
 
-  it("lets a strict server's protocols: [] route take a charger with no subprotocol", async () => {
+  it("refuses a protocols: [] route on a strict server that does not turn strict mode off", () => {
     const server = new OCPPServer({
       protocols: ["ocpp1.6"],
       strictMode: true,
       logging: false,
     });
     servers.push(server);
-    server.route("/apps/:identity").config({ protocols: [] });
+    expect(() =>
+      server.route("/apps/:identity").config({ protocols: [] }),
+    ).toThrow(/protocols: \[\] negotiates no protocol.*add strictMode: false/);
+  });
+
+  it("lets a strict server's protocols: [] route with strictMode: false take a charger with no subprotocol", async () => {
+    const server = new OCPPServer({
+      protocols: ["ocpp1.6"],
+      strictMode: true,
+      logging: false,
+    });
+    servers.push(server);
+    server
+      .route("/apps/:identity")
+      .config({ protocols: [], strictMode: false });
     const seen = new Promise<string | undefined>((resolve) =>
       server.on("client", (c) => resolve(c.protocol)),
     );

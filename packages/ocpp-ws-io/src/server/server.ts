@@ -154,8 +154,9 @@ import { createWss, warnIgnoredWssOptions } from "./wss-options.js";
  * Checks a route's config against the server's options when it is applied:
  * its protocols are the server's or a subset, and the strict mode it ends up
  * with has protocols and a validator for each, as the server's own does
- * (SM-6). A route with `protocols: []` negotiates no protocol, so the
- * server's strict mode has nothing to check there and is not refused.
+ * (SM-6). A route with `protocols: []` negotiates no protocol, so strict
+ * mode could check nothing there: on a strict server it must say
+ * `strictMode: false`, so no route skips validation unseen.
  */
 function assertRouteConfig(
   config: RouterConfig | undefined,
@@ -166,8 +167,11 @@ function assertRouteConfig(
 ): void {
   if (!config) return;
   assertRouteProtocols(config.protocols, options.protocols);
-  if (config.strictMode === undefined && config.protocols?.length === 0) {
-    return;
+  const strictMode = config.strictMode ?? options.strictMode;
+  if (strictMode && config.protocols?.length === 0) {
+    throw new TypeError(
+      "a route with protocols: [] negotiates no protocol, so strict mode cannot check its messages: add strictMode: false to its config()",
+    );
   }
   assertStrictValidators(
     config.protocols ?? options.protocols,
