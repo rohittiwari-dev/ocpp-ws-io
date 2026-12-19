@@ -293,6 +293,7 @@ What the peer receives:
 | OCPP 1.6: the message ID is not a string | `RpcFrameworkError` | `GenericError`. 1.6's error codes have no `RpcFrameworkError` |
 | Strict mode: an action the protocol has no schema for, such as a vendor action | `ProtocolError`, "Schema 'urn:X.req' is missing from subprotocol schema 'ocpp1.6'" | `NotImplemented`, "No schema for X (urn:X.req) in ocpp1.6; strict mode refuses it". OCPP-J defines `NotImplemented` as an action the receiver does not know, and `ProtocolError` as an incomplete payload. See [actions with no schema](/docs/ocpp-ws-io/type-safety#actions-with-no-schema) |
 | Strict mode: the message ID is longer than 36 characters | Nothing: it is accepted | An error (OCPP-J §4.1.4), under message ID `"-1"`. `idValidator` replaces this check |
+| Strict mode: an `idGenerator` makes IDs longer than 36 characters | They are sent | The call rejects with a `TypeError` before it is sent |
 
 An `OCPPClient` may get a call in its first second, before that action's handler is registered. It then waits for the handler (`handlerGraceMs`, 1000 ms) instead of answering `NotImplemented` straight away.
 

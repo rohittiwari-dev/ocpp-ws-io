@@ -704,7 +704,9 @@ Strict mode refuses an action it has no schema for, as ocpp-rpc does, since it c
 | A SEND you receive (2.1) | It is dropped without a reply, as an invalid SEND is |
 | An answer you receive | The call rejects with the same error |
 
-Each emits `strictValidationFailure`. OCPP's own extension points pass strict mode: `DataTransfer` in every version, and `customData` in 2.0.1 and 2.1. To use a vendor action on a strict protocol, pick one of these:
+A call for an action that has no handler is answered `NotImplemented` before its payload is checked, with or without a schema, so it emits no `strictValidationFailure`. ocpp-rpc checks in the same order.
+
+Each row above emits `strictValidationFailure`. OCPP's own extension points pass strict mode: `DataTransfer` in every version, and `customData` in 2.0.1 and 2.1. To use a vendor action on a strict protocol, pick one of these:
 
 - Add its schema with a validator in `strictModeValidators`. It is then validated, not refused.
 - List the actions to validate in `strictModeMethods`. Actions left off pass unchecked.

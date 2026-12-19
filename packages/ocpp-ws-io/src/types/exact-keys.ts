@@ -140,18 +140,33 @@ type IsUnion<T, U = T> = T extends unknown
  * the payload T once M is a single action. M is still a union only when the
  * name given is not an action at all; that call fails anyway, and checking
  * every action's payload would only exceed the compiler's instantiation limit.
+ *
+ * Kept out of inference (ED1). To suggest action names (`call("|", {})`),
+ * TypeScript types the edited argument `any` and infers from the parameter
+ * into itself. Two things then walked every branch of the check with T
+ * unresolved, about three times the work per level of nesting, so the
+ * suggestions never came:
+ * - inference into the check itself, which `NoInfer` stops (M is still
+ *   inferred from the bare `M`);
+ * - an alias on the parameter's type: between two uses of one alias,
+ *   inference compares the type arguments by the alias's variance, and
+ *   measuring that relates the whole check. A use through an `import` gets
+ *   the alias attached even when its own type has none. Indexing a tuple
+ *   with the parameter I, always 0, leaves nothing to attach it to: the
+ *   declared type is a deferred `[…][I]`, and each use resolves to the
+ *   bare intersection.
  */
-export type CheckedAction<M, Shape, T> = M &
-  (true extends IsUnion<M> ? unknown : ExactKeys<Shape, T>);
+export type CheckedAction<M, Shape, T, I extends 0 = 0> = [
+  M & NoInfer<true extends IsUnion<M> ? unknown : ExactKeys<Shape, T>>,
+][I];
 /**
  * The action name a typed handler takes: {@link CheckedAction} for what the
- * handler answers, its return R awaited, without NOREPLY.
+ * handler answers, its return R awaited, without NOREPLY. Indexed by I for
+ * the reason given there.
  */
-export type CheckedHandler<M, Shape, R> = CheckedAction<
-  M,
-  Shape,
-  Exclude<Awaited<R>, typeof NOREPLY>
->;
+export type CheckedHandler<M, Shape, R, I extends 0 = 0> = [
+  CheckedAction<M, Shape, Exclude<Awaited<R>, typeof NOREPLY>>,
+][I];
 /**
  * What a typed handler may return: its answer, or NOREPLY, now or as a
  * promise. The runtime awaits the handler, then answers unless it got NOREPLY.

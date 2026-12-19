@@ -423,3 +423,64 @@ describe("S3: strict mode refuses an action with no schema", () => {
     expect(handled()).toBe(1);
   });
 });
+
+/** One character over OCPP-J's limit of 36 for a message ID. */
+const LONG_ID = "x".repeat(37);
+// The refusal text. Matches "Message ID "xxx…" is 37 characters; strict mode
+// allows at most 36 (OCPP-J 4.1.4)"; rejects any other error.
+const LONG_ID_REFUSED = /is 37 characters; strict mode allows at most 36/;
+
+describe("SM-5b: strict mode refuses to send a message ID over 36 characters", () => {
+  const opened: { server: OCPPServer; client: OCPPClient }[] = [];
+  afterEach(async () => {
+    await Promise.all(
+      opened.splice(0).map(async ({ server, client }) => {
+        await client.close({ force: true }).catch(() => {});
+        await server.close({ force: true }).catch(() => {});
+      }),
+    );
+  });
+
+  /** A connected 1.6 client, and the message IDs the server received. */
+  async function connect(strictMode: boolean) {
+    const received: string[] = [];
+    const server = new OCPPServer({ protocols: ["ocpp1.6"], logging: false });
+    server.on("client", (c) => {
+      c.on("message", ({ message, direction }) => {
+        if (direction === "IN") received.push(String(message[1]));
+      });
+      c.handle("Heartbeat", () => ({ currentTime: new Date().toISOString() }));
+    });
+    const http = await server.listen(0, "127.0.0.1");
+    const client = new OCPPClient({
+      identity: "CP1",
+      endpoint: `ws://127.0.0.1:${(http.address() as AddressInfo).port}`,
+      protocols: ["ocpp1.6"],
+      strictMode,
+      idGenerator: () => LONG_ID,
+      logging: false,
+    });
+    opened.push({ server, client });
+    await client.connect();
+    return { client, received };
+  }
+
+  it("rejects an idGenerator ID before it is sent", async () => {
+    const { client, received } = await connect(true);
+    await expect(client.call("Heartbeat", {})).rejects.toThrow(LONG_ID_REFUSED);
+    expect(received).toEqual([]);
+  });
+
+  it("rejects an idempotencyKey of that length too", async () => {
+    const { client } = await connect(true);
+    await expect(
+      client.call("Heartbeat", {}, { idempotencyKey: LONG_ID }),
+    ).rejects.toThrow(LONG_ID_REFUSED);
+  });
+
+  it("sends it without strict mode, as before", async () => {
+    const { client, received } = await connect(false);
+    await expect(client.call("Heartbeat", {})).resolves.toHaveProperty("currentTime");
+    expect(received).toEqual([LONG_ID]);
+  });
+});

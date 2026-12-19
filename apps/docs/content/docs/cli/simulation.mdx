@@ -54,6 +54,7 @@ ocpp load-test [options]
 | `--endpoint`   | `-e`  | `ws://localhost:3000/ocpp` | The WebSocket URL of your CSMS server.                      |
 | `--clients`    | `-c`  | `100`                      | Number of concurrent simulated clients.                     |
 | `--ramp-up`    | `-r`  | `10`                       | Time in seconds to ramp up connections (staggered connect). |
+| `--duration`   | `-d`  | until Ctrl+C               | Stop after this many seconds and write the report.          |
 | `--report`     |       | -                          | Export load test statistics (`json`, `md`, `txt`)           |
 | `--report-dir` |       | -                          | Custom directory to save the report                         |
 
@@ -61,7 +62,13 @@ ocpp load-test [options]
 
 Validate your infrastructure's scalability, Redis clustering performance, and WebSocket connection limits.
 
-Press Ctrl+C to stop. The run clears every timer it started and closes its connections, so nothing keeps sending after it ends.
+The run stops at `--duration`, on Ctrl+C, or on SIGTERM (what `timeout` and process managers send). Each way prints the final counts and writes the report, then clears every timer the run started and closes its connections.
+
+About 5% of the connections are dropped every 30 seconds, to load the server's reconnect path. A dropped charger connects again after 5 seconds, as a real one does, and **Reconnects** counts it. **Connected** and **Dropped** count only sockets that opened; a refused connection counts as **Failed**.
+
+```bash
+ocpp load-test -e ws://localhost:5000/ocpp -c 300 -d 120 --report json
+```
 
 ---
 
@@ -93,6 +100,8 @@ ocpp bench [options]
 - **Connection Time**: WebSocket handshake + BootNotification round-trip.
 - **Error Rate**: Percentage of failed or timed-out calls.
 
+Each client sends its next Heartbeat when the answer to the last one arrives, so it keeps one call outstanding, as OCPP-J expects, and the throughput follows the server. Add clients with `--concurrency` to load the server in parallel.
+
 ### Use Case
 
 Establish baseline performance numbers, compare deployments, and validate optimizations with reproducible benchmarks.
@@ -116,6 +125,7 @@ ocpp fuzz [options]
 | `--endpoint`   | `-e`  | `ws://localhost:3000/ocpp` | The WebSocket URL of your CSMS server.             |
 | `--workers`    | `-w`  | `5`                        | Number of concurrent fuzzing worker threads.       |
 | `--flood`      | `-f`  | -                          | Enable Flood Mode (Blast anomalies with 0ms delay) |
+| `--duration`   | `-d`  | until Ctrl+C               | Stop after this many seconds and write the report. |
 | `--report`     |       | -                          | Export chaos engine results (`json`, `md`, `txt`)  |
 | `--report-dir` |       | -                          | Custom directory to save the report                |
 
@@ -124,3 +134,5 @@ ocpp fuzz [options]
 - **JSON Parsing**: Sends invalid JSON strings.
 - **Schema Validation**: Sends payloads missing required fields or with incorrect types.
 - **Protocol Compliance**: Sends messages out of sequence or with invalid MessageType IDs.
+
+The run stops at `--duration`, on Ctrl+C, or on SIGTERM. Each way prints the final counts (anomalies sent, answered with a CALLERROR, dropped, tolerated) and writes the report.

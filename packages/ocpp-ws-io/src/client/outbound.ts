@@ -19,6 +19,7 @@ import {
   type OCPPSend,
 } from "../types/protocol.js";
 import type { ClientContext, PendingCall } from "./context.js";
+import { outgoingMessageIdError } from "./frames.js";
 
 const { CONNECTING, OPEN, CLOSED } = ConnectionState;
 
@@ -111,7 +112,7 @@ export async function queueCall(
     return await client.middleware.execute(
       {
         type: "outgoing_call",
-        messageId: options.idempotencyKey ?? newMessageId(client),
+        messageId: outgoingMessageId(client, options.idempotencyKey),
         method,
         params,
         options,
@@ -153,7 +154,7 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
     throw new Error(`Cannot send: client is in state ${client.state}`);
   }
 
-  const messageId = newMessageId(client);
+  const messageId = outgoingMessageId(client, undefined);
   const ctx: MiddlewareContext = {
     type: "outgoing_call",
     messageId,
@@ -220,7 +221,7 @@ export async function sendCall(
   params: JsonObject,
   options: CallOptions | NoReplyCallOptions,
 ): Promise<unknown> {
-  const msgId = options.idempotencyKey ?? newMessageId(client);
+  const msgId = outgoingMessageId(client, options.idempotencyKey);
   const timeoutMs = options.timeoutMs ?? client.options.callTimeoutMs;
 
   const ctx: MiddlewareContext = {
@@ -477,7 +478,21 @@ function unbuffer(client: ClientContext, callId: string): void {
   if (i !== -1) client.outboundBuffer.splice(i, 1);
 }
 
-/** The ID of an outgoing CALL or SEND: idGenerator when set, else a UUID. */
+/**
+ * The ID of an outgoing CALL or SEND: the idempotency key when given, else
+ * one from idGenerator or a UUID. Strict mode refuses one over 36 characters.
+ */
+function outgoingMessageId(
+  client: ClientContext,
+  idempotencyKey: string | undefined,
+): string {
+  const id = idempotencyKey ?? newMessageId(client);
+  const error = outgoingMessageIdError(client, id);
+  if (error) throw new TypeError(error);
+  return id;
+}
+
+/** A new message ID: idGenerator when set, else a UUID. */
 function newMessageId(client: ClientContext): string {
   const generate = client.options.idGenerator;
   if (!generate) return createId();
