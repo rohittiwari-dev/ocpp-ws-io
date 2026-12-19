@@ -188,6 +188,7 @@ export {
   type SessionValue,
   type StrictModeMethod,
   type StrictServerOptions,
+  type StrictValidationFailure,
   type TelemetryConfig,
   type TLSOptions,
   type TrustProxy,

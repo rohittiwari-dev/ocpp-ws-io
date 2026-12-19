@@ -275,7 +275,12 @@ async function handleIncomingSend(
 
       if (client.strictMode && client.protocol) {
         try {
-          client.validateInbound(ctxvals.method, ctxvals.params, "send");
+          client.validateInbound({
+            messageId: ctxvals.messageId,
+            method: ctxvals.method,
+            params: ctxvals.params,
+            kind: "send",
+          });
         } catch {
           // strictValidationFailure was emitted; there is nobody to tell.
           return;
@@ -465,7 +470,12 @@ async function handleIncomingCall(
         }
 
         if (client.strictMode && client.protocol) {
-          client.validateInbound(ctxvals.method, ctxvals.params, "req");
+          client.validateInbound({
+            messageId: ctxvals.messageId,
+            method: ctxvals.method,
+            params: ctxvals.params,
+            kind: "req",
+          });
         }
 
         const returned: unknown = await runHandler(
@@ -502,7 +512,13 @@ async function handleIncomingCall(
 
         if (client.strictMode && client.protocol) {
           try {
-            client.validateOutbound(ctxvals.method, result, "conf");
+            client.validateOutbound({
+              messageId: ctxvals.messageId,
+              method: ctxvals.method,
+              params: ctxvals.params,
+              result,
+              kind: "conf",
+            });
           } catch (validationError) {
             // OCPP-J's error codes describe the payload received: a schema
             // code here would tell the peer its request was malformed. Not an
@@ -804,7 +820,13 @@ async function runIncomingResult(
     // method's .conf schema (report M6).
     if (client.strictMode && client.protocol) {
       try {
-        client.validateInbound(pendingCtx.method, ctxvals.payload, "conf");
+        client.validateInbound({
+          messageId: ctxvals.messageId,
+          method: pendingCtx.method,
+          params: pendingCtx.params,
+          result: ctxvals.payload,
+          kind: "conf",
+        });
       } catch (err) {
         clearTimeout(pendingCtx.timeoutHandle);
         pendingCtx.removeAbortListener?.();

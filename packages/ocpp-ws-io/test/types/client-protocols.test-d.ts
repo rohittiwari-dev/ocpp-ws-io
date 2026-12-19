@@ -1,7 +1,7 @@
 import { expectTypeOf } from "vitest";
 import {
-  type AnyBrowserOCPPClient,
-  BrowserOCPPClient,
+    type AnyBrowserOCPPClient,
+    BrowserOCPPClient,
 } from "../../src/browser/client.js";
 import type { OCPPCallError } from "../../src/browser/types.js";
 import { type AnyOCPPClient, OCPPClient } from "../../src/client/client.js";

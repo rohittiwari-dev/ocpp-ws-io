@@ -27,7 +27,8 @@ import type {
   ConnectionState,
   OCPPMessage,
 } from "../types/protocol.js";
-import type { MessageIdRules, SchemaKind } from "./frames.js";
+import type { MessageIdRules } from "./frames.js";
+import type { StrictCheck } from "./validation.js";
 
 export interface PendingCall {
   resolve: (value: unknown) => void;
@@ -36,6 +37,8 @@ export interface PendingCall {
   /** Detaches the abort listener from options.signal (if one was attached). */
   removeAbortListener?: (() => void) | undefined;
   method: string;
+  /** The call's params, reported when its answer fails strict mode. */
+  params: JsonObject;
   sentAt: number;
 }
 
@@ -79,8 +82,8 @@ export interface InboundContext extends MessageIdRules {
   recordActivity(): void;
   /** Wait out the startup window for a handler to be registered. */
   awaitHandlerGrace(): Promise<void>;
-  validateInbound(method: string, params: JsonObject, kind: SchemaKind): void;
-  validateOutbound(method: string, params: JsonObject, kind: SchemaKind): void;
+  validateInbound(check: StrictCheck): void;
+  validateOutbound(check: StrictCheck): void;
   /** The onBeforeSend veto; false keeps the frame from being sent. */
   invokeBeforeSend(message: OCPPMessage): boolean | Promise<boolean>;
   safeSend(

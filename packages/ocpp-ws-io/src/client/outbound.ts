@@ -167,7 +167,12 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
   await client.middleware.execute(ctx, async (c) => {
     const ctxvals = c as Extract<MiddlewareContext, { type: "outgoing_call" }>;
     if (client.options.strictMode && client.protocol) {
-      client.validateOutbound(ctxvals.method, ctxvals.params, "send");
+      client.validateOutbound({
+        messageId: ctxvals.messageId,
+        method: ctxvals.method,
+        params: ctxvals.params,
+        kind: "send",
+      });
     }
 
     const wrapped = wrapOutgoing(ctxvals);
@@ -238,7 +243,12 @@ export async function sendCall(
 
     // Strict mode: validate outbound call
     if (client.options.strictMode && client.protocol) {
-      client.validateOutbound(ctxvals.method, ctxvals.params, "req");
+      client.validateOutbound({
+        messageId: ctxvals.messageId,
+        method: ctxvals.method,
+        params: ctxvals.params,
+        kind: "req",
+      });
     }
 
     const wrapped = wrapOutgoing(ctxvals);
@@ -325,6 +335,7 @@ export async function sendCall(
           );
         }, timeoutMs),
         method: ctxvals.method,
+        params: ctxvals.params,
         sentAt: Date.now(),
       };
 

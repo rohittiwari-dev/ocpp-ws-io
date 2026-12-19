@@ -45,6 +45,7 @@ export type {
   SecurityEvent,
   ServerEvents,
   ServerListener,
+  StrictValidationFailure,
   TypedEventEmitter,
 } from "./events.js";
 export type {

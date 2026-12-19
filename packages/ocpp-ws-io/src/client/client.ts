@@ -81,7 +81,6 @@ import type {
   PendingCall,
   ResolvedClientOptions,
 } from "./context.js";
-import type { SchemaKind } from "./frames.js";
 import { handleMessage } from "./inbound.js";
 import { startPing, stopPing } from "./keepalive.js";
 import {
@@ -91,7 +90,7 @@ import {
   sendMessage,
 } from "./outbound.js";
 import { handleClose } from "./reconnect.js";
-import { validateMessage } from "./validation.js";
+import { type StrictCheck, validateMessage } from "./validation.js";
 import {
   assertSecurityProfile,
   buildEndpoint,
@@ -1219,10 +1218,8 @@ export class OCPPClient<
       },
       recordActivity: () => client._recordActivity(),
       awaitHandlerGrace: () => client._awaitHandlerGrace(),
-      validateInbound: (method, params, kind) =>
-        client._validateInbound(method, params, kind),
-      validateOutbound: (method, params, kind) =>
-        client._validateOutbound(method, params, kind),
+      validateInbound: (check) => client._validateInbound(check),
+      validateOutbound: (check) => client._validateOutbound(check),
       invokeBeforeSend: (message) => client._invokeBeforeSend(message),
       safeSend: (ws, data, cb) => client._safeSend(ws, data, cb),
       bufferOutbound: (message, callId) =>
@@ -1351,21 +1348,13 @@ export class OCPPClient<
   }
 
   /** Test seam: see validateMessage in client/validation.ts. */
-  private _validateOutbound(
-    method: string,
-    params: JsonObject,
-    suffix: SchemaKind,
-  ): void {
-    validateMessage(this._context, method, params, suffix);
+  private _validateOutbound(check: StrictCheck): void {
+    validateMessage(this._context, check, true);
   }
 
   /** Test seam: see validateMessage in client/validation.ts. */
-  private _validateInbound(
-    method: string,
-    params: JsonObject,
-    suffix: SchemaKind,
-  ): void {
-    validateMessage(this._context, method, params, suffix);
+  private _validateInbound(check: StrictCheck): void {
+    validateMessage(this._context, check, false);
   }
 
   // ─── Internal: Endpoint building ─────────────────────────────

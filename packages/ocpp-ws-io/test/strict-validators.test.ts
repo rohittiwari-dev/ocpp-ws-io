@@ -149,36 +149,20 @@ describe("a protocol listed twice is rejected (B6)", () => {
 });
 
 describe("a route's strict mode needs validators too (B5)", () => {
-  it("refuses a connection on a protocol it would leave unvalidated", async () => {
-    const errors: string[] = [];
+  it("refuses the route's config() on a protocol it would leave unvalidated (SM-6)", async () => {
     const server = new OCPPServer({
       protocols: ["ocpp1.6", "vendor-proto"],
-      logging: {
-        logger: {
-          debug() {},
-          info() {},
-          warn() {},
-          error: (_m: string, meta?: Record<string, unknown>) =>
-            errors.push(String(meta?.error ?? "")),
-        },
-      },
-    });
-    server.route("/strict/:identity").config({ strictMode: true });
-    const http = await server.listen(0);
-    const port = (http.address() as AddressInfo).port;
-    const vendor = new OCPPClient({
-      identity: "CP1",
-      endpoint: `ws://localhost:${port}/strict`,
-      protocols: ["vendor-proto"],
-      reconnect: false,
       logging: false,
     });
-    await expect(vendor.connect()).rejects.toThrow();
-    expect(errors.join(" ")).toMatch(
-      /Missing strictMode validator for subprotocol "vendor-proto"/,
-    );
+    // Refused when the route is configured, not on the first charger.
+    expect(() =>
+      server.route("/strict/:identity").config({ strictMode: true }),
+    ).toThrow(/Missing strictMode validator for subprotocol "vendor-proto"/);
 
-    // 1.6 has a built-in validator, so the same route takes it.
+    // Limited to 1.6, which has a built-in validator, the route takes it.
+    server.route("/strict/:identity").config({ strictMode: ["ocpp1.6"] });
+    const http = await server.listen(0);
+    const port = (http.address() as AddressInfo).port;
     const standard = new OCPPClient({
       identity: "CP2",
       endpoint: `ws://localhost:${port}/strict`,

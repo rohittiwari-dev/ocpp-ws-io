@@ -62,6 +62,7 @@ import type {
   CORSOptions,
   ListenOptions,
   RateLimitOptions,
+  RouterConfig,
   ServerOptions,
 } from "../types/server.js";
 import type { PersistedSession, SessionData } from "../types/session.js";
@@ -148,6 +149,32 @@ import {
 } from "./upgrade/route-match.js";
 import { createWorkerPool, type WorkerPool } from "./worker-pool.js";
 import { createWss, warnIgnoredWssOptions } from "./wss-options.js";
+
+/**
+ * Checks a route's config against the server's options when it is applied:
+ * its protocols are the server's or a subset, and the strict mode it ends up
+ * with has protocols and a validator for each, as the server's own does
+ * (SM-6). A route with `protocols: []` negotiates no protocol, so the
+ * server's strict mode has nothing to check there and is not refused.
+ */
+function assertRouteConfig(
+  config: RouterConfig | undefined,
+  options: Pick<
+    ServerOptions<AnyOCPPProtocol>,
+    "protocols" | "strictMode" | "strictModeValidators"
+  >,
+): void {
+  if (!config) return;
+  assertRouteProtocols(config.protocols, options.protocols);
+  if (config.strictMode === undefined && config.protocols?.length === 0) {
+    return;
+  }
+  assertStrictValidators(
+    config.protocols ?? options.protocols,
+    config.strictMode ?? options.strictMode,
+    options.strictModeValidators,
+  );
+}
 
 /**
  * OCPPServer — A typed WebSocket RPC server for OCPP communication.
@@ -284,14 +311,6 @@ export class OCPPServer<
   ) {
     super();
     this.setMaxListeners(0);
-
-    if (options.strictMode) {
-      if (!options.protocols?.length) {
-        throw new Error(
-          "strictMode requires protocols to be specified (e.g. protocols: ['ocpp1.6'])",
-        );
-      }
-    }
 
     assertMaxIdentityLength(options.maxIdentityLength);
     assertSecurityProfileValue(options.securityProfile);
@@ -937,10 +956,7 @@ export class OCPPServer<
   }
 
   private _registerRouter(router: AnyOCPPRouter): void {
-    assertRouteProtocols(
-      router._routeConfig?.protocols,
-      this._options.protocols,
-    );
+    assertRouteConfig(router._routeConfig, this._options);
     this._allRouters.push(router);
     const stringPatterns = router.patterns.filter(
       (p): p is string => typeof p === "string",
@@ -962,8 +978,7 @@ export class OCPPServer<
     }
 
     // Sync patterns added after registration (e.g. server.route("/a").route("/b"))
-    router._onConfig = (protocols) =>
-      assertRouteProtocols(protocols, this._options.protocols);
+    router._onConfig = (config) => assertRouteConfig(config, this._options);
     router._onPatternAdded = (pattern) => {
       // A router that was registered as global middleware becomes scoped
       // the moment it gains a pattern.
@@ -1911,7 +1926,7 @@ export class OCPPServer<
     const next = { ...this._options, ...given };
     assertUniqueProtocols(next.protocols);
     for (const router of this._allRouters) {
-      assertRouteProtocols(router._routeConfig?.protocols, next.protocols);
+      assertRouteConfig(router._routeConfig, next);
     }
     assertStrictValidators(
       next.protocols,
