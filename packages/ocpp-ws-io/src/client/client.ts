@@ -50,6 +50,7 @@ import type { JsonObject } from "../types/json.js";
 import type { LoggerLike, LoggerLikeNotOptional } from "../types/logger.js";
 import type { MiddlewareContext } from "../types/middleware.js";
 import {
+  type AcrossVersions,
   type AnyOCPPProtocol,
   ConnectionState,
   type ContextProtocol,
@@ -659,7 +660,7 @@ export class OCPPClient<
   >(
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** A version-specific CALL without waiting for its answer — `{ noReply: true }`. */
   async call<
@@ -694,7 +695,7 @@ export class OCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions | undefined,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /**
    * Call an action the types do not check, such as an undeclared vendor
@@ -776,7 +777,7 @@ export class OCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options?: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** callImmediate for an action the types do not check — \`callImmediate(unchecked("VendorPing"), params)\`. */
   callImmediate<TResult = JsonObject>(
@@ -847,7 +848,7 @@ export class OCPPClient<
   >(
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Version-specific safe call, with options. */
   async safeCall<
@@ -869,7 +870,7 @@ export class OCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Safe call of an action the types do not check — `safeCall(unchecked("VendorPing"), params)`. */
   async safeCall<TResult = JsonObject>(

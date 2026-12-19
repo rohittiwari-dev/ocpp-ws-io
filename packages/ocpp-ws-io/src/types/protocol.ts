@@ -225,6 +225,37 @@ export type RequestOf<
 > = V extends keyof OCPPMethodMap
   ? MethodEntry<V, M>["request" & keyof MethodEntry<V, M>]
   : never;
+/** Every named key of every member of U; index signatures add none. */
+type KeysOfAll<U> = U extends object
+  ? keyof U extends infer K
+    ? K extends string
+      ? string extends K
+        ? never
+        : K
+      : never
+    : never
+  : never;
+/**
+ * T with the keys only other members of All have, as optional `never`. A
+ * member that already has every key is returned unchanged.
+ * @internal
+ */
+export type WithKeysOf<T, All> = T extends object
+  ? [Exclude<KeysOfAll<All>, keyof T>] extends [never]
+    ? T
+    : T & { [K in Exclude<KeysOfAll<All>, keyof T>]?: never }
+  : T;
+/**
+ * A payload that can be any of several versions' (UX1). An editor suggests
+ * only the fields every member of a union has, and versions often share none
+ * (BootNotification in 1.6 and 2.0.1), so `ctx.params.` listed nothing. Each
+ * member here also has the others' fields as optional `never`: every field is
+ * suggested, one from another version reads as `undefined`, and checking
+ * `protocol` still narrows to the version's own type. One version's payload
+ * is returned unchanged.
+ * @internal
+ */
+export type AcrossVersions<U> = WithKeysOf<U, U>;
 type SendEntry<
   V extends keyof OCPPSendMethodMap,
   M,

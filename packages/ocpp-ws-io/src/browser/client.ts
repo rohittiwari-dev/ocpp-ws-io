@@ -46,6 +46,7 @@ import type { HandleArgs } from "../types/handlers.js";
 import type { JsonObject, JsonValue } from "../types/json.js";
 import type { MiddlewareContext, WireCall } from "../types/middleware.js";
 import type {
+  AcrossVersions,
   RequestOf,
   ResponseOf,
   SendRequestOf,
@@ -726,7 +727,7 @@ export class BrowserOCPPClient<
   >(
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** A version-specific CALL without waiting for its answer — `{ noReply: true }`. */
   async call<
@@ -762,7 +763,7 @@ export class BrowserOCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions | undefined,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** Call an action the types do not check without waiting for its answer. */
   async call(

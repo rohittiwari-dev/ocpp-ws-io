@@ -49,6 +49,7 @@ import type { JsonObject } from "../types/json.js";
 import type { LoggerLike, LoggerLikeNotOptional } from "../types/logger.js";
 import type { OCPPPlugin } from "../types/plugins.js";
 import {
+  type AcrossVersions,
   type AnyOCPPProtocol,
   type KnownProtocol,
   type RequestOf,
@@ -2041,7 +2042,7 @@ export class OCPPServer<
     identity: string,
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   async sendToClient<
     V extends KnownProtocol<P>,
@@ -2063,7 +2064,7 @@ export class OCPPServer<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Send an action the types do not check — `sendToClient(id, unchecked("VendorPing"), params)`. */
   async sendToClient<TResult = JsonObject>(
@@ -2123,7 +2124,7 @@ export class OCPPServer<
     identity: string,
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   async safeSendToClient<
     V extends KnownProtocol<P>,
@@ -2145,7 +2146,7 @@ export class OCPPServer<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   async safeSendToClient<TResult = JsonObject>(
     identity: string,

@@ -78,6 +78,26 @@ v16.route("/f/:id").handle("Heartbeat", () => ({ currentTime: "", /*full-router-
 v16.route("/fa/:id").handle("Heartbeat", async () => ({ currentTime: "", /*full-async-router-handle*/ }));
 browser.handle("Heartbeat", () => ({ currentTime: "", /*full-browser-handle*/ }));
 browser.handle("Heartbeat", async () => ({ currentTime: "", /*full-async-browser-handle*/ }));
+
+// UX1: several versions. Their requests and responses share few fields.
+const twoVersions = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protocols: ["ocpp1.6", "ocpp2.0.1"] });
+twoVersions.handle("BootNotification", (ctx) => {
+  void ctx.params./*mixed-params*/;
+  if (ctx.protocol === "ocpp2.0.1") void ctx.params./*mixed-params-narrowed*/;
+  return { status: "Accepted", currentTime: "", interval: 1 };
+});
+mixed.on("client", (client) => {
+  client.handle("BootNotification", (ctx) => {
+    void ctx.params./*mixed-connection-params*/;
+    return { status: "Accepted", currentTime: "", interval: 1 };
+  });
+});
+mixed.route("/m/:id").handle("BootNotification", (ctx) => {
+  void ctx.params./*mixed-route-params*/;
+  return { status: "Accepted", currentTime: "", interval: 1 };
+});
+void twoVersions.call("BootNotification", { chargePointVendor: "v", chargePointModel: "m" }).then((r) => r./*mixed-call-result*/);
+void mixed.sendToClient("CP1", "Reset", { type: "Hard" }).then((r) => r?./*mixed-send-to-client-result*/);
 `;
 
 const pkg = join(__dirname, "..");
@@ -201,6 +221,20 @@ describe("editor suggestions", () => {
     ["broadcast-params"],
   ])("suggests the request fields in %s", (marker) => {
     expect(suggestionsAt(marker)).toEqual(["connectorId", "type"]);
+  });
+
+  // UX1. An editor suggests only the fields every version has, and 1.6 and
+  // 2.0.1 share none in BootNotification, so the list was empty.
+  const bootBoth = ["chargePointVendor", "chargingStation", "reason"];
+  it.each([
+    ["mixed-params", bootBoth],
+    ["mixed-connection-params", bootBoth],
+    ["mixed-route-params", bootBoth],
+    ["mixed-params-narrowed", ["chargingStation", "reason"]],
+    ["mixed-call-result", ["currentTime", "statusInfo"]],
+    ["mixed-send-to-client-result", ["status", "statusInfo"]],
+  ])("suggests the fields of every version in %s", (marker, expected) => {
+    expect(suggestionsAt(marker)).toEqual(expect.arrayContaining(expected));
   });
 
   it.each([
