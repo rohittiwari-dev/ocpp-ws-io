@@ -105,6 +105,27 @@ mixed.route("/m/:id").handle("BootNotification", (ctx) => {
 });
 void twoVersions.call("BootNotification", { chargePointVendor: "v", chargePointModel: "m" }).then((r) => r./*mixed-call-result*/);
 void mixed.sendToClient("CP1", "Reset", { type: "Hard" }).then((r) => r?./*mixed-send-to-client-result*/);
+
+// OP2: no protocol with types. OCPP names and fields are suggested; any name
+// and object are still accepted.
+const emptyList = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protocols: [] });
+const vendorOnly = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protocols: ["vendor-x"] });
+const emptyServer = new OCPPServer({ protocols: [] });
+// Names are asked on their own calls: an editor that just completed a name
+// can answer the same call's handler from a stale check.
+emptyList.handle("Heartbeat", () => ({}));
+vendorOnly.handle("Heartbeat", () => ({}));
+emptyServer.route("/e/:id").handle("Heartbeat", () => ({}));
+void emptyList.call("Heartbeat", {});
+void vendorOnly.safeCall("Heartbeat", {});
+void emptyServer.sendToClient("CP1", "Heartbeat", {});
+emptyList.handle("BootNotification", (ctx) => { void ctx.params./*op2-params*/; return {}; });
+vendorOnly.handle("BootNotification", (ctx) => { void ctx.params./*op2-vendor-params*/; return {}; });
+emptyServer.route("/e/:id").handle("BootNotification", (ctx) => { void ctx.params./*op2-route-params*/; return {}; });
+void emptyList.call("BootNotification", { /*op2-call-params*/ });
+void vendorOnly.safeCall("BootNotification", { /*op2-vendor-call-params*/ });
+void emptyServer.sendToClient("CP1", "BootNotification", { /*op2-send-to-client-params*/ });
+void emptyList.call("VendorPing", { anything: 1 });
 `;
 
 const pkg = join(__dirname, "..");
@@ -261,6 +282,32 @@ describe("editor suggestions", () => {
     expect(hoverAt("hover-shared")).toMatch(
       /^const r16: OCPP16\.ResetRequest & NotInThisVersion<("evseId" \| "customData"|"customData" \| "evseId")>$/,
     );
+  });
+
+  // OP2. With `protocols: []` or only untyped protocols, any action name is
+  // accepted; the OCPP names and their fields are now suggested too.
+  it.each([
+    ['emptyList.handle("'],
+    ['vendorOnly.handle("'],
+    ['emptyServer.route("/e/:id").handle("'],
+    ['emptyList.call("'],
+    ['vendorOnly.safeCall("'],
+    ['emptyServer.sendToClient("CP1", "'],
+  ])("suggests the OCPP action names after %s", (prefix) => {
+    const pos = source.indexOf(prefix) + prefix.length;
+    const names = (service.getCompletionsAtPosition(file, pos, {})?.entries ?? []).map((e) => e.name);
+    expect(names).toEqual(expect.arrayContaining(["BootNotification", "TransactionEvent", "StartTransaction"]));
+  });
+
+  it.each([
+    ["op2-params"],
+    ["op2-vendor-params"],
+    ["op2-route-params"],
+    ["op2-call-params"],
+    ["op2-vendor-call-params"],
+    ["op2-send-to-client-params"],
+  ])("suggests the OCPP request fields in %s", (marker) => {
+    expect(suggestionsAt(marker)).toEqual(expect.arrayContaining(bootBoth));
   });
 
   it.each([

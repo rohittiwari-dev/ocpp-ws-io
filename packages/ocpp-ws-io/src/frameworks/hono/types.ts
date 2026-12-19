@@ -1,8 +1,11 @@
 import type { IncomingMessage } from "node:http";
 import type { OCPPServer } from "../../server/server.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import type { BaseOcppContext } from "../base/context.js";
 
-export interface OcppHonoContext extends BaseOcppContext {}
+/** `c.get("ocpp")`, for a server of protocols P (FW1). */
+export interface OcppHonoContext<P extends AnyOCPPProtocol = AnyOCPPProtocol>
+  extends BaseOcppContext<P> {}
 
 export interface AttachOcppHonoOptions {
   ocppServer: OCPPServer;

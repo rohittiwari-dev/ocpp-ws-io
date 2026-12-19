@@ -2,31 +2,37 @@ import type { Server as HttpServer, IncomingMessage } from "node:http";
 import type { OCPPServer } from "../../server/server.js";
 import type { OCPPServerClient } from "../../server/server-client.js";
 import type { CloseOptions, OCPPServerStats } from "../../types/index.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 
-export interface OcppExpressContext {
-  readonly server: OCPPServer;
-  readonly clients: ReadonlySet<OCPPServerClient>;
+/** `req.ocpp`, for a server of protocols P (FW1). */
+export interface OcppExpressContext<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> {
+  readonly server: OCPPServer<P>;
+  readonly clients: ReadonlySet<OCPPServerClient<P>>;
 
   stats(): OCPPServerStats;
 
-  getClient(identity: string): OCPPServerClient | undefined;
-  getLocalClient(identity: string): OCPPServerClient | undefined;
+  getClient(identity: string): OCPPServerClient<P> | undefined;
+  getLocalClient(identity: string): OCPPServerClient<P> | undefined;
   hasLocalClient(identity: string): boolean;
   hasClient(identity: string): Promise<boolean>;
 
   /**
-   * As the server's `sendToClient()`: known actions of every declared
-   * protocol with exact params, or `unchecked()`.
+   * As the server's `sendToClient()`: known actions of its protocols with
+   * exact params, or `unchecked()`.
    */
-  sendToClient: OCPPServer["sendToClient"];
+  sendToClient: OCPPServer<P>["sendToClient"];
   /** As the server's `safeSendToClient()`. */
-  safeSendToClient: OCPPServer["safeSendToClient"];
+  safeSendToClient: OCPPServer<P>["safeSendToClient"];
 
   close(options?: CloseOptions): Promise<void>;
 }
 
-export interface OcppExpressRequest {
-  ocpp?: OcppExpressContext;
+export interface OcppExpressRequest<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> {
+  ocpp?: OcppExpressContext<P>;
 }
 
 export type OcppExpressNextFunction = (error?: unknown) => void;
@@ -56,10 +62,12 @@ export interface AttachOcppExpressOptions {
   closeHttpServer?: boolean | undefined;
 }
 
-export interface OcppExpressBinding {
-  readonly server: OCPPServer;
+export interface OcppExpressBinding<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> {
+  readonly server: OCPPServer<P>;
   readonly httpServer: HttpServer;
-  readonly context: OcppExpressContext;
+  readonly context: OcppExpressContext<P>;
 
   dispose(): void;
   close(options?: CloseOptions): Promise<void>;

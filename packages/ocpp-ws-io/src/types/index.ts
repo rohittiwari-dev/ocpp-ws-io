@@ -69,7 +69,6 @@ export type {
   HandlesByArgs,
   PlainSendArgs,
   SendHandlerOf,
-  SendsToClientByArgs,
   SendToClientArgs,
   VersionNamedSendArgs,
   WildcardHandler,

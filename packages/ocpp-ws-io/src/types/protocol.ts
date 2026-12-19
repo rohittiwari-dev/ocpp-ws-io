@@ -32,28 +32,62 @@ export type UntypedProtocol<P extends AnyOCPPProtocol> = string extends P
   ? never
   : Exclude<P, OCPPProtocol>;
 /**
- * The action name the overloads for unchecked actions take without a
- * version. Any name when no protocol of P has types (only names such as
- * `"vendor-x"`, or `protocols: []`, which negotiates none), as in ocpp-rpc.
- * Otherwise `unchecked("X")`, so a misspelt action of a typed version stays
- * a type error.
+ * Any action name, with the OCPP actions suggested: an editor lists the names,
+ * and a vendor action such as `"VendorPing"` fits too (OP2).
+ * @internal
  */
+export type HintedActionName = AllMethodNames<OCPPProtocol> | (string & {});
 /**
  * The action names a version-named overload for unchecked actions takes on
  * version V of P: any name when V has no types (`call("vendor-x",
- * "VendorPing", params)`), otherwise `unchecked("X")`.
+ * "VendorPing", params)`), with the OCPP actions suggested, otherwise
+ * `unchecked("X")`.
  */
 export type VersionActionName<
   P extends AnyOCPPProtocol,
   V extends AnyOCPPProtocol,
-> = UncheckedAction | (V extends UntypedProtocol<P> ? string : never);
+> = UncheckedAction | (V extends UntypedProtocol<P> ? HintedActionName : never);
+/**
+ * The action name the overloads for unchecked actions take without a
+ * version. Any name when no protocol of P has types (only names such as
+ * `"vendor-x"`, or `protocols: []`, which negotiates none), as in ocpp-rpc,
+ * with the OCPP actions suggested. Otherwise `unchecked("X")`, so a misspelt
+ * action of a typed version stays a type error.
+ */
 export type UncheckedName<P extends AnyOCPPProtocol> = [P] extends [never]
-  ? string
+  ? HintedActionName
   : string extends P
     ? UncheckedAction
     : [Extract<P, OCPPProtocol>] extends [never]
-      ? string
+      ? HintedActionName
       : UncheckedAction;
+/**
+ * The action names a handler takes by name, with the OCPP actions suggested,
+ * where no protocol of P has types; none on a typed client, whose actions not
+ * in the types need `unchecked()` (OP2).
+ * @internal
+ */
+export type FreeActionName<P extends AnyOCPPProtocol> =
+  UncheckedName<P> extends UncheckedAction ? never : HintedActionName;
+/** The OCPP request of action M in every version, or never when M is not one. */
+type OCPPRequestNamed<M> =
+  M extends AllMethodNames<OCPPProtocol>
+    ? AcrossVersions<RequestOf<OCPPProtocol, M>>
+    : never;
+/**
+ * `ctx.params` of a handler registered by name where no protocol has types:
+ * the OCPP request when M names an OCPP action, so an editor suggests its
+ * fields, or any JSON object (OP2).
+ * @internal
+ */
+export type UntypedRequest<M> = OCPPRequestNamed<M> | JsonObject;
+/**
+ * The params of a call by name where no protocol has types: the OCPP request
+ * when M names an OCPP action, so an editor suggests its fields, or any
+ * object, which is still accepted (OP2).
+ * @internal
+ */
+export type UntypedParams<M> = OCPPRequestNamed<M> | object;
 /**
  * `ctx.protocol` in a handler registered without a version, on a client or
  * route for P: one of P's protocols, or any string when P is untyped.

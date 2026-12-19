@@ -1,8 +1,11 @@
 import type { IncomingMessage } from "node:http";
 import type { OCPPServer } from "../../server/server.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import type { BaseOcppContext } from "../base/context.js";
 
-export interface OcppFastifyContext extends BaseOcppContext {}
+/** `request.ocpp`, for a server of protocols P (FW1). */
+export interface OcppFastifyContext<P extends AnyOCPPProtocol = AnyOCPPProtocol>
+  extends BaseOcppContext<P> {}
 
 export interface OcppFastifyPluginOptions {
   ocppServer: OCPPServer;

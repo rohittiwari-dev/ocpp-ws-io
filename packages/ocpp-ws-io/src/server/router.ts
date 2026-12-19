@@ -35,6 +35,7 @@ import type {
   VersionActionName,
   WithUniqueProtocols,
 } from "../types/index.js";
+import type { FreeActionName, UntypedRequest } from "../types/protocol.js";
 import { EventEmitterBase } from "./emitter-base.js";
 import type { AnyOCPPServerClient, OCPPServerClient } from "./server-client.js";
 
@@ -365,6 +366,16 @@ export class OCPPRouter<
         NoInfer<V>
       >,
     ) => void | Promise<void>,
+  ): this;
+
+  /**
+   * Register a handler by name where no protocol has types (`protocols: []`,
+   * or only names such as `"vendor-x"`). For an OCPP action, `ctx.params`
+   * offers the request's fields; any JSON object is still accepted.
+   */
+  handle<M extends FreeActionName<P>>(
+    method: M,
+    handler: UncheckedHandler<RouterHandlerContext<UntypedRequest<M>, P>>,
   ): this;
 
   /**

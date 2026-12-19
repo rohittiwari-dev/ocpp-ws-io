@@ -182,12 +182,3 @@ export type VersionNamedSendArgs = [
  * @internal
  */
 export type SendToClientArgs = PlainSendArgs | VersionNamedSendArgs;
-/**
- * A server's `sendToClient()` and `safeSendToClient()` by their
- * implementation's arguments, for a framework binding that passes its own on.
- * @internal
- */
-export interface SendsToClientByArgs {
-  sendToClient(...args: SendToClientArgs): Promise<unknown>;
-  safeSendToClient(...args: SendToClientArgs): Promise<unknown>;
-}

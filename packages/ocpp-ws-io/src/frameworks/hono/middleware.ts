@@ -3,21 +3,29 @@ import type { Duplex } from "node:stream";
 import type { MiddlewareHandler } from "hono";
 import type { OCPPServer } from "../../server/server.js";
 import type { CloseOptions } from "../../types/index.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import { BaseOcppContext } from "../base/context.js";
 import { shouldHandleUpgrade } from "../base/utils.js";
 import type { AttachOcppHonoOptions, OcppHonoContext } from "./types.js";
 
-class DefaultOcppHonoContext
-  extends BaseOcppContext
-  implements OcppHonoContext {}
+class DefaultOcppHonoContext<P extends AnyOCPPProtocol>
+  extends BaseOcppContext<P>
+  implements OcppHonoContext<P> {}
 
-export function createOcppHonoContext(server: OCPPServer): OcppHonoContext {
+export function createOcppHonoContext<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+>(server: OCPPServer<P>): OcppHonoContext<P> {
   return new DefaultOcppHonoContext(server);
 }
 
 /**
  * Hono Middleware that injects `c.get('ocpp')` into the context.
  */
+export function ocppMiddleware<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
+  server: OCPPServer<P>,
+): MiddlewareHandler;
+// `c.get("ocpp")` is declared for every protocol, so the implementation
+// takes the default types; the overload above keeps the caller's protocols.
 export function ocppMiddleware(server: OCPPServer): MiddlewareHandler {
   const context = createOcppHonoContext(server);
 
@@ -27,10 +35,12 @@ export function ocppMiddleware(server: OCPPServer): MiddlewareHandler {
   };
 }
 
-export interface OcppHonoNodeBinding {
-  server: OCPPServer;
+export interface OcppHonoNodeBinding<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+> {
+  server: OCPPServer<P>;
   httpServer: HttpServer;
-  context: OcppHonoContext;
+  context: OcppHonoContext<P>;
   dispose: () => void;
   close: (closeOptions?: CloseOptions) => Promise<void>;
 }
@@ -38,11 +48,11 @@ export interface OcppHonoNodeBinding {
 /**
  * Wrapper for `@hono/node-server` or raw Node.js `http.Server` to automatically handle upgrade events.
  */
-export function attachOcppHonoNode(
+export function attachOcppHonoNode<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
   httpServer: HttpServer,
-  server: OCPPServer,
+  server: OCPPServer<P>,
   options: Omit<AttachOcppHonoOptions, "ocppServer"> = {},
-): OcppHonoNodeBinding {
+): OcppHonoNodeBinding<P> {
   const context = createOcppHonoContext(server);
   let disposed = false;
 

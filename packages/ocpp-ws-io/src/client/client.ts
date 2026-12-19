@@ -54,6 +54,7 @@ import {
   type AnyOCPPProtocol,
   ConnectionState,
   type ContextProtocol,
+  type FreeActionName,
   type KnownProtocol,
   type OCPPMessage,
   type RequestOf,
@@ -64,6 +65,8 @@ import {
   type UncheckedAction,
   type UncheckedHandler,
   type UncheckedName,
+  type UntypedParams,
+  type UntypedRequest,
   type VersionActionName,
   type WithUniqueProtocols,
 } from "../types/protocol.js";
@@ -500,6 +503,16 @@ export class OCPPClient<
   ): void;
 
   /**
+   * Register a handler by name where no protocol has types (`protocols: []`,
+   * or only names such as `"vendor-x"`). For an OCPP action, `ctx.params`
+   * offers the request's fields; any JSON object is still accepted.
+   */
+  handle<M extends FreeActionName<P>>(
+    method: M,
+    handler: UncheckedHandler<HandlerContext<UntypedRequest<M>>>,
+  ): void;
+
+  /**
    * Register a handler for an action the types do not check, such as an
    * undeclared vendor action — `handle(unchecked("VendorPing"), handler)`.
    *
@@ -702,9 +715,9 @@ export class OCPPClient<
    * action, without waiting for its answer —
    * `call(unchecked("VendorPing"), params, { noReply: true })`.
    */
-  async call(
-    method: UncheckedName<P>,
-    params: object,
+  async call<M extends UncheckedName<P>>(
+    method: M,
+    params: UntypedParams<M>,
     options: NoReplyCallOptions,
   ): Promise<void>;
 
@@ -713,9 +726,12 @@ export class OCPPClient<
    * action — `call(unchecked("VendorPing"), params)`. The response is a JSON
    * object unless a type is given: `call<VendorPong>(unchecked("VendorPing"), params)`.
    */
-  async call<TResult = JsonObject>(
-    method: UncheckedName<P>,
-    params?: object,
+  async call<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult>;
 
@@ -780,9 +796,12 @@ export class OCPPClient<
   ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** callImmediate for an action the types do not check — \`callImmediate(unchecked("VendorPing"), params)\`. */
-  callImmediate<TResult = JsonObject>(
-    method: UncheckedName<P>,
-    params?: object,
+  callImmediate<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult>;
 
@@ -873,9 +892,12 @@ export class OCPPClient<
   ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Safe call of an action the types do not check — `safeCall(unchecked("VendorPing"), params)`. */
-  async safeCall<TResult = JsonObject>(
-    method: UncheckedName<P>,
-    params?: object,
+  async safeCall<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 

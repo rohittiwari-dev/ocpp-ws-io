@@ -799,6 +799,7 @@ server.on('client', (client) => {
 - **Leave the version out** when no listed protocol has types (`protocols: ['vendor-proto']`), or with `protocols: []`, which accepts every client and negotiates no protocol: `call('Ping', params)`.
 - **Without `protocols`**, the server offers the OCPP versions, so names are checked against them.
 - **Typed suggestions stay.** Your editor still suggests the typed versions' actions and their fields.
+- **OCPP hints without types.** When no listed protocol has types (`protocols: []` or only names such as `'vendor-proto'`), your editor suggests the OCPP action names. For an OCPP action it also suggests the request's fields, in the params of `call()`, `safeCall()`, `sendToClient()` and `broadcast()`, and in `ctx.params` of a handler registered by name. Any name and any object still compile. A call that names the version suggests the names, not the fields.
 - **Add types later** with `ocpp generate` or a declaration, as in [Custom protocols](#custom-protocols). The calls then become checked.
 
 ## Common type errors

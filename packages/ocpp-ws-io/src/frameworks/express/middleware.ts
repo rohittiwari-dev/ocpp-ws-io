@@ -1,4 +1,5 @@
 import type { OCPPServer } from "../../server/server.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import { createOcppExpressContext } from "./context.js";
 import type {
   OcppExpressContext,
@@ -7,10 +8,14 @@ import type {
   OcppExpressRequest,
 } from "./types.js";
 
-export function ocppMiddleware(
-  context: OcppExpressContext,
+export function ocppMiddleware<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
+  context: OcppExpressContext<P>,
 ): OcppExpressMiddleware;
-export function ocppMiddleware(server: OCPPServer): OcppExpressMiddleware;
+export function ocppMiddleware<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
+  server: OCPPServer<P>,
+): OcppExpressMiddleware;
+// `req.ocpp` is declared for every protocol, so the implementation takes
+// the default types; each overload above keeps the caller's protocols.
 export function ocppMiddleware(
   contextOrServer: OcppExpressContext | OCPPServer,
 ): OcppExpressMiddleware {
