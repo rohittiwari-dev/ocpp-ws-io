@@ -84,7 +84,14 @@ const twoVersions = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protoc
 twoVersions.handle("BootNotification", (ctx) => {
   void ctx.params./*mixed-params*/;
   if (ctx.protocol === "ocpp2.0.1") void ctx.params./*mixed-params-narrowed*/;
+  if (ctx.protocol === "ocpp1.6") { const /*hover-narrowed*/p16 = ctx.params; void p16; }
+  const /*hover-unnarrowed*/both = ctx.params;
+  void both;
   return { status: "Accepted", currentTime: "", interval: 1 };
+});
+twoVersions.handle("Reset", (ctx) => {
+  if (ctx.protocol === "ocpp1.6") { const /*hover-shared*/r16 = ctx.params; void r16; }
+  return { status: "Accepted" };
 });
 mixed.on("client", (client) => {
   client.handle("BootNotification", (ctx) => {
@@ -103,6 +110,13 @@ void mixed.sendToClient("CP1", "Reset", { type: "Hard" }).then((r) => r?./*mixed
 const pkg = join(__dirname, "..");
 const file = join(pkg, "test", "__suggestions__.ts").replace(/\\/g, "/");
 let service: ts.LanguageService;
+
+/** The editor's hover text for the identifier right after a marker. */
+function hoverAt(marker: string): string {
+  const pos = source.indexOf(`/*${marker}*/`) + `/*${marker}*/`.length;
+  const info = service.getQuickInfoAtPosition(file, pos);
+  return ts.displayPartsToString(info?.displayParts ?? []);
+}
 
 /** Property names the editor suggests at a marker. */
 function suggestionsAt(marker: string): string[] {
@@ -235,6 +249,18 @@ describe("editor suggestions", () => {
     ["mixed-send-to-client-result", ["status", "statusInfo"]],
   ])("suggests the fields of every version in %s", (marker, expected) => {
     expect(suggestionsAt(marker)).toEqual(expect.arrayContaining(expected));
+  });
+
+  // UX1a. The other versions' fields are named as one type in hover text,
+  // not listed one by one as `?: never`.
+  it("names the other versions' fields as one type in hover text", () => {
+    expect(hoverAt("hover-narrowed")).toBe(
+      "const p16: OCPP16.BootNotificationRequest & NotInThisVersion<keyof OCPP201.BootNotificationRequest>",
+    );
+    expect(hoverAt("hover-unnarrowed")).not.toContain("?: never");
+    expect(hoverAt("hover-shared")).toMatch(
+      /^const r16: OCPP16\.ResetRequest & NotInThisVersion<("evseId" \| "customData"|"customData" \| "evseId")>$/,
+    );
   });
 
   it.each([

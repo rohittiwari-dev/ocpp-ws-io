@@ -243,8 +243,15 @@ type KeysOfAll<U> = U extends object
 export type WithKeysOf<T, All> = T extends object
   ? [Exclude<KeysOfAll<All>, keyof T>] extends [never]
     ? T
-    : T & { [K in Exclude<KeysOfAll<All>, keyof T>]?: never }
+    : T & NotInThisVersion<Exclude<KeysOfAll<All>, keyof T>>
   : T;
+/**
+ * Fields other OCPP versions define for this payload and this version never
+ * has: optional `never`, so they read as `undefined`. Named so that an
+ * editor's hover shows this name instead of every key (UX1a).
+ * @internal
+ */
+export type NotInThisVersion<K extends string> = { [P in K]?: never };
 /**
  * A payload that can be any of several versions' (UX1). An editor suggests
  * only the fields every member of a union has, and versions often share none
