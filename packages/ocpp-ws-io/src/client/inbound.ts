@@ -435,6 +435,10 @@ async function handleIncomingCall(
       // Only the call that registered the ID may clear it: a duplicate that
       // is refused must leave the first call's marker in place.
       let registered = false;
+      // Whether the handler ran: handlerError reports a handler that threw,
+      // timed out or answered wrongly, not a call refused before it (an
+      // unknown action, a strict-mode refusal, a duplicate ID) (H1).
+      let handlerRan = false;
       try {
         if (client.pendingResponses.has(ctxvals.messageId)) {
           // 1.6J Table 7 has no RpcFrameworkError; GenericError covers
@@ -478,6 +482,7 @@ async function handleIncomingCall(
           });
         }
 
+        handlerRan = true;
         const returned: unknown = await runHandler(
           client.runningHandlers,
           client.handlerTimeoutMs,
@@ -674,10 +679,12 @@ async function handleIncomingCall(
 
         if (connectionGone(client, ws)) {
           logDroppedAnswer(client, ctxvals.method, ctxvals.messageId);
-          client.emitter.emit("handlerError", {
-            method: ctxvals.method,
-            error: err as Error,
-          });
+          if (handlerRan) {
+            client.emitter.emit("handlerError", {
+              method: ctxvals.method,
+              error: err as Error,
+            });
+          }
           throw err;
         }
         client.safeSend(ws, JSON.stringify(errorResponse));
@@ -692,11 +699,12 @@ async function handleIncomingCall(
           errorDescription,
         });
         client.emitter.emit("callError", errorResponse);
-        // Emit handler error event for plugin observability
-        client.emitter.emit("handlerError", {
-          method: ctxvals.method,
-          error: err as Error,
-        });
+        if (handlerRan) {
+          client.emitter.emit("handlerError", {
+            method: ctxvals.method,
+            error: err as Error,
+          });
+        }
 
         throw err;
       }
