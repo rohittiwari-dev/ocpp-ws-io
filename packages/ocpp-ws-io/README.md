@@ -59,10 +59,50 @@ server.plugin(
 
 > See the full [Plugin Documentation](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/plugins) for options, examples, and the `redisStyle` guide for Redis client compatibility.
 
+## 📊 Monitoring Dashboard: `ocpp-ws-board`
+
+[![ocpp-ws-board dashboard: network overview with online chargers, message throughput, response time and chargers that need attention](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/overview.png)](https://www.npmjs.com/package/ocpp-ws-board)
+
+[`ocpp-ws-board`](https://www.npmjs.com/package/ocpp-ws-board) is a live dashboard for an `OCPPServer`. It shows every charger and its status, the message traffic, alerts, security events and telemetry, lets an operator send OCPP commands, and draws a cluster graph when the server runs on several nodes. It is a separate package that registers as a plugin, so the server works the same without it. It needs `ocpp-ws-io` 3.2.1 or later and Node.js 22.12 or later.
+
+```bash
+npm install ocpp-ws-io ocpp-ws-board
+# or
+pnpm add ocpp-ws-io ocpp-ws-board
+# or
+yarn add ocpp-ws-io ocpp-ws-board
+# or
+bun add ocpp-ws-io ocpp-ws-board
+```
+
+```typescript
+import { createServer } from "node:http";
+import { OCPPServer } from "ocpp-ws-io";
+import { expressAdapter } from "ocpp-ws-board";
+
+const server = new OCPPServer({ protocols: ["ocpp1.6", "ocpp2.0.1"] });
+
+const board = expressAdapter({
+  auth: { mode: "token", token: process.env.BOARD_TOKEN ?? "change-me" },
+});
+server.plugin(board.plugin);
+
+createServer(board.handler).listen(9000); // dashboard: http://localhost:9000
+await server.listen(5000); // chargers: ws://localhost:5000/<identity>
+```
+
+The [ocpp-ws-board guide](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-board) covers auth modes, Express, Hono and NestJS, clustering, alerts and webhooks.
+
 ## 📦 Installation
 
 ```bash
 npm install ocpp-ws-io
+# or
+pnpm add ocpp-ws-io
+# or
+yarn add ocpp-ws-io
+# or
+bun add ocpp-ws-io
 ```
 
 ## 🚀 Quick Start: OCPP RPC Client & Server Examples
