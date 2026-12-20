@@ -28,14 +28,14 @@ export interface ClusterDriverOptions {
   /** Seed nodes for the Redis Cluster */
   nodes: ClusterNode[];
   /** NAT mapping for Docker/k8s environments */
-  natMap?: Record<string, { host: string; port: number }>;
+  natMap?: Record<string, { host: string; port: number }> | undefined;
   /** Additional ioredis options passed to the Cluster constructor */
-  redisOptions?: Record<string, unknown>;
+  redisOptions?: Record<string, unknown> | undefined;
   /**
    * Set false to skip the dedicated blocking-read connection, trading cross-node
    * latency for one fewer cluster connection. (default: true)
    */
-  blockingReads?: boolean;
+  blockingReads?: boolean | undefined;
 }
 
 /**

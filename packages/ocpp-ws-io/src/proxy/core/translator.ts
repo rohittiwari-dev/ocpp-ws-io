@@ -19,12 +19,13 @@ import {
  */
 type ByKey<F> = Record<string, F | undefined>;
 
-type CallMessage = Extract<OCPPMessage, { type: MessageType.CALL }>;
+/** A CALL in the proxy's message model. */
+export type CallMessage = Extract<OCPPMessage, { type: MessageType.CALL }>;
 /**
  * A translated call: the call to send on, or a CALLRESULT when the mapper
  * replied to it, which answers the sender with nothing sent on.
  */
-type TranslatedCall = Extract<
+export type TranslatedCall = Extract<
   OCPPMessage,
   { type: MessageType.CALL | MessageType.CALLRESULT }
 >;

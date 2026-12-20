@@ -8,16 +8,19 @@ import type { OCPPServerClient } from "../server-client.js";
 
 /**
  * A connecting client's options: the matched routes' config() where it sets
- * a value, the server's options otherwise.
+ * a value, the server's options otherwise. Its protocols are the one it
+ * negotiated; with none, strict mode has nothing to check and is off.
  */
 export function buildClientOptions<P extends AnyOCPPProtocol>(
   identity: string,
   routeConfig: RouterConfig | undefined,
   options: ServerOptions<P>,
+  protocol: P | undefined,
 ): ClientOptions<P> {
   return {
     identity,
     endpoint: "",
+    protocols: protocol ? [protocol] : undefined,
     callTimeoutMs: routeConfig?.callTimeoutMs ?? options.callTimeoutMs,
     handlerTimeoutMs: options.handlerTimeoutMs,
     pingIntervalMs: routeConfig?.pingIntervalMs ?? options.pingIntervalMs,
@@ -29,9 +32,10 @@ export function buildClientOptions<P extends AnyOCPPProtocol>(
     respondWithDetailedErrors: options.respondWithDetailedErrors,
     // A route's list was limited to its protocols, a subset of the
     // server's, by config().
-    strictMode:
-      (routeConfig?.strictMode as boolean | readonly P[] | undefined) ??
-      options.strictMode,
+    strictMode: protocol
+      ? ((routeConfig?.strictMode as boolean | readonly P[] | undefined) ??
+        options.strictMode)
+      : false,
     strictModeMethods:
       routeConfig?.strictModeMethods ?? options.strictModeMethods,
     strictModeValidators: options.strictModeValidators,

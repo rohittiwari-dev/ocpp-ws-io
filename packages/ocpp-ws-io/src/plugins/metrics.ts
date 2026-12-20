@@ -59,9 +59,9 @@ export type MetricsSnapshot = {
  */
 export interface MetricsPluginOptions {
   /** Interval in ms to emit metric snapshots (default: 30_000). Set to 0 to disable. */
-  intervalMs?: number;
+  intervalMs?: number | undefined;
   /** Callback fired every interval with the current metrics snapshot. */
-  onSnapshot?: (snapshot: MetricsSnapshot) => void;
+  onSnapshot?: ((snapshot: MetricsSnapshot) => void) | undefined;
 }
 
 /**

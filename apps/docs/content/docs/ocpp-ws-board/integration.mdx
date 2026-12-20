@@ -111,7 +111,7 @@ import { Tab, Tabs } from "@/components/tabs";
   </Tab>
 </Tabs>
 
-Set `basePath` to the path the board is served under. The page loads its data from `basePath` + `/api`, so without it the page shows but its data calls go to `/api` at the site root.
+Set `basePath` to the path the board is served under. The page loads its scripts, its icons and its data relative to `basePath`. Without it, a board mounted at `/board` asks the site root for them, and the page stays blank.
 
 ### Plain Node.js
 
@@ -161,6 +161,7 @@ createServer((req, res) => {
 
     // Create board with Hono adapter
     const { subApp, plugin } = honoAdapter({
+      basePath: "/board",
       auth: { mode: "token", token: "secret" },
     });
 
@@ -198,6 +199,7 @@ createServer((req, res) => {
 
     // Create dashboard
     const { subApp, plugin } = honoAdapter({
+      basePath: "/board",
       auth: { mode: "token", token: process.env.DASHBOARD_TOKEN! },
       sseHeartbeatMs: 15000,
     });
@@ -350,6 +352,7 @@ If you prefer not to use adapters, you can use the `createBoard()` function dire
 import { createBoard } from "ocpp-ws-board";
 
 const board = createBoard({
+  basePath: "/board", // the path the host serves the board under
   auth: { mode: "token", token: "secret" },
 });
 
@@ -357,23 +360,25 @@ const board = createBoard({
 // - board.app: Hono app (REST API + static files)
 // - board.plugin: OCPP plugin
 // - board.store: In-memory store
-// - board.cleanup(): Cleanup function
+// - board.ready: settles once a persist snapshot is loaded
+// - board.cleanup(): stops timers and streams; with persist, resolves after the last save
 ```
 
 ### Manual Mounting
 
+With Express or plain `node:http`, use `expressAdapter` (above). It turns Node requests into the Fetch requests `board.app` takes.
+
+With Fastify, serve `board.app` on its own port and proxy `basePath` to it:
+
 ```typescript
-// With Express
-import { createNodeMiddleware } from "@hono/node-server";
-
-app.use("/board", createNodeMiddleware(board.app));
-
-// With Fastify
+import { serve } from "@hono/node-server";
 import fastifyHttpProxy from "@fastify/http-proxy";
 
+serve({ fetch: board.app.fetch, port: 3001 });
+
 fastify.register(fastifyHttpProxy, {
-  upstream: "http://localhost:3001", // board.app port
-  prefix: "/board",
+  upstream: "http://localhost:3001",
+  prefix: "/board", // the board's basePath
 });
 ```
 
@@ -387,14 +392,51 @@ fastify.register(fastifyHttpProxy, {
 | `auth` | `BoardAuthConfig` | Required | Authentication configuration |
 | `store` | `StoreOptions` | `{}` | Ring buffer sizes |
 | `sseHeartbeatMs` | `number` | `15000` | SSE keepalive interval |
+| `publicOrigin` | `string` | | The board's external origin behind a TLS-terminating reverse proxy |
+| `commandsEnabled` | `boolean` | `true` | `false` turns commands off for everyone, operators included |
+| `cluster` | `BoardClusterOptions` | | Lists the chargers of every node. See [See every node of a cluster](/docs/ocpp-ws-board#see-every-node-of-a-cluster) |
+| `alerts` | `BoardAlertOptions` | | Alert rules checked on the server, with webhooks. See [Alerts and webhooks](/docs/ocpp-ws-board#alerts-and-webhooks) |
+| `replayBuffer` | `{ redis: ReplayQueueRedis; prefix?: string }` | | The client and prefix given to `replayBufferPlugin`. The Command Center lists the commands queued for offline chargers. See [Commands waiting to replay](/docs/ocpp-ws-board#commands-waiting-to-replay) |
+
+### Cluster Options
+
+```typescript
+interface BoardClusterOptions {
+  adapter?: EventAdapterInterface; // Default: the server's own, server.adapter (ocpp-ws-io 3.2.1+), followed across setAdapter(); the board uses publish, subscribe and unsubscribe
+  nodeName?: string;              // Default: `${hostname}:${pid}`; 1 to 256 characters, one per board
+  heartbeatMs?: number;           // Default: 15000; at least 1000
+  onError?: (error: Error) => void; // Default: console.warn; called once per other board using this nodeName
+}
+```
+
+### Alert Options
+
+```typescript
+interface BoardAlertOptions {
+  offline?: { afterMs: number };                    // at least 1000
+  errorRate?: { percent: number; windowMs?: number; minAnswers?: number }; // percent above 0, at most 100; Defaults: 300000, 20
+  authFailures?: { count: number; windowMs?: number }; // Default windowMs: 300000
+  webhooks?: BoardWebhookOptions[];                 // at most 16
+  evaluateEveryMs?: number;                         // Default: 30000; at least 1000
+  onError?: (error: Error) => void;                 // Default: console.warn; each failed webhook or check
+}
+
+interface BoardWebhookOptions {
+  url: string;                                      // http: or https:
+  secret?: string;                                  // signs each request (HMAC-SHA256)
+  events?: ("alert.fired" | "alert.resolved")[];    // Default: both
+  timeoutMs?: number;                               // Default: 5000; at most 60000
+}
+```
 
 ### Store Options
 
 ```typescript
 interface StoreOptions {
-  maxMessages?: number;          // Default: 5000
-  maxProxyEvents?: number;       // Default: 1000
-  maxSmartChargeHistory?: number; // Default: 500
+  maxMessages?: number;          // Default: 10000
+  maxProxyEvents?: number;       // Default: 2000
+  maxSmartChargeHistory?: number; // Default: 1000
+  persist?: BoardPersistOptions;  // Keep a snapshot across restarts
 }
 ```
 

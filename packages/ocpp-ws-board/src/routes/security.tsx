@@ -13,6 +13,7 @@ import {
   IconTerminal2,
   IconX,
 } from "@tabler/icons-react";
+
 import { Fragment, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -23,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -34,6 +35,8 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { time } from "@/lib/export";
+import { SECURITY_EVENT_COLUMNS } from "@/lib/tabular";
+import { plural, sentenceCase } from "@/lib/utils";
 import type { JsonValue, SecurityEventRecord } from "@/types";
 
 type SecurityPreset =
@@ -184,7 +187,7 @@ export default function SecurityPage() {
     <>
       <PageHeading
         title="Security events & audit"
-        description="Monitor authentication, rate limits, protocol violations, and TLS security profile events."
+        description="Failed logins, rate limits, protocol violations and TLS events."
       >
         <Status tone={stats.criticalHigh > 0 ? "rose" : "mint"}>
           <span
@@ -200,7 +203,11 @@ export default function SecurityPage() {
             : "Security policies active"}
         </Status>
         <Refresh onClick={resource.refresh} />
-        <Export data={filteredEvents} name="security-events" />
+        <ExportRows
+          rows={filteredEvents}
+          name="security-events"
+          columns={SECURITY_EVENT_COLUMNS}
+        />
       </PageHeading>
 
       <Feedback {...resource} retry={resource.refresh} />
@@ -210,7 +217,7 @@ export default function SecurityPage() {
         <div className="security-kpi-card">
           <div className="security-kpi-card-header">
             <div className="security-kpi-card-title">
-              <IconShieldLock size={16} className="text-blue" />
+              <IconShieldLock size={16} />
               <span>Total audit events</span>
             </div>
             <span className="telemetry-kpi-tag">{stats.total} total</span>
@@ -222,7 +229,7 @@ export default function SecurityPage() {
           <div className="security-kpi-card-footer">
             <span>5-second auto refresh</span>
             <span className="text-muted-foreground">
-              {stats.chargersCount} chargers monitored
+              {plural(stats.chargersCount, "charger")} with events
             </span>
           </div>
         </div>
@@ -232,7 +239,7 @@ export default function SecurityPage() {
             <div className="security-kpi-card-title">
               <IconAlertTriangle
                 size={16}
-                className={stats.criticalHigh > 0 ? "text-rose" : "text-mint"}
+                className={stats.criticalHigh > 0 ? "text-rose" : undefined}
               />
               <span>Critical & High alerts</span>
             </div>
@@ -270,7 +277,7 @@ export default function SecurityPage() {
         <div className="security-kpi-card">
           <div className="security-kpi-card-header">
             <div className="security-kpi-card-title">
-              <IconFingerprint size={16} className="text-amber" />
+              <IconFingerprint size={16} />
               <span>Authentication failures</span>
             </div>
             <span
@@ -303,7 +310,7 @@ export default function SecurityPage() {
         <div className="security-kpi-card">
           <div className="security-kpi-card-header">
             <div className="security-kpi-card-title">
-              <IconBan size={16} className="text-teal" />
+              <IconBan size={16} />
               <span>Rate limits & anomalies</span>
             </div>
             <span
@@ -402,11 +409,12 @@ export default function SecurityPage() {
                 setSearch(value);
                 setPage(0);
               }}
-              placeholder="Search charger, category, error message or detail..."
+              placeholder="Search charger, category or message..."
             />
           </div>
 
           <Select
+            items={SEVERITY_OPTIONS}
             value={severity || "all"}
             onValueChange={(val) => {
               setSeverity(val === "all" ? "" : (val ?? ""));
@@ -414,7 +422,7 @@ export default function SecurityPage() {
             }}
           >
             <SelectTrigger className="w-38 text-xs" aria-label="Severity level">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(SEVERITY_OPTIONS).map(([k, label]) => (
@@ -426,6 +434,7 @@ export default function SecurityPage() {
           </Select>
 
           <Select
+            items={CATEGORY_OPTIONS}
             value={category || "all"}
             onValueChange={(val) => {
               setCategory(val === "all" ? "" : (val ?? ""));
@@ -436,7 +445,7 @@ export default function SecurityPage() {
               className="w-48 text-xs"
               aria-label="Security category"
             >
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(CATEGORY_OPTIONS).map(([k, label]) => (
@@ -498,7 +507,7 @@ export default function SecurityPage() {
                       <td onClick={(e) => e.stopPropagation()}>
                         <Link
                           to={`/connection/view/${encodeURIComponent(event.identity)}`}
-                          className="font-mono text-xs font-semibold text-foreground hover:underline"
+                          className="font-semibold text-foreground hover:underline"
                         >
                           {event.identity || "Server"}
                         </Link>
@@ -519,7 +528,7 @@ export default function SecurityPage() {
                                 : "blue"
                           }
                         >
-                          {event.severity}
+                          {sentenceCase(event.severity)}
                         </Status>
                       </td>
                       <td>
@@ -549,8 +558,7 @@ export default function SecurityPage() {
                           >
                             {copiedId === event.id ? (
                               <>
-                                <IconCheck size={12} className="text-mint" />{" "}
-                                Copied
+                                <IconCheck size={12} /> Copied
                               </>
                             ) : (
                               <>
@@ -574,7 +582,7 @@ export default function SecurityPage() {
                                     event.severity === "critical" ||
                                     event.severity === "high"
                                       ? "text-rose"
-                                      : "text-blue"
+                                      : undefined
                                   }
                                 />
                                 <strong>
@@ -591,11 +599,7 @@ export default function SecurityPage() {
                               >
                                 {copiedId === `full-${event.id}` ? (
                                   <>
-                                    <IconCheck
-                                      size={12}
-                                      className="text-mint"
-                                    />{" "}
-                                    Copied
+                                    <IconCheck size={12} /> Copied
                                   </>
                                 ) : (
                                   <>
@@ -628,10 +632,7 @@ export default function SecurityPage() {
                 <tr>
                   <td colSpan={7} className="muted text-center py-10">
                     <div className="empty-state-card text-center">
-                      <IconShieldCheck
-                        size={32}
-                        className="text-mint mx-auto mb-2"
-                      />
+                      <IconShieldCheck size={32} className="mx-auto mb-2" />
                       <h3>No security events matched</h3>
                       <p className="text-muted-foreground text-xs">
                         {hasActiveFilters

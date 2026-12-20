@@ -24,7 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -35,6 +35,8 @@ import {
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
 import { time } from "@/lib/export";
+import { DIAGNOSTIC_COLUMNS } from "@/lib/tabular";
+import { plural } from "@/lib/utils";
 import type { ErrorRecord, JsonValue, SystemEvent } from "@/types";
 
 const ERROR_CATEGORY_OPTIONS: Record<string, string> = {
@@ -253,7 +255,7 @@ export default function DiagnosticsPage() {
     <>
       <PageHeading
         title="Diagnostics & system trace"
-        description="Investigate protocol validation failures, WebSocket network drops, and host runtime lifecycle events."
+        description="Validation failures, dropped connections and server lifecycle events."
       >
         <Status
           tone={system ? "lavender" : errorStats.total > 0 ? "rose" : "mint"}
@@ -265,9 +267,10 @@ export default function DiagnosticsPage() {
               : "Zero errors recorded"}
         </Status>
         <Refresh onClick={resource.refresh} />
-        <Export
+        <ExportRows
+          rows={filteredRows}
           name={system ? "system-events" : "errors"}
-          data={filteredRows}
+          columns={DIAGNOSTIC_COLUMNS}
         />
       </PageHeading>
 
@@ -328,7 +331,7 @@ export default function DiagnosticsPage() {
               <div className="security-kpi-card-title">
                 <IconAlertTriangle
                   size={16}
-                  className={errorStats.total > 0 ? "text-rose" : "text-mint"}
+                  className={errorStats.total > 0 ? "text-rose" : undefined}
                 />
                 <span>Total error records</span>
               </div>
@@ -345,14 +348,16 @@ export default function DiagnosticsPage() {
               <span className="security-kpi-card-unit">observed errors</span>
             </div>
             <div className="security-kpi-card-footer">
-              <span>{errorStats.chargersCount} faulting chargers</span>
+              <span>
+                {plural(errorStats.chargersCount, "charger")} affected
+              </span>
             </div>
           </div>
 
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconAlertCircle size={16} className="text-amber" />
+                <IconAlertCircle size={16} />
                 <span>Validation failures</span>
               </div>
               <span className="telemetry-kpi-tag">{errorStats.validation}</span>
@@ -383,7 +388,7 @@ export default function DiagnosticsPage() {
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconServer size={16} className="text-blue" />
+                <IconServer size={16} />
                 <span>Protocol errors</span>
               </div>
               <span className="telemetry-kpi-tag">{errorStats.protocol}</span>
@@ -414,7 +419,7 @@ export default function DiagnosticsPage() {
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconBug size={16} className="text-teal" />
+                <IconBug size={16} />
                 <span>Handler exceptions</span>
               </div>
               <span className="telemetry-kpi-tag">{errorStats.handler}</span>
@@ -447,7 +452,7 @@ export default function DiagnosticsPage() {
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconHistory size={16} className="text-blue" />
+                <IconHistory size={16} />
                 <span>Total lifecycle events</span>
               </div>
               <span className="telemetry-kpi-tag tag-mint">Recorded</span>
@@ -466,7 +471,7 @@ export default function DiagnosticsPage() {
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconActivity size={16} className="text-amber" />
+                <IconActivity size={16} />
                 <span>Evictions & timeouts</span>
               </div>
               <span className="telemetry-kpi-tag">
@@ -499,7 +504,7 @@ export default function DiagnosticsPage() {
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconCpu size={16} className="text-teal" />
+                <IconCpu size={16} />
                 <span>Reconfigs & TLS</span>
               </div>
               <span className="telemetry-kpi-tag">
@@ -532,7 +537,7 @@ export default function DiagnosticsPage() {
           <div className="security-kpi-card">
             <div className="security-kpi-card-header">
               <div className="security-kpi-card-title">
-                <IconServer size={16} className="text-lavender" />
+                <IconServer size={16} />
                 <span>Shutdowns & clean exits</span>
               </div>
               <span className="telemetry-kpi-tag">{systemStats.shutdowns}</span>
@@ -651,6 +656,7 @@ export default function DiagnosticsPage() {
 
           {!system ? (
             <Select
+              items={ERROR_CATEGORY_OPTIONS}
               value={categoryFilter || "all"}
               onValueChange={(val) => {
                 setCategoryFilter(val === "all" ? "" : (val ?? ""));
@@ -661,7 +667,7 @@ export default function DiagnosticsPage() {
                 className="w-48 text-xs"
                 aria-label="Error category"
               >
-                <SelectValue className={"capitalize"} />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(ERROR_CATEGORY_OPTIONS).map(([k, label]) => (
@@ -673,6 +679,7 @@ export default function DiagnosticsPage() {
             </Select>
           ) : (
             <Select
+              items={SYSTEM_EVENT_OPTIONS}
               value={typeFilter || "all"}
               onValueChange={(val) => {
                 setTypeFilter(val === "all" ? "" : (val ?? ""));
@@ -683,7 +690,7 @@ export default function DiagnosticsPage() {
                 className="w-48 text-xs"
                 aria-label="Lifecycle event type"
               >
-                <SelectValue className={"capitalize"} />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {Object.entries(SYSTEM_EVENT_OPTIONS).map(([k, label]) => (
@@ -769,7 +776,7 @@ export default function DiagnosticsPage() {
                         {row.identity ? (
                           <Link
                             to={`/connection/view/${encodeURIComponent(row.identity)}`}
-                            className="font-mono text-xs font-semibold text-foreground hover:underline"
+                            className="font-semibold text-foreground hover:underline"
                           >
                             {row.identity}
                           </Link>
@@ -814,8 +821,7 @@ export default function DiagnosticsPage() {
                           >
                             {copiedId === row.id ? (
                               <>
-                                <IconCheck size={12} className="text-mint" />{" "}
-                                Copied
+                                <IconCheck size={12} /> Copied
                               </>
                             ) : (
                               <>
@@ -836,10 +842,7 @@ export default function DiagnosticsPage() {
                                 {isError ? (
                                   <IconBug size={16} className="text-rose" />
                                 ) : (
-                                  <IconHistory
-                                    size={16}
-                                    className="text-blue"
-                                  />
+                                  <IconHistory size={16} />
                                 )}
                                 <strong>
                                   {isError
@@ -857,11 +860,7 @@ export default function DiagnosticsPage() {
                               >
                                 {copiedId === `full-${row.id}` ? (
                                   <>
-                                    <IconCheck
-                                      size={12}
-                                      className="text-mint"
-                                    />{" "}
-                                    Copied
+                                    <IconCheck size={12} /> Copied
                                   </>
                                 ) : (
                                   <>
@@ -881,7 +880,7 @@ export default function DiagnosticsPage() {
                                 <div className="text-[11px] font-semibold text-muted-foreground uppercase mb-1">
                                   Stack Trace
                                 </div>
-                                <pre className="p-3 bg-background border border-border rounded-lg text-xs font-mono overflow-x-auto text-rose/90 whitespace-pre-wrap">
+                                <pre className="p-3 bg-background border border-border rounded-lg text-xs font-mono overflow-x-auto whitespace-pre-wrap">
                                   {(row as ErrorRecord).stack}
                                 </pre>
                               </div>
@@ -906,7 +905,7 @@ export default function DiagnosticsPage() {
                 <tr>
                   <td colSpan={6} className="muted text-center py-10">
                     <div className="empty-state-card text-center">
-                      <IconCheck size={32} className="text-mint mx-auto mb-2" />
+                      <IconCheck size={32} className="mx-auto mb-2" />
                       <h3>No diagnostic records found</h3>
                       <p className="text-muted-foreground text-xs">
                         {hasActiveFilters

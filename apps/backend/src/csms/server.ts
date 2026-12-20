@@ -1,6 +1,5 @@
 import { OCPPServer, SecurityProfile } from "ocpp-ws-io";
 import { config } from "../config.js";
-import { chargerAuth } from "./auth.js";
 import { board } from "./board.js";
 import { registerHandlers } from "./handlers/index.js";
 import { tenantFromQuery } from "./middleware.js";
@@ -19,7 +18,7 @@ import { TransactionStore } from "./transactions.js";
 export function createCsms() {
   const server = new OCPPServer({
     protocols: CSMS_PROTOCOLS,
-    securityProfile: SecurityProfile.BASIC_AUTH,
+    securityProfile: SecurityProfile.NONE,
     strictMode: true,
     duplicateConnection: "replace",
     // Unknown chargers get HTTP 404 before auth runs. A real CSMS looks the identity up in its database.
@@ -33,7 +32,7 @@ export function createCsms() {
   });
 
   server.use(tenantFromQuery);
-  server.auth(chargerAuth);
+  // server.auth(chargerAuth);
   server.plugin(...csmsPlugins(), board.plugin);
 
   server.on("securityEvent", (event) => {

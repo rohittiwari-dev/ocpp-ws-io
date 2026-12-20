@@ -1,5 +1,7 @@
+import { RPCNotImplementedError } from "../core/errors.js";
 import { getStandardValidator } from "../core/validation/standard-validators.js";
 import type { Validator } from "../core/validation/validator.js";
+import type { StrictValidationFailure } from "../types/events.js";
 import type { JsonObject } from "../types/json.js";
 import type { ClientContext } from "./context.js";
 import type { SchemaKind } from "./frames.js";
@@ -12,16 +14,32 @@ function schemaIdFor(method: string, kind: SchemaKind): string {
   return kind === "send" ? `urn:${method}` : `urn:${method}.${kind}`;
 }
 
+/** A message strict mode checks, and what a failure reports about it. */
+export interface StrictCheck {
+  messageId: string;
+  method: string;
+  /** The call's params. For an answer, the params of the call it answers. */
+  params: JsonObject;
+  /** The answer, for a CALLRESULT (`kind: "conf"`). */
+  result?: JsonObject | undefined;
+  kind: SchemaKind;
+}
+
 /**
  * Validate a message against its schema when strict mode covers its protocol
  * and action, emitting strictValidationFailure before rethrowing a failure.
+ * An action with no schema is refused with NotImplemented, as strict mode
+ * cannot check it (S3): an inbound call gets that CALLERROR, an outbound one
+ * rejects before it is sent.
  */
 export function validateMessage(
   client: ClientContext,
-  method: string,
-  params: JsonObject,
-  suffix: SchemaKind,
+  check: StrictCheck,
+  outbound: boolean,
 ): void {
+  const { method, kind: suffix } = check;
+  const isCall = suffix !== "conf";
+  const params = isCall ? check.params : (check.result ?? {});
   const validator = findValidator(client);
   if (!validator) return;
 
@@ -34,12 +52,24 @@ export function validateMessage(
 
   const schemaId = schemaIdFor(method, suffix);
   try {
+    if (!validator.hasSchema(schemaId)) {
+      throw new RPCNotImplementedError(
+        `No schema for ${method} (${schemaId}) in ${validator.subprotocol}; strict mode refuses it`,
+      );
+    }
     validator.validate(schemaId, params);
   } catch (err) {
-    client.emitter.emit("strictValidationFailure", {
+    const failure: StrictValidationFailure = {
       message: params,
       error: err as Error,
-    });
+      messageId: check.messageId,
+      method,
+      params: check.params,
+      result: isCall ? null : params,
+      outbound,
+      isCall,
+    };
+    client.emitter.emit("strictValidationFailure", failure);
     throw err;
   }
 }

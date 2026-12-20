@@ -26,7 +26,11 @@ import type {
   AuthCallback,
   ConnectionMiddleware,
 } from "../types/auth.js";
-import type { CallOptions, CloseOptions } from "../types/calls.js";
+import type {
+  CallOptions,
+  CloseOptions,
+  DisconnectClientOptions,
+} from "../types/calls.js";
 import type {
   BroadcastBatchResult,
   SecurityEvent,
@@ -36,7 +40,7 @@ import type {
 import type {
   BatchCall,
   BatchExactKeys,
-  BatchResult,
+  BatchResults,
   CheckedAction,
 } from "../types/exact-keys.js";
 import type { SendToClientArgs } from "../types/handlers.js";
@@ -45,24 +49,33 @@ import type { JsonObject } from "../types/json.js";
 import type { LoggerLike, LoggerLikeNotOptional } from "../types/logger.js";
 import type { OCPPPlugin } from "../types/plugins.js";
 import {
+  type AcrossVersions,
   type AnyOCPPProtocol,
   type KnownProtocol,
   type RequestOf,
   SecurityProfile,
   type StrictModeMethodsFor,
-  type UncheckedAction,
+  type UncheckedName,
+  type UntypedParams,
+  type VersionActionName,
   type WithUniqueProtocols,
 } from "../types/protocol.js";
 import type {
   CORSOptions,
   ListenOptions,
   RateLimitOptions,
+  RouterConfig,
   ServerOptions,
 } from "../types/server.js";
 import type { PersistedSession, SessionData } from "../types/session.js";
 import { ADAPTER_CLOSE_STEP_MS, adapterCallWithin } from "./adapter-call.js";
 import { AdaptiveLimiter } from "./adaptive-limiter.js";
 import { checkCORS } from "./cors.js";
+import {
+  handleRemoteDisconnect,
+  isDisconnectRequest,
+  routeDisconnect,
+} from "./disconnect.js";
 import { EventEmitterBase } from "./emitter-base.js";
 import { assertHealthEndpointAuth } from "./health-auth.js";
 import {
@@ -138,6 +151,36 @@ import {
 } from "./upgrade/route-match.js";
 import { createWorkerPool, type WorkerPool } from "./worker-pool.js";
 import { createWss, warnIgnoredWssOptions } from "./wss-options.js";
+
+/**
+ * Checks a route's config against the server's options when it is applied:
+ * its protocols are the server's or a subset, and the strict mode it ends up
+ * with has protocols and a validator for each, as the server's own does
+ * (SM-6). A route with `protocols: []` negotiates no protocol, so strict
+ * mode could check nothing there: on a strict server it must say
+ * `strictMode: false`, so no route skips validation unseen.
+ */
+function assertRouteConfig(
+  config: RouterConfig | undefined,
+  options: Pick<
+    ServerOptions<AnyOCPPProtocol>,
+    "protocols" | "strictMode" | "strictModeValidators"
+  >,
+): void {
+  if (!config) return;
+  assertRouteProtocols(config.protocols, options.protocols);
+  const strictMode = config.strictMode ?? options.strictMode;
+  if (strictMode && config.protocols?.length === 0) {
+    throw new TypeError(
+      "a route with protocols: [] negotiates no protocol, so strict mode cannot check its messages: add strictMode: false to its config()",
+    );
+  }
+  assertStrictValidators(
+    config.protocols ?? options.protocols,
+    config.strictMode ?? options.strictMode,
+    options.strictModeValidators,
+  );
+}
 
 /**
  * OCPPServer — A typed WebSocket RPC server for OCPP communication.
@@ -274,14 +317,6 @@ export class OCPPServer<
   ) {
     super();
     this.setMaxListeners(0);
-
-    if (options.strictMode) {
-      if (!options.protocols?.length) {
-        throw new Error(
-          "strictMode requires protocols to be specified (e.g. protocols: ['ocpp1.6'])",
-        );
-      }
-    }
 
     assertMaxIdentityLength(options.maxIdentityLength);
     assertSecurityProfileValue(options.securityProfile);
@@ -647,6 +682,14 @@ export class OCPPServer<
   }
 
   /**
+   * The cluster adapter passed to `setAdapter()`, or `null` when the server
+   * has none: before `setAdapter()`, and after `close()` detaches it.
+   */
+  get adapter(): EventAdapterInterface | null {
+    return this._adapter;
+  }
+
+  /**
    * Returns current node observability statistics
    * (e.g. connected socket count, tracked memory sessions, and process CPU/Memory usage).
    * Fully compatible with Loki/Prometheus node metric ingestion.
@@ -919,10 +962,7 @@ export class OCPPServer<
   }
 
   private _registerRouter(router: AnyOCPPRouter): void {
-    assertRouteProtocols(
-      router._routeConfig?.protocols,
-      this._options.protocols,
-    );
+    assertRouteConfig(router._routeConfig, this._options);
     this._allRouters.push(router);
     const stringPatterns = router.patterns.filter(
       (p): p is string => typeof p === "string",
@@ -944,8 +984,7 @@ export class OCPPServer<
     }
 
     // Sync patterns added after registration (e.g. server.route("/a").route("/b"))
-    router._onConfig = (protocols) =>
-      assertRouteProtocols(protocols, this._options.protocols);
+    router._onConfig = (config) => assertRouteConfig(config, this._options);
     router._onPatternAdded = (pattern) => {
       // A router that was registered as global middleware becomes scoped
       // the moment it gains a pattern.
@@ -1879,7 +1918,9 @@ export class OCPPServer<
 
   // ─── Reconfigure ─────────────────────────────────────────────
 
-  reconfigure(options: Partial<ServerOptions<P>>): void {
+  reconfigure(
+    options: Partial<ServerOptions<P>> & StrictModeMethodsFor<P>,
+  ): void {
     assertMaxIdentityLength(options.maxIdentityLength);
     assertSecurityProfileValue(options.securityProfile);
     assertTrustProxy(
@@ -1891,7 +1932,7 @@ export class OCPPServer<
     const next = { ...this._options, ...given };
     assertUniqueProtocols(next.protocols);
     for (const router of this._allRouters) {
-      assertRouteProtocols(router._routeConfig?.protocols, next.protocols);
+      assertRouteConfig(router._routeConfig, next);
     }
     assertStrictValidators(
       next.protocols,
@@ -2002,7 +2043,7 @@ export class OCPPServer<
     identity: string,
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   async sendToClient<
     V extends KnownProtocol<P>,
@@ -2024,21 +2065,24 @@ export class OCPPServer<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Send an action the types do not check — `sendToClient(id, unchecked("VendorPing"), params)`. */
-  async sendToClient<TResult = JsonObject>(
+  async sendToClient<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
     identity: string,
-    method: UncheckedAction,
-    params?: object,
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
   /** Send an action the types do not check on one of the server's protocols. */
-  async sendToClient<TResult = JsonObject>(
+  async sendToClient<TResult = JsonObject, V extends P = P>(
     identity: string,
-    version: P,
-    method: UncheckedAction,
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
@@ -2059,6 +2103,21 @@ export class OCPPServer<
     return await routeCall(this._messaging, args);
   }
 
+  /**
+   * Close a charger's connection, on this node or, with an adapter, on the
+   * node that holds it. Resolves `true` when a connection was closed and
+   * `false` when no node holds one. Rejects when the owning node does not
+   * answer within `timeoutMs` (else `callTimeoutMs`) plus a short grace,
+   * or cannot close it. Every node needs ocpp-ws-io 3.2.1 or later; an older
+   * owning node answers that the charger is not found, and the call rejects.
+   */
+  async disconnectClient(
+    identity: string,
+    options: DisconnectClientOptions = {},
+  ): Promise<boolean> {
+    return await routeDisconnect(this._messaging, identity, options);
+  }
+
   // ─── Safe SendToClient (Best Effort) ──────────────────────────
 
   // Same overloads as sendToClient; see there.
@@ -2069,7 +2128,7 @@ export class OCPPServer<
     identity: string,
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   async safeSendToClient<
     V extends KnownProtocol<P>,
@@ -2091,19 +2150,22 @@ export class OCPPServer<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
-  async safeSendToClient<TResult = JsonObject>(
+  async safeSendToClient<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
     identity: string,
-    method: UncheckedAction,
-    params?: object,
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
-  async safeSendToClient<TResult = JsonObject>(
+  async safeSendToClient<TResult = JsonObject, V extends P = P>(
     identity: string,
-    version: P,
-    method: UncheckedAction,
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
@@ -2136,8 +2198,8 @@ export class OCPPServer<
    *
    * @param identity The client identity to send calls to
    * @param calls Array of { method, params, options? } to execute concurrently
-   * @returns Array of results in the same order as the calls array.
-   *          Each element is the call result, or `undefined` if that individual call failed.
+   * @returns The results in the order of the calls, each typed by its own
+   *          call's action, or `undefined` where that call failed.
    *
    * @example
    * ```ts
@@ -2148,10 +2210,10 @@ export class OCPPServer<
    * ]);
    * ```
    */
-  async sendBatch<C extends BatchCall<KnownProtocol<P>>>(
-    identity: string & BatchExactKeys<KnownProtocol<P>, C>,
-    calls: readonly C[],
-  ): Promise<Array<BatchResult<KnownProtocol<P>, C> | undefined>>;
+  async sendBatch<const C extends readonly BatchCall<KnownProtocol<P>>[]>(
+    identity: string & BatchExactKeys<KnownProtocol<P>, C[number]>,
+    calls: C,
+  ): Promise<BatchResults<KnownProtocol<P>, C>>;
 
   async sendBatch(
     identity: string,
@@ -2368,6 +2430,10 @@ export class OCPPServer<
 
   /** Test seam: see handleUnicastMessage in server/messaging.ts. */
   private _onUnicast(msg: unknown): void {
+    if (isDisconnectRequest(msg)) {
+      void handleRemoteDisconnect(this._messaging, msg);
+      return;
+    }
     handleUnicastMessage(this._messaging, msg);
   }
 
@@ -2414,9 +2480,9 @@ export class OCPPServer<
   ): Promise<import("../types/index.js").BroadcastResult>;
 
   /** Broadcast an action the types do not check — `broadcast(unchecked("VendorPing"), params)`. */
-  async broadcast(
-    method: UncheckedAction,
-    params?: object,
+  async broadcast<M extends UncheckedName<P>>(
+    method: M,
+    params?: UntypedParams<M>,
   ): Promise<import("../types/index.js").BroadcastResult>;
 
   async broadcast(
@@ -2451,10 +2517,10 @@ export class OCPPServer<
   ): Promise<BroadcastBatchResult>;
 
   /** broadcastBatch for an action the types do not check. */
-  async broadcastBatch(
+  async broadcastBatch<M extends UncheckedName<P>>(
     identities: string[],
-    method: UncheckedAction,
-    params?: object,
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<BroadcastBatchResult>;
 

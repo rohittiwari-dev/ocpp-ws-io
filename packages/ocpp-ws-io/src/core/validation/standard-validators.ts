@@ -67,9 +67,11 @@ export function getStandardProtocols(): string[] {
 }
 
 /**
- * Throws when strict mode covers a protocol that has no validator, built in or
- * among `strictModeValidators`: its messages would go unvalidated while strict
- * mode is on. Names the protocol and the ways out.
+ * Throws when strict mode is on without protocols, or covers a protocol that
+ * has no validator, built in or among `strictModeValidators`: messages would
+ * go unvalidated while strict mode is on. Names the protocol and the ways out.
+ * The constructors and `reconfigure()` of the server and client run it, as
+ * ocpp-rpc does.
  */
 export function assertStrictValidators(
   protocols: readonly string[] | undefined,
@@ -77,6 +79,11 @@ export function assertStrictValidators(
   strictModeValidators: readonly Validator[] | undefined,
 ): void {
   if (!strictMode) return;
+  if (!protocols?.length) {
+    throw new Error(
+      "strictMode requires protocols to be specified (e.g. protocols: ['ocpp1.6'])",
+    );
+  }
   const strict = Array.isArray(strictMode) ? strictMode : (protocols ?? []);
   const custom = new Set(
     (strictModeValidators ?? []).map((v) => v.subprotocol),

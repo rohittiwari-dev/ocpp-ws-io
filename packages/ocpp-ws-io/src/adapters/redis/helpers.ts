@@ -1,4 +1,5 @@
-export interface RedisLikeClient {
+/** The connection commands both client libraries share. */
+export interface RedisConnection {
   publish(
     channel: string,
     message: string,
@@ -39,6 +40,13 @@ export interface StreamEntry {
 /** A reply of a Lua script or a pipelined command. */
 export type RedisReply = string | number | null | Buffer | RedisReply[];
 
+/**
+ * A reply as node-redis types it when the shape depends on the RESP version:
+ * RESP3 adds booleans, big numbers, maps and error objects.
+ */
+export type NodeRedisReply =
+  string | number | bigint | boolean | null | undefined | Buffer | object;
+
 /** Event subscription both client libraries share. */
 interface ClientEvents {
   on(event: "error", listener: (err: Error) => void): unknown;
@@ -67,7 +75,7 @@ export interface IoRedisPipeline {
 
 /** The ioredis commands IoRedisDriver and ClusterDriver send (Redis or Cluster). */
 export interface IoRedisClient
-  extends Omit<RedisLikeClient, "on">,
+  extends Omit<RedisConnection, "on">,
     ClientEvents {
   set(key: string, value: string): Promise<unknown>;
   set(
@@ -120,14 +128,14 @@ export interface NodeRedisMulti {
     key: string,
     id: string,
     message: Record<string, string>,
-    options?: { TRIM?: NodeRedisTrim | undefined },
+    options?: { TRIM?: NodeRedisTrim },
   ): unknown;
   exec(): Promise<RedisReply[]>;
 }
 
 /** The node-redis (v4+) commands NodeRedisDriver sends. */
 export interface NodeRedisClient
-  extends Omit<RedisLikeClient, "on">,
+  extends Omit<RedisConnection, "on">,
     ClientEvents {
   subscribe(
     channel: string,
@@ -140,12 +148,12 @@ export interface NodeRedisClient
   eval(
     script: string,
     options: { keys: string[]; arguments: string[] },
-  ): Promise<RedisReply>;
+  ): Promise<NodeRedisReply>;
   xAdd(
     key: string,
     id: string,
     message: Record<string, string>,
-    options?: { TRIM?: NodeRedisTrim | undefined },
+    options?: { TRIM?: NodeRedisTrim },
   ): Promise<string>;
   xRead(
     streams: { key: string; id: string }[],
@@ -161,6 +169,39 @@ export interface NodeRedisClient
   expire(key: string, seconds: number): Promise<number | boolean>;
   multi(): NodeRedisMulti;
   disconnect(): Promise<void>;
+}
+
+/**
+ * A client `RedisAdapter` takes: an ioredis `Redis` (v5 or v6) or a node-redis
+ * client (v4 or v5). It lists the commands the adapter sends, so a client
+ * without one is a type error, not a failure at run time. For Redis Cluster,
+ * use `ClusterDriver`.
+ */
+export type RedisLikeClient = IoRedisClient | NodeRedisCommands;
+
+/**
+ * A node-redis client as `RedisAdapter` takes it: the commands
+ * `NodeRedisClient` lists, with XREAD and MULTI replies as node-redis
+ * declares them. node-redis declares both for RESP2 and RESP3; the driver
+ * reads the RESP2 shapes, which node-redis returns unless RESP3 is chosen.
+ */
+export interface NodeRedisCommands
+  extends Omit<NodeRedisClient, "xRead" | "multi"> {
+  xRead(
+    streams: { key: string; id: string }[],
+    options?: { COUNT?: number; BLOCK?: number },
+  ): Promise<NodeRedisReply>;
+  multi(): Omit<NodeRedisMulti, "exec"> & { exec(): Promise<NodeRedisReply[]> };
+}
+
+/**
+ * XADD's options for node-redis: approximate trimming to `maxLen`, or none.
+ * node-redis types `TRIM` as present or absent, never `undefined`.
+ */
+function nodeRedisTrim(maxLen?: number): { TRIM?: NodeRedisTrim } {
+  return maxLen
+    ? { TRIM: { strategy: "MAXLEN", strategyModifier: "~", threshold: maxLen } }
+    : {};
 }
 
 /** An ioredis XREAD reply as stream entries. */
@@ -556,15 +597,7 @@ export class NodeRedisDriver implements RedisPubSubDriver {
     maxLen?: number,
   ): Promise<string> {
     // Node Redis v4: .xAdd(key, id, message, options); trimming is `TRIM`.
-    return await this.pub.xAdd(stream, "*", args, {
-      TRIM: maxLen
-        ? {
-            strategy: "MAXLEN",
-            strategyModifier: "~",
-            threshold: maxLen,
-          }
-        : undefined,
-    });
+    return await this.pub.xAdd(stream, "*", args, nodeRedisTrim(maxLen));
   }
 
   async xaddBatch(
@@ -574,15 +607,7 @@ export class NodeRedisDriver implements RedisPubSubDriver {
     if (messages.length === 0) return;
     const multi = this.pub.multi();
     for (const msg of messages) {
-      multi.xAdd(msg.stream, "*", msg.args, {
-        TRIM: maxLen
-          ? {
-              strategy: "MAXLEN",
-              strategyModifier: "~",
-              threshold: maxLen,
-            }
-          : undefined,
-      });
+      multi.xAdd(msg.stream, "*", msg.args, nodeRedisTrim(maxLen));
     }
     await multi.exec();
   }

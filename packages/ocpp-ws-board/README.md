@@ -2,10 +2,50 @@
 
 Real-time telemetry dashboard for [`ocpp-ws-io`](https://github.com/rohittiwari-dev/ocpp-ws-io). Ships as an npm package with a pre-built SPA and a pluggable Node.js backend.
 
+![ocpp-ws-board: network overview with online chargers, message throughput, response time and chargers that need attention](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/overview.png)
+
+## Screenshots
+
+| Chargers                                                                                                                                                                              | Cluster graph                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ![Chargers page: every charger with status, protocol, node, security profile and errors](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/chargers.png) | ![Cluster graph: each node, the chargers connected to it and the traffic between them](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/cluster.png)  |
+| **Messages**                                                                                                                                                                          | **Command Center**                                                                                                                                                                  |
+| ![Messages page: every OCPP frame with direction, action, frame type and latency](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/messages.png)        | ![Command Center: compose an OCPP request for an online charger and read its response](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/commands.png) |
+
+Light and dark themes follow the system setting, and the sidebar has a switch.
+
+![The overview page in the light theme](https://raw.githubusercontent.com/rohittiwari-dev/ocpp-ws-io/main/assets/board/overview-light.png)
+
 ## Installation
 
+The board needs `ocpp-ws-io` 3.2.1 or later and Node.js 22.12 or later.
+
 ```bash
-npm install ocpp-ws-board
+npm install ocpp-ws-io ocpp-ws-board
+# or
+pnpm add ocpp-ws-io ocpp-ws-board
+# or
+yarn add ocpp-ws-io ocpp-ws-board
+# or
+bun add ocpp-ws-io ocpp-ws-board
+```
+
+The shortest setup serves the dashboard from Node's own HTTP server:
+
+```typescript
+import { createServer } from "node:http";
+import { OCPPServer } from "ocpp-ws-io";
+import { expressAdapter } from "ocpp-ws-board";
+
+const server = new OCPPServer({ protocols: ["ocpp1.6", "ocpp2.0.1"] });
+
+const board = expressAdapter({
+  auth: { mode: "token", token: process.env.BOARD_TOKEN ?? "change-me" },
+});
+server.plugin(board.plugin);
+
+createServer(board.handler).listen(9000); // dashboard: http://localhost:9000
+await server.listen(5000); // chargers: ws://localhost:5000/<identity>
 ```
 
 ## Quick Start

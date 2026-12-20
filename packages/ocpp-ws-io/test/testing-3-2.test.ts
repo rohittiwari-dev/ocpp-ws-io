@@ -4,14 +4,14 @@ import { WebSocketServer } from "ws";
 import { InMemoryAdapter } from "../src/adapters/adapter.js";
 import { OCPPClient } from "../src/client/client.js";
 import {
-  isQueuedOffline,
-  type ReplayBufferOptions,
-  replayBufferPlugin,
+    isQueuedOffline,
+    type ReplayBufferOptions,
+    replayBufferPlugin,
 } from "../src/plugins/replay-buffer.js";
 import { InMemorySessionStore } from "../src/proxy/core/session.js";
 import type {
-  ProxyPayload,
-  TranslationContext,
+    ProxyPayload,
+    TranslationContext,
 } from "../src/proxy/core/types.js";
 import { presets } from "../src/proxy/presets/index.js";
 import { OCPPServer } from "../src/server/server.js";
@@ -347,8 +347,8 @@ describe("B5: the proxy sends a resent StopTransaction as the same TransactionEv
 });
 
 describe("N4: the server reports 1009 for a frame it refused as too big", () => {
-  /** Just over the default maxPayloadBytes (65536). */
-  const OVERSIZED_LENGTH = 70_000;
+  /** Just over the default maxPayloadBytes (1 MiB). */
+  const OVERSIZED_LENGTH = 1_100_000;
   const OVERSIZED_DATA = "x".repeat(OVERSIZED_LENGTH);
   /** Bytes that are not valid UTF-8, sent as a text frame. */
   const INVALID_UTF8 = Buffer.from("fffe", "hex");
@@ -458,5 +458,54 @@ describe("B4: broadcastBatch() reports an adapter failure per identity", () => {
       { identity: "CP-A", error: "presence store down" },
       { identity: "CP-B", error: "presence store down" },
     ]);
+  });
+});
+
+describe("R1: the default maxPayloadBytes takes a large valid message", () => {
+  /** Variables in the report: 86,806 bytes as a CALL, over the old 64 KB default. */
+  const VARIABLES = 200;
+  const VALUE_LENGTH = 120;
+  const MAX_LIMIT = 500;
+  const report = {
+    requestId: 1,
+    generatedAt: "2026-12-15T10:00:00.000Z",
+    seqNo: 0,
+    tbc: false,
+    reportData: Array.from({ length: VARIABLES }, (_, i) => ({
+      component: { name: `Connector${i % 9}`, evse: { id: 1, connectorId: 1 } },
+      variable: { name: `VendorVariableNumber${i}` },
+      variableAttribute: [
+        {
+          type: "Actual" as const,
+          value: `value-of-variable-${i}-`.padEnd(VALUE_LENGTH, "x"),
+          mutability: "ReadOnly" as const,
+          persistent: true,
+          constant: false,
+        },
+      ],
+      variableCharacteristics: {
+        dataType: "string" as const,
+        supportsMonitoring: false,
+        maxLimit: MAX_LIMIT,
+      },
+    })),
+  };
+
+  test("a 2.0.1 NotifyReport with 200 variables is answered, not closed with 1009", async () => {
+    const { server, port } = await startServer({
+      protocols: ["ocpp2.0.1"],
+      strictMode: true,
+    });
+    server.on("client", (c) => c.handle("NotifyReport", () => ({})));
+    const client = makeClient(port, {
+      protocols: ["ocpp2.0.1"],
+      reconnect: false,
+      strictMode: true,
+    });
+    await client.connect();
+    expect(
+      Buffer.byteLength(JSON.stringify([2, "x", "NotifyReport", report])),
+    ).toBeGreaterThan(64 * 1024);
+    await expect(client.call("NotifyReport", report)).resolves.toEqual({});
   });
 });

@@ -1096,6 +1096,7 @@ describe('OCPPClient - Version-Aware Call', () => {
 		// Inject a mock validator that throws
 		const mockValidator = {
 			subprotocol: 'ocpp1.6',
+			hasSchema: () => true,
 			validate: vi.fn().mockImplementation(() => {
 				throw new Error('Validation failed');
 			}),
@@ -1107,7 +1108,7 @@ describe('OCPPClient - Version-Aware Call', () => {
 
 		// Trigger validation logic via private method
 		expect(() => {
-			(client as any)._validateInbound('Heartbeat', {}, 'req');
+			(client as any)._validateInbound({ messageId: 'm1', method: 'Heartbeat', params: {}, kind: 'req' });
 		}).toThrow('Validation failed');
 
 		expect(emitSpy).toHaveBeenCalledWith(
@@ -1130,6 +1131,7 @@ describe('OCPPClient - Version-Aware Call', () => {
 		// Inject a mock validator that throws
 		const mockValidator = {
 			subprotocol: 'ocpp1.6',
+			hasSchema: () => true,
 			validate: vi.fn().mockImplementation(() => {
 				throw new Error('Outbound validation failed');
 			}),
@@ -1141,11 +1143,13 @@ describe('OCPPClient - Version-Aware Call', () => {
 
 		// Trigger validation logic via private method
 		expect(() => {
-			(client as any)._validateOutbound(
-				'BootNotification',
-				{ status: 'InvalidStatus' },
-				'conf'
-			);
+			(client as any)._validateOutbound({
+				messageId: 'm2',
+				method: 'BootNotification',
+				params: {},
+				result: { status: 'InvalidStatus' },
+				kind: 'conf',
+			});
 		}).toThrow('Outbound validation failed');
 
 		expect(emitSpy).toHaveBeenCalledWith(

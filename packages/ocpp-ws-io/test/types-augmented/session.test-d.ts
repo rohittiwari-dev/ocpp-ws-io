@@ -20,6 +20,8 @@ declare module "ocpp-ws-io" {
     // BX3: a payload type was refused (TS2411): it was an interface, which no
     // index signature accepts.
     lastBoot?: OCPP201.BootNotificationRequest;
+    // T6: a Date was refused (TS2411), though accept() takes one.
+    lastSeen?: Date;
   }
 }
 
@@ -49,6 +51,7 @@ export function declaredSession() {
       "admin" | "charger" | undefined
     >();
     expectTypeOf(client.session.company).toEqualTypeOf<string | undefined>();
+    expectTypeOf(client.session.lastSeen).toEqualTypeOf<Date | undefined>();
     // Undeclared keys take any JSON value, a Date or undefined, at any depth.
     expectTypeOf(client.session.visits).toEqualTypeOf<SessionValue>();
   });

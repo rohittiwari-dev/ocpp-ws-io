@@ -12,11 +12,11 @@ import type { JsonValue } from "../types/json.js";
 
 export interface WorkerPoolOptions {
   /** Number of worker threads (default: Math.max(2, cpus - 2)) */
-  poolSize?: number;
+  poolSize?: number | undefined;
   /** Max pending parse jobs before rejecting (default: 10000) */
-  maxQueueSize?: number;
+  maxQueueSize?: number | undefined;
   /** Override the worker entry path (used by tests; defaults to parse-worker.cjs next to this file) */
-  workerPath?: string;
+  workerPath?: string | undefined;
   /**
    * Give up on a parse after this long (default: 10000, 0 disables).
    *
@@ -24,7 +24,7 @@ export interface WorkerPoolOptions {
    * it inside the per-connection inbound chain, so that connection stops
    * processing anything, permanently and silently.
    */
-  taskTimeoutMs?: number;
+  taskTimeoutMs?: number | undefined;
 }
 
 interface PendingTask {

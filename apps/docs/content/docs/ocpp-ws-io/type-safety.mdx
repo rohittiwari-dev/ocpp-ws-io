@@ -7,7 +7,7 @@ description: How the types follow your configuration — typed calls and handler
 
 The sample backend types every handler this way: [`handlers`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend/src/csms/handlers). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
 
-**Requirements:** TypeScript 5.4 or later, with `"strict": true` recommended. JavaScript projects work the same, without the checks.
+**Requirements:** TypeScript 5.4 or later, with `"strict": true` recommended. JavaScript projects work the same, without the checks. CI compiles the published types with TypeScript 5.4 on every change. `ocpp-ws-io/hono` with hono 5 needs TypeScript 5.7 or later, because hono 5's own types use the generic `Uint8Array` that 5.7 introduced.
 
 ## Types follow your `protocols`
 
@@ -139,7 +139,7 @@ client.handle('Reset', onReset);
 
 `ctx.method` is the action, `'Reset'`, and `ctx.protocol` is one of the client's protocols, here `'ocpp1.6'`. Comparing `ctx.protocol` or `ctx.method` with a value the handler never sees is a type error (TS2367).
 
-On a client or route for several versions, a handler registered without a version gets the action in every version that defines it. Checking `ctx.protocol` narrows `ctx.params` to that version's request, and the answer must fit every version. A string enum member names an action as its string does:
+On a client or route for several versions, a handler registered without a version gets the action in every version that defines it. Checking `ctx.protocol` narrows `ctx.params` to that version's request. Before that check, `ctx.params` has the fields of every version, so the editor suggests them all: a field another version defines is optional there and reads as `undefined`. Inside a branch, the other versions' fields are still suggested, typed `never`, and hover text names them `NotInThisVersion<...>`. So in a type test, check a narrowed `ctx.params` with `expectTypeOf(ctx.params).toExtend<RequestOf<'ocpp1.6', 'BootNotification'>>()`. `toEqualTypeOf` fails there, and `keyof typeof ctx.params` includes the other versions' keys. Assigning `ctx.params` to `RequestOf<V, M>` works. A call's answer works the same way: on a client for several versions, `call()`, `safeCall()` and `sendToClient()` resolve with every version's fields. The answer is checked against the answers of all those versions together: one that fits any of them compiles, even in the branch for another version. To have each version's answer checked on its own, register one handler per version, such as `handle('ocpp1.6', 'Authorize', handler)`. A string enum member names an action as its string does:
 
 ```typescript
 import { OCPPServer } from 'ocpp-ws-io';
@@ -162,7 +162,26 @@ server.route('/ocpp/:identity').handle(Action.StatusNotification, (ctx) => {
 
 To answer each version in its own shape, register one handler per version with its version: `client.handle('ocpp1.6', 'Reset', onReset)`. There, `ctx.protocol` is that one version.
 
-A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
+An action whose answer has no fields, such as 1.6's `StatusNotification` or `MeterValues`, is answered with `{}`. Its type is `EmptyObject`, which also takes your own empty interface or `Record<string, never>`, and refuses any key, a number or a string:
+
+```typescript
+import { OCPPClient } from 'ocpp-ws-io';
+
+interface Acknowledged {}
+
+const client = new OCPPClient({
+	identity: 'CP001',
+	endpoint: 'ws://localhost:3000',
+	protocols: ['ocpp1.6'],
+});
+
+client.handle('StatusNotification', async (): Promise<Acknowledged> => ({}));
+
+// @ts-expect-error a key the schema does not define
+client.handle('MeterValues', () => ({ received: true }));
+```
+
+A handler for an OCPP 2.1 SEND message gets `unconfirmed: true` and its return value is ignored. A wildcard handler, `client.handle((ctx) => …)`, catches every action without a handler of its own; it is not typed by action. Its `ctx.params` is a `JsonObject`, its `ctx.protocol` is one of the client's protocols, and it answers with an object, as OCPP-J requires a JSON object: a string is a type error.
 
 ## Modular apps
 
@@ -471,6 +490,23 @@ const all: AnyOCPPClient[] = [v16, v201];
 await Promise.all(all.map(client => client.close()));
 ```
 
+### Naming the library's types
+
+Every type a public method takes or returns can be imported by name, so a project that emits declarations can export what it builds on them:
+
+| Type | From | What it is |
+| --- | --- | --- |
+| `RequestOf<V, M>`, `ResponseOf<V, M>`, `SendRequestOf<V, M>` | `ocpp-ws-io` | The request and answer of action `M` in version `V`, and the payload of a SEND message |
+| `StrictModeMethod<P>` | `ocpp-ws-io` | An action `strictModeMethods` can name for protocols `P` |
+| `StrictServerOptions<P>`, `RelaxedServerOptions<P>` | `ocpp-ws-io` | The two forms of `ServerOptions`, with and without `strictMode` |
+| `BatchCall<V>`, `BatchResult<V, C>`, `BatchResults<V, C>` | `ocpp-ws-io` | One call of `sendBatch()`, its result, and the results of a whole batch |
+| `AnyOCPPRouter` | `ocpp-ws-io` | A router of any protocols, as `attachRouters()` takes it |
+| `EmptyObject` | `ocpp-ws-io`, `ocpp-ws-io/browser` | The payload of an action with no fields |
+| `LoggerLikeNotOptional`, `PluginLogger`, `LogDetail` | `ocpp-ws-io`, `ocpp-ws-io/plugins` | `server.log`, the `logger` option of the plugins, and what a plugin logs |
+| `StreamEntry`, `RedisLikeClient`, `RedisPubSubDriver` | `ocpp-ws-io/adapters/redis` | The Redis client and stream shapes the adapter uses |
+| `AmqpEvent`, `KafkaEvent`, `MqttEvent`, `RedisPubSubEvent`, `WebhookEvent` | `ocpp-ws-io/plugins` | The events those plugins publish |
+| `CallMessage`, `TranslatedCall` | `ocpp-ws-io/proxy` | A CALL, and what a call mapper turns it into |
+
 ## Types of actions
 
 Import a request or response type to use it elsewhere in your code:
@@ -545,6 +581,7 @@ A custom protocol needs its types, declared in `OCPPMethodMap` so calls and hand
 | JSON schemas for the protocol      | `ocpp generate --schema ./vendor-schemas.json --name vendor-proto` (the CLI in `ocpp-ws-io`; see [Project Setup & Generation](/docs/cli/project-setup)) | Types, their declaration and the validator from the same schemas, so they never disagree. Run it again when the schemas change |
 | No schemas, only the shapes        | Declare the types by hand, as below                                                                                                                | Types; nothing validates the messages                                                                                          |
 | Schemas you write or load yourself | Declare the types by hand and build the validator with `createValidator`                                                                           | Validation, with types you keep in step with the schemas yourself                                                              |
+| Nothing yet                        | List the protocol in `protocols` and use its actions by name, as in ocpp-rpc. See [protocols without types](#protocols-without-types)              | Any action name and any params. Responses are JSON objects unless you give a type                                              |
 
 Declared by hand, in one file, with a CALL action, a SEND message and a validator:
 
@@ -624,6 +661,10 @@ A protocol without SEND messages needs no `OCPPSendMethodMap` entry. The validat
 
 Strict mode validates every message, both ways, against the JSON schemas. A failure throws an `RPCError` with the OCPP error code and emits `strictValidationFailure`.
 
+The CALLERROR for an incoming message that fails names the problems in `errorDetails` as `{ errors: [{ path, keyword, message }] }`, such as `{ path: "/connectorId", keyword: "type", message: "must be integer" }`. It lists the first 10 problems, and `more` counts the rest. The description names the same problems, cut to 1024 characters. Neither echoes the payload, so the answer stays smaller than the call.
+
+Strict mode is off by default. Set `strictMode: true`, or a list of protocols, to turn it on. It needs `protocols`: the `OCPPClient` and `OCPPServer` constructors and `reconfigure()` throw `strictMode requires protocols to be specified` without them. The browser client has no strict mode.
+
 ```typescript
 import { createValidator, OCPPClient, unchecked } from 'ocpp-ws-io';
 
@@ -644,14 +685,78 @@ const client = new OCPPClient({
 	strictModeMethods: ['BootNotification', unchecked('VendorPing')], // only these actions
 });
 
-client.on('strictValidationFailure', ({ error }) => {
-	console.error('Validation failed:', error.message);
+client.on('strictValidationFailure', ({ method, messageId, outbound, isCall, error }) => {
+	const what = `${outbound ? 'sent' : 'received'} ${isCall ? 'call' : 'answer'}`;
+	console.error(`${method} (${messageId}), ${what}: ${error.message}`);
 });
 ```
 
-- Every protocol strict mode covers needs a validator: built in for OCPP 1.6, 2.0.1 and 2.1, or one of yours. Otherwise the constructor throws `Missing strictMode validator for subprotocol "…"`, and a route that turns strict mode on refuses a connection on such a protocol.
+- Every protocol strict mode covers needs a validator: built in for OCPP 1.6, 2.0.1 and 2.1, or one of yours. Otherwise the constructor throws `Missing strictMode validator for subprotocol "…"`. A route's `config()` that turns strict mode on throws the same way when the route is configured, and so does `server.reconfigure()` when it would leave a route without a validator.
 - `createValidator("vendor-proto", schemas)` returns a `Validator<"vendor-proto">` and suggests the declared protocols. `strictModeValidators`, a `strictMode` list and `strictModeMethods` take only what the client, server or route is configured with; `strictModeMethods` also takes OCPP 2.1 SEND messages and `unchecked()` names, and `reconfigure()` takes any declared action there.
 - Each schema's `$id` names the message it validates: `urn:<Action>.req` and `urn:<Action>.conf` (as in OCPP 1.6 and 2.0.1), `urn:<Action>Request` and `urn:<Action>Response` (as in OCPP 2.1), or `urn:<Message>` for a SEND message. `createValidator` throws a `TypeError` for an `$id` that mentions `urn:` but names no action, such as `'"urn:Heartbeat.req"'` with the quotes inside the string.
+
+### Actions with no schema
+
+Strict mode refuses an action it has no schema for, as ocpp-rpc does, since it cannot check it. That is a vendor action such as `VendorPing` on `ocpp1.6`, or an action your custom validator leaves out.
+
+| Message | What happens |
+| --- | --- |
+| A call or SEND you send | It rejects before it is sent, with an `RPCNotImplementedError`: `No schema for VendorPing (urn:VendorPing.req) in ocpp1.6; strict mode refuses it` |
+| A call you receive | The peer gets a CALLERROR `NotImplemented`, and your handler does not run. OCPP-J defines `NotImplemented` as an action the receiver does not know. ocpp-rpc sends `ProtocolError`, whose meaning is an incomplete payload |
+| A SEND you receive (2.1) | It is dropped without a reply, as an invalid SEND is |
+| An answer you receive | The call rejects with the same error |
+
+A call for an action that has no handler is answered `NotImplemented` before its payload is checked, with or without a schema, so it emits no `strictValidationFailure`. ocpp-rpc checks in the same order.
+
+Each row above emits `strictValidationFailure`. OCPP's own extension points pass strict mode: `DataTransfer` in every version, and `customData` in 2.0.1 and 2.1. To use a vendor action on a strict protocol, pick one of these:
+
+- Add its schema with a validator in `strictModeValidators`. It is then validated, not refused.
+- List the actions to validate in `strictModeMethods`. Actions left off pass unchecked.
+- Give `strictMode` a list of protocols that leaves its protocol out.
+- Turn strict mode off on its route: `config({ strictMode: false })`.
+
+### Routes
+
+A route's `config({ strictMode, strictModeMethods })` overrides the server's for connections on that route, with the route's `protocols`, or the server's when the route has none. A route with `protocols: []` takes clients that offer no subprotocol and negotiates none, so strict mode could check nothing there. On a strict server such a route must say so:
+
+```typescript
+const server = new OCPPServer({ protocols: ['ocpp1.6'], strictMode: true });
+server.route('/apps/:id').config({ protocols: [], strictMode: false }); // without strictMode: false, config() throws
+```
+
+### The `strictValidationFailure` event
+
+| Field | Value |
+| --- | --- |
+| `message` | The payload that failed: the params of a call or SEND, or the answer |
+| `error` | The RPC error, with the code a CALLERROR for it carries (`error.rpcErrorCode`) |
+| `messageId` | The message ID of the call, SEND or answer |
+| `method` | The action |
+| `params` | The params of the call. For an answer, the params of the call it answers |
+| `result` | The answer, or `null` for a call or SEND |
+| `outbound` | `true` for a message this side sends, `false` for one it receives |
+| `isCall` | `true` for a call or SEND, `false` for an answer |
+
+The fields after `error` are the ones ocpp-rpc reports, so its listeners work unchanged. The type is `StrictValidationFailure`.
+
+### Check a payload without sending it
+
+`validator.check(schemaId, params)` returns every problem a payload has against a schema, each at its field, and never throws. `validator.schemaFor(schemaId)` returns a copy of the schema. Use them to check a form or an API request before a call, or to show which field is wrong.
+
+```typescript
+import { getStandardValidator } from 'ocpp-ws-io';
+
+const validator = getStandardValidator('ocpp1.6');
+validator?.check('urn:Reset.req', { type: 'Now' });
+// [{ path: '/type', keyword: 'enum', message: 'must be one of "Hard", "Soft"', errorCode: 'PropertyConstraintViolation' }]
+
+validator?.schemaFor('urn:Reset.req')?.required; // ['type']
+```
+
+- The schema id is the one strict mode uses: `urn:<Action>.req` for a CALL's params and `urn:<Action>.conf` for its answer, in every version.
+- Each `ValidationIssue` has `path`, a JSON Pointer to the field (a missing required field is named by its own path, such as `/idTag`), `keyword`, `message` and `errorCode`, the code a CALLERROR for it carries in the validator's version.
+- An empty array means the payload is valid, or no schema has that id. `hasSchema(schemaId)` tells the two apart.
+- `schemaFor` returns `undefined` for an unknown id. Changing the copy does not change what the validator checks.
 
 > **Download Template:** a starter schema list for a custom validator: <a href="/schema-example.json" download>schema-example.json</a>.
 
@@ -672,10 +777,34 @@ const pong = await client.call(unchecked('VendorPing'), { n: 1 }); // a JSON obj
 const typed = await client.call<{ pong: boolean }>(unchecked('VendorPing'), {});
 typed.pong; // boolean, as you said
 client.handle(unchecked('VendorPing'), () => ({ pong: true }));
-await client.call('vendor-proto', unchecked('Ping'), {});
+await client.call('ocpp1.6', unchecked('VendorPing'), {});
 ```
 
 Prefer declaring the action, as above: an `unchecked()` call is checked neither for its params nor its response.
+
+A handler for an `unchecked()` name must still return an answer: a JSON object, or `NOREPLY` to answer later or never. One that returns nothing, such as `() => { log(ctx) }`, is a type error (TS2769), because OCPP-J answers every CALL with a JSON object and a missing `return` is usually a mistake. Return `{}` for an empty answer.
+
+### Protocols without types
+
+A protocol in `protocols` that has no types in `OCPPMethodMap` takes any action name, as ocpp-rpc does. You need neither `unchecked()` nor a validator, unless strict mode covers that protocol.
+
+```typescript
+const server = new OCPPServer({ protocols: ['ocpp1.6', 'vendor-proto'] });
+
+server.on('client', (client) => {
+	client.handle('vendor-proto', 'Ping', () => ({ pong: true })); // any name
+	void client.call('vendor-proto', 'Ping', { n: 1 }); // any params
+	void client.call('BootNotification', { bogus: 1 }); // error: 1.6 params are still checked
+	void client.call('ocpp1.6', 'Ping', {}); // error: ocpp1.6 has types, so use unchecked('Ping')
+});
+```
+
+- **Name the version** when the list mixes typed and untyped protocols: `call('vendor-proto', 'Ping', params)`. Without a version, a name is checked against the typed versions.
+- **Leave the version out** when no listed protocol has types (`protocols: ['vendor-proto']`), or with `protocols: []`, which accepts every client and negotiates no protocol: `call('Ping', params)`.
+- **Without `protocols`**, the server offers the OCPP versions, so names are checked against them.
+- **Typed suggestions stay.** Your editor still suggests the typed versions' actions and their fields.
+- **OCPP hints without types.** When no listed protocol has types (`protocols: []` or only names such as `'vendor-proto'`), your editor suggests the OCPP action names. For an OCPP action it also suggests the request's fields, in the params of `call()`, `safeCall()`, `sendToClient()` and `broadcast()`, and in `ctx.params` of a handler registered by name. Any name and any object still compile. A call that names the version suggests the names, not the fields.
+- **Add types later** with `ocpp generate` or a declaration, as in [Custom protocols](#custom-protocols). The calls then become checked.
 
 ## Common type errors
 

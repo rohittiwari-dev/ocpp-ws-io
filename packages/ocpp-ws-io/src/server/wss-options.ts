@@ -11,6 +11,13 @@ import type { ManagedWsServerOption } from "../types/transport.js";
  * What to use instead of each `ws` option `wssOptions` does not take. Typed
  * against ManagedWsServerOption, so the list cannot drift from the type.
  */
+/**
+ * The largest frame the server accepts by default: 1 MiB. OCPP sets no limit,
+ * and valid messages pass 64 KB (a 2.0.1 NotifyReport with 200 variables is
+ * 87 KB); 1 MiB still bounds what one frame can make the server hold.
+ */
+const DEFAULT_MAX_PAYLOAD_BYTES = 1024 * 1024;
+
 const WSS_OPTION_HINT: Record<ManagedWsServerOption, string> = {
   port: "use listen(port)",
   host: "use listen(port, host)",
@@ -95,7 +102,7 @@ export function createWss(
       // echoing the client's first offer.
       return protocols.values().next().value ?? false;
     },
-    maxPayload: options.maxPayloadBytes ?? 65536,
+    maxPayload: options.maxPayloadBytes ?? DEFAULT_MAX_PAYLOAD_BYTES,
     perMessageDeflate: buildCompressionConfig(options.compression),
   });
 }

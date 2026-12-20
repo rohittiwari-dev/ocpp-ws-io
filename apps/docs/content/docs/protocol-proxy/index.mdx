@@ -715,13 +715,13 @@ class MyCustomAdapter implements ITransportAdapter {
 
 ## Events Reference
 
-`OCPPProtocolProxy` extends `EventEmitter` with these typed events:
+`OCPPProtocolProxy` extends `EventEmitter` with these typed events. The map is exported as `ProxyEvents`, so a listener whose arguments do not match its event is a type error:
 
 | Event | Callback Signature | When |
 | :--- | :--- | :--- |
 | `connection` | `(identity: string, protocol: string) => void` | New EVSE connects |
 | `disconnect` | `(identity: string) => void` | EVSE disconnects |
-| `translationError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Translation mapper threw |
+| `translationError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | A mapper threw. The call it belonged to is answered with a CALLERROR whose description is `error.message` |
 | `middlewareError` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | Middleware threw |
 | `upstreamError` | `(error: Error, identity: string) => void` | The connection to the CSMS for a charger could not open: the CSMS refused it (such as HTTP 401), it failed, or `upstream` threw or gave options the client refuses. The proxy closes the charger with 1013 |
 | `invalidTranslation` | `(error: Error, message: OCPPMessage, context: TranslationContext) => void` | With `validateTranslations`, a translated message does not match its version's schema. `error.message` names the action, the version and the field |
@@ -732,6 +732,8 @@ class MyCustomAdapter implements ITransportAdapter {
   `error` event. This prevents unhandled exception crashes when no listener is
   registered.
 </Callout>
+
+A mapper or middleware that throws something other than an `Error`, such as a string, reaches the listener as an `Error` whose `message` is that value.
 
 ---
 

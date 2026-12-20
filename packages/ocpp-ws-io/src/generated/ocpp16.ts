@@ -1,5 +1,6 @@
 // Auto-generated from ocpp1_6.json — DO NOT EDIT
 /* eslint-disable */
+import type { EmptyObject } from "../types/json.js";
 
 export declare namespace OCPP16 {
   // ═══ Shared Types ═══
@@ -243,7 +244,7 @@ export declare namespace OCPP16 {
     status: ConfigurationStatus;
   };
 
-  export type ClearCacheRequest = Record<string, never>;
+  export type ClearCacheRequest = EmptyObject;
 
   export type ClearCacheResponse = {
     status: ClearCacheStatus;
@@ -283,7 +284,7 @@ export declare namespace OCPP16 {
     status: DiagnosticsStatus;
   };
 
-  export type DiagnosticsStatusNotificationResponse = Record<string, never>;
+  export type DiagnosticsStatusNotificationResponse = EmptyObject;
 
   export type ExtendedTriggerMessageRequest = {
     requestedMessage: MessageTriggerEnumType;
@@ -298,7 +299,7 @@ export declare namespace OCPP16 {
     status: FirmwareStatus;
   };
 
-  export type FirmwareStatusNotificationResponse = Record<string, never>;
+  export type FirmwareStatusNotificationResponse = EmptyObject;
 
   export type GetCompositeScheduleRequest = {
     connectorId: number;
@@ -343,7 +344,7 @@ export declare namespace OCPP16 {
     status: GetInstalledCertificateStatusEnumType;
   };
 
-  export type GetLocalListVersionRequest = Record<string, never>;
+  export type GetLocalListVersionRequest = EmptyObject;
 
   export type GetLocalListVersionResponse = {
     listVersion: number;
@@ -362,7 +363,7 @@ export declare namespace OCPP16 {
     filename?: string;
   };
 
-  export type HeartbeatRequest = Record<string, never>;
+  export type HeartbeatRequest = EmptyObject;
 
   export type HeartbeatResponse = {
     currentTime: string;
@@ -382,7 +383,7 @@ export declare namespace OCPP16 {
     requestId?: number;
   };
 
-  export type LogStatusNotificationResponse = Record<string, never>;
+  export type LogStatusNotificationResponse = EmptyObject;
 
   export type MeterValuesRequest = {
     connectorId: number;
@@ -390,7 +391,7 @@ export declare namespace OCPP16 {
     meterValue: MeterValue[];
   };
 
-  export type MeterValuesResponse = Record<string, never>;
+  export type MeterValuesResponse = EmptyObject;
 
   export type RemoteStartTransactionRequest = {
     connectorId?: number;
@@ -436,7 +437,7 @@ export declare namespace OCPP16 {
     techInfo?: string;
   };
 
-  export type SecurityEventNotificationResponse = Record<string, never>;
+  export type SecurityEventNotificationResponse = EmptyObject;
 
   export type SendLocalListRequest = {
     listVersion: number;
@@ -470,7 +471,7 @@ export declare namespace OCPP16 {
     requestId?: number;
   };
 
-  export type SignedFirmwareStatusNotificationResponse = Record<string, never>;
+  export type SignedFirmwareStatusNotificationResponse = EmptyObject;
 
   export type SignedUpdateFirmwareRequest = {
     retries?: number;
@@ -506,7 +507,7 @@ export declare namespace OCPP16 {
     vendorErrorCode?: string;
   };
 
-  export type StatusNotificationResponse = Record<string, never>;
+  export type StatusNotificationResponse = EmptyObject;
 
   export type StopTransactionRequest = {
     idTag?: string;
@@ -545,7 +546,7 @@ export declare namespace OCPP16 {
     retryInterval?: number;
   };
 
-  export type UpdateFirmwareResponse = Record<string, never>;
+  export type UpdateFirmwareResponse = EmptyObject;
 
   export type OCPP16Methods = OCPP16MethodsMap;
   export type OCPP16SendMethods = OCPP16SendMethodsMap;

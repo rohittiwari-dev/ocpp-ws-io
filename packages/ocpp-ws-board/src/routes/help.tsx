@@ -276,7 +276,7 @@ export default function HelpPage() {
     <>
       <PageHeading
         title="Help & Shortcuts Center"
-        description="Keyboard shortcuts cheat sheet, operational playbooks, and OCPP protocol specification reference."
+        description="Keyboard shortcuts, playbooks and OCPP references."
       />
 
       {/* ── Section 1: Keyboard Shortcuts Cheat Sheet ─────────────── */}
@@ -337,7 +337,7 @@ export default function HelpPage() {
       <section className="help-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconBook size={20} className="text-mint" />
+            <IconBook size={20} />
             <h2>Operational playbooks & workflows</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -377,7 +377,7 @@ export default function HelpPage() {
       <section className="help-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconCode size={20} className="text-blue" />
+            <IconCode size={20} />
             <h2>OCPP frame specification reference</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -413,7 +413,7 @@ export default function HelpPage() {
                     {spec.direction}
                   </td>
                   <td>
-                    <code className="font-mono text-xs text-mint bg-card px-2 py-1 rounded border border-border">
+                    <code className="font-mono text-xs bg-card px-2 py-1 rounded border border-border">
                       {spec.signature}
                     </code>
                   </td>
@@ -453,7 +453,7 @@ export default function HelpPage() {
       <section className="help-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconLifebuoy size={20} className="text-teal" />
+            <IconLifebuoy size={20} />
             <h2>Documentation & developer resources</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -468,7 +468,7 @@ export default function HelpPage() {
             rel="noreferrer"
             className="help-resource-card"
           >
-            <div className="help-resource-icon bg-lavender/10 text-lavender">
+            <div className="help-resource-icon">
               <IconBrandGithub size={22} />
             </div>
             <div className="help-resource-body">
@@ -489,7 +489,7 @@ export default function HelpPage() {
             rel="noreferrer"
             className="help-resource-card"
           >
-            <div className="help-resource-icon bg-mint/10 text-mint">
+            <div className="help-resource-icon">
               <IconPlug size={22} />
             </div>
             <div className="help-resource-body">
@@ -505,7 +505,7 @@ export default function HelpPage() {
           </a>
 
           <div className="help-resource-card">
-            <div className="help-resource-icon bg-blue/10 text-blue">
+            <div className="help-resource-icon">
               <IconCpu size={22} />
             </div>
             <div className="help-resource-body">
@@ -518,7 +518,7 @@ export default function HelpPage() {
                 >
                   {copiedKey === "res-diag" ? (
                     <>
-                      <IconCheck size={12} className="text-mint" /> Copied
+                      <IconCheck size={12} /> Copied
                     </>
                   ) : (
                     <>

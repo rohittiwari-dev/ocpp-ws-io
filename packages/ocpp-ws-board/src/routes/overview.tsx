@@ -12,6 +12,7 @@ import {
   IconShieldExclamation,
   IconTerminal2,
 } from "@tabler/icons-react";
+
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { TrafficTable } from "@/components/traffic-table";
@@ -25,10 +26,15 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import { duration } from "@/lib/export";
+import { useCanOperate } from "@/lib/auth";
+import { clock, duration } from "@/lib/export";
+import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord, OverviewStats } from "@/types";
 
+const MS_PER_SECOND = 1000;
+
 export default function OverviewPage() {
+  const canOperate = useCanOperate();
   const resource = useResource<OverviewStats>("/overview", 5000);
   const stations = useResource<ConnectionRecord[]>("/connections", 5000);
   const data = resource.data;
@@ -80,7 +86,7 @@ export default function OverviewPage() {
     <>
       <PageHeading
         title="Network overview"
-        description="Real-time network operational health, charger fleet status, live traffic, and incident triage."
+        description="Charger status, live traffic and what needs attention."
       >
         <Status tone={allAttention.length === 0 ? "mint" : "yellow"}>
           {allAttention.length === 0
@@ -104,7 +110,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconPlug size={16} className="text-mint" />
+              <IconPlug size={16} />
               <span>Online chargers</span>
             </div>
             <span
@@ -141,7 +147,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconActivity size={16} className="text-blue" />
+              <IconActivity size={16} />
               <span>Message throughput</span>
             </div>
             <span className="telemetry-kpi-tag">10s window</span>
@@ -172,7 +178,7 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconClock size={16} className="text-teal" />
+              <IconClock size={16} />
               <span>Average response</span>
             </div>
             <span
@@ -211,24 +217,21 @@ export default function OverviewPage() {
         <div className="overview-kpi-card">
           <div className="overview-kpi-card-header">
             <div className="overview-kpi-card-title">
-              <IconServer size={16} className="text-lavender" />
+              <IconServer size={16} />
               <span>Board uptime</span>
             </div>
-            <span className="telemetry-kpi-tag tag-mint">Stable</span>
           </div>
           <div className="overview-kpi-card-body">
             <span className="overview-kpi-card-value text-xl">
               {data ? duration(data.uptimeSeconds) : "—"}
             </span>
           </div>
-          <div className="overview-progress-track">
-            <div
-              className="overview-progress-bar bar-lavender"
-              style={{ width: "100%" }}
-            />
-          </div>
           <div className="overview-kpi-card-footer">
-            <span>Zero downtime recorded</span>
+            <span>
+              {data
+                ? `Since ${clock(Date.now() - data.uptimeSeconds * MS_PER_SECOND)}`
+                : "—"}
+            </span>
             <Link to="/diagnostics?tab=system" className="overview-kpi-link">
               View lifecycle <IconArrowRight size={13} />
             </Link>
@@ -241,9 +244,9 @@ export default function OverviewPage() {
         <Link to="/security" className="overview-domain-card">
           <div className="overview-domain-icon-box">
             {(data?.securityEventCount ?? 0) > 0 ? (
-              <IconShieldExclamation size={22} className="text-amber" />
+              <IconShieldExclamation size={22} />
             ) : (
-              <IconShieldCheck size={22} className="text-mint" />
+              <IconShieldCheck size={22} />
             )}
           </div>
           <div className="overview-domain-info">
@@ -266,7 +269,7 @@ export default function OverviewPage() {
             {(data?.errorCount ?? 0) > 0 ? (
               <IconAlertTriangle size={22} className="text-rose" />
             ) : (
-              <IconCircleCheck size={22} className="text-mint" />
+              <IconCircleCheck size={22} />
             )}
           </div>
           <div className="overview-domain-info">
@@ -284,7 +287,7 @@ export default function OverviewPage() {
 
         <Link to="/diagnostics?tab=system" className="overview-domain-card">
           <div className="overview-domain-icon-box">
-            <IconHistory size={22} className="text-blue" />
+            <IconHistory size={22} />
           </div>
           <div className="overview-domain-info">
             <div className="overview-domain-title-row">
@@ -316,7 +319,7 @@ export default function OverviewPage() {
       {allAttention.length === 0 ? (
         <div className="overview-nominal-card">
           <div className="overview-nominal-icon-box">
-            <IconCircleCheck size={28} className="text-mint" />
+            <IconCircleCheck size={28} />
           </div>
           <div className="overview-nominal-content">
             <h3>All chargers healthy & nominal</h3>
@@ -371,7 +374,7 @@ export default function OverviewPage() {
                   <tr key={station.identity}>
                     <td>
                       <div className="flex flex-col gap-0.5">
-                        <strong className="font-mono text-xs text-foreground">
+                        <strong className="font-semibold text-foreground">
                           {station.identity}
                         </strong>
                         <span className="text-[11px] text-muted-foreground">
@@ -388,11 +391,11 @@ export default function OverviewPage() {
                           station.status === "online"
                             ? "mint"
                             : station.status === "offline"
-                              ? "yellow"
+                              ? "neutral"
                               : "rose"
                         }
                       >
-                        {station.status}
+                        {sentenceCase(station.status)}
                       </Status>
                     </td>
                     <td>
@@ -406,13 +409,15 @@ export default function OverviewPage() {
                     </td>
                     <td className="text-right">
                       <div className="flex items-center justify-end gap-2">
-                        <Link
-                          className="button secondary sm"
-                          to={`/commands?target=${encodeURIComponent(station.identity)}`}
-                          title="Send command to charger"
-                        >
-                          <IconTerminal2 size={13} /> Command
-                        </Link>
+                        {canOperate && (
+                          <Link
+                            className="button secondary sm"
+                            to={`/commands?identity=${encodeURIComponent(station.identity)}`}
+                            title="Send command to charger"
+                          >
+                            <IconTerminal2 size={13} /> Command
+                          </Link>
+                        )}
                         <Link
                           className="button sm"
                           to={`/connection/view/${encodeURIComponent(station.identity)}`}

@@ -128,7 +128,30 @@ export interface ClientEvents {
   ping: [];
   pong: [];
   /** `message` is the payload that failed its schema. */
-  strictValidationFailure: [{ message: JsonObject; error: Error }];
+  strictValidationFailure: [StrictValidationFailure];
+}
+
+/**
+ * A message that failed its schema in strict mode. The fields after `error`
+ * are the ones ocpp-rpc reports, so its listeners work unchanged.
+ */
+export interface StrictValidationFailure {
+  /** The payload that failed: a call's or SEND's params, or an answer. */
+  message: JsonObject;
+  /** The schema error, an RPC error with the code a CALLERROR carries. */
+  error: Error;
+  /** The message ID of the call, SEND or answer. */
+  messageId: string;
+  /** The action. */
+  method: string;
+  /** The params of the call. For an answer, the params of the call it answers. */
+  params: JsonObject;
+  /** The answer for a CALLRESULT, else `null`. */
+  result: JsonObject | null;
+  /** True for a message this side sends, false for one it receives. */
+  outbound: boolean;
+  /** True for a CALL or SEND, false for an answer. */
+  isCall: boolean;
 }
 /**
  * I3: Structured security event for SIEM integration.

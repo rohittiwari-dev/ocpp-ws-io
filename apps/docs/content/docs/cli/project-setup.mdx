@@ -39,6 +39,8 @@ ocpp generate --schema ./custom-schemas/station.json --name vendor-extensions --
 
 Schema `$id`s name the actions: `urn:<Action>.req` and `urn:<Action>.conf` (as in OCPP 1.6 and 2.0.1), `urn:<Action>Request` and `urn:<Action>Response` (as in OCPP 2.1), and `urn:<Message>` for a SEND message.
 
+An action name that is not a TypeScript identifier, such as `my-action`, stays the map key (`"my-action"`). Its types use `_` in place of each character an identifier cannot hold (`my_actionRequest`). A protocol name that starts with a digit gets `_` before its type and validator names. The types follow `$ref` to `definitions` or `$defs`, `allOf` (as an intersection), `anyOf` and `oneOf`, tuples (`items` as a list or `prefixItems`, with `minItems` and `additionalItems`), and an `additionalProperties` schema.
+
 ```typescript
 import { OCPPServer } from "ocpp-ws-io";
 import { vendorExtensionsValidator } from "./types/vendorextensions.validator.js";

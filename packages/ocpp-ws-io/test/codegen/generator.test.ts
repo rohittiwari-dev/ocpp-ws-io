@@ -184,7 +184,7 @@ describe("type generator", () => {
     ];
     const code = generateVersionFile({ ...vendor, namespace: "Vendor" }, extractMethods(schema));
     expect(code).toContain("export declare namespace Vendor {\n");
-    expect(code).toContain("  export interface PingResponse extends Record<string, never> {");
+    expect(code).toContain("  export interface PingResponse extends EmptyObject {");
     // Imports stay at the top level, outside the namespace.
     expect(code.indexOf("import type { JsonValue }")).toBeLessThan(code.indexOf("export declare namespace"));
     // Real interfaces, so module augmentation still merges into them.
@@ -223,7 +223,7 @@ describe("type generator", () => {
     const aliases = { ...vendor, typeAliases: true };
     const code = generateVersionFile(aliases, extractMethods(schema));
     expect(code).toContain("export type TagRequest = {\n");
-    expect(code).toContain("export type TagResponse = Record<string, never>;");
+    expect(code).toContain("export type TagResponse = EmptyObject;");
     // The map stays an interface, so augmentation still merges into it.
     expect(code).toContain("export interface VendorMethods {");
     // Without the setting, ocpp generate writes interfaces.

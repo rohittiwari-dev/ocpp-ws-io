@@ -58,29 +58,31 @@ route.handle("StatusNotification", (ctx) => {
   expectTypeOf(ctx.method).toEqualTypeOf<"StatusNotification">();
   expectTypeOf(ctx.client.identity).toEqualTypeOf<string>();
   if (ctx.protocol === "ocpp1.6") {
-    expectTypeOf(
-      ctx.params,
-    ).toEqualTypeOf<OCPP16.StatusNotificationRequest>();
+    // The version's request, plus other versions' fields as optional never (UX1).
+    expectTypeOf(ctx.params).toExtend<OCPP16.StatusNotificationRequest>();
+    expectTypeOf<OCPP16.StatusNotificationRequest>().toExtend<typeof ctx.params>();
   } else {
-    expectTypeOf(ctx.params).toEqualTypeOf<
-      OCPP201.StatusNotificationRequest | OCPP21.StatusNotificationRequest
-    >();
+    expectTypeOf(ctx.params).toExtend<OCPP201.StatusNotificationRequest | OCPP21.StatusNotificationRequest>();
+    expectTypeOf<OCPP201.StatusNotificationRequest | OCPP21.StatusNotificationRequest>().toExtend<typeof ctx.params>();
   }
   return {};
 });
 
 multi.handle("Reset", (ctx) => {
   if (ctx.protocol === "ocpp2.0.1") {
-    expectTypeOf(ctx.params).toEqualTypeOf<OCPP201.ResetRequest>();
+    expectTypeOf(ctx.params).toExtend<OCPP201.ResetRequest>();
+    expectTypeOf<OCPP201.ResetRequest>().toExtend<typeof ctx.params>();
   } else {
-    expectTypeOf(ctx.params).toEqualTypeOf<OCPP16.ResetRequest>();
+    expectTypeOf(ctx.params).toExtend<OCPP16.ResetRequest>();
+    expectTypeOf<OCPP16.ResetRequest>().toExtend<typeof ctx.params>();
   }
   return { status: "Accepted" };
 });
 
 browser.handle("Reset", (ctx) => {
   if (ctx.protocol === "ocpp1.6") {
-    expectTypeOf(ctx.params).toEqualTypeOf<OCPP16.ResetRequest>();
+    expectTypeOf(ctx.params).toExtend<OCPP16.ResetRequest>();
+    expectTypeOf<OCPP16.ResetRequest>().toExtend<typeof ctx.params>();
   }
   return { status: "Accepted" };
 });

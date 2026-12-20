@@ -26,7 +26,12 @@ export type {
   ConnectionMiddleware,
   RoutePattern,
 } from "./auth.js";
-export type { CallOptions, CloseOptions, NoReplyCallOptions } from "./calls.js";
+export type {
+  CallOptions,
+  CloseOptions,
+  DisconnectClientOptions,
+  NoReplyCallOptions,
+} from "./calls.js";
 export type { ClientOptions } from "./client.js";
 export type { ConnectionOf } from "./connection.js";
 export type {
@@ -40,12 +45,14 @@ export type {
   SecurityEvent,
   ServerEvents,
   ServerListener,
+  StrictValidationFailure,
   TypedEventEmitter,
 } from "./events.js";
 export type {
   BatchCall,
   BatchExactKeys,
   BatchResult,
+  BatchResults,
   CheckedAction,
   CheckedHandler,
   ExactKeys,
@@ -62,7 +69,6 @@ export type {
   HandlesByArgs,
   PlainSendArgs,
   SendHandlerOf,
-  SendsToClientByArgs,
   SendToClientArgs,
   VersionNamedSendArgs,
   WildcardHandler,
@@ -72,11 +78,14 @@ export type {
   HandshakeInfo,
   IdentityLookup,
 } from "./handshake.js";
-export type { JsonObject, JsonValue } from "./json.js";
+export type { EmptyObject, JsonObject, JsonValue } from "./json.js";
 export type {
+  LogDetail,
+  LogEntry,
   LoggerLike,
   LoggerLikeNotOptional,
   LoggingConfig,
+  PluginLogger,
 } from "./logger.js";
 export type {
   MiddlewareContext,
@@ -109,7 +118,10 @@ export type {
   StrictModeMethodsFor,
   UncheckedAction,
   UncheckedHandler,
+  UncheckedName,
   UniqueProtocols,
+  UntypedProtocol,
+  VersionActionName,
   WithUniqueProtocols,
 } from "./protocol.js";
 export {
@@ -135,8 +147,10 @@ export type {
   ListenOptions,
   OCPPServerStats,
   RateLimitOptions,
+  RelaxedServerOptions,
   RouterConfig,
   ServerOptions,
+  StrictServerOptions,
   TelemetryConfig,
   TrustProxy,
 } from "./server.js";
@@ -154,3 +168,4 @@ export type {
   WsClientOptions,
   WsServerOptions,
 } from "./transport.js";
+export type { ValidationIssue } from "./validation.js";

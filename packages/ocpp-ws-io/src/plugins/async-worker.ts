@@ -1,4 +1,4 @@
-import type { OCPPPlugin } from "../types/index.js";
+import type { OCPPPlugin, PluginLogger } from "../types/index.js";
 
 /**
  * Options for the async worker plugin.
@@ -8,13 +8,13 @@ export interface AsyncWorkerOptions {
    * Maximum number of concurrent tasks.
    * @default 10
    */
-  concurrency?: number;
+  concurrency?: number | undefined;
 
   /**
    * Maximum queue depth. When exceeded, tasks are handled per `overflowStrategy`.
    * @default 1000
    */
-  maxQueueSize?: number;
+  maxQueueSize?: number | undefined;
 
   /**
    * What to do when queue is full.
@@ -22,24 +22,24 @@ export interface AsyncWorkerOptions {
    * - `"drop-newest"`: Reject the incoming task
    * @default "drop-oldest"
    */
-  overflowStrategy?: "drop-oldest" | "drop-newest";
+  overflowStrategy?: "drop-oldest" | "drop-newest" | undefined;
 
   /**
    * Error handler for failed tasks.
    */
-  onError?: (error: Error, taskName: string) => void;
+  onError?: ((error: Error, taskName: string) => void) | undefined;
 
   /**
    * Logger for queue warnings (overflow, drain).
    */
-  logger?: { warn: (...args: unknown[]) => void };
+  logger?: PluginLogger | undefined;
 
   /**
    * Drain timeout during shutdown (ms).
    * The worker will attempt to complete in-flight tasks before force-closing.
    * @default 5000
    */
-  drainTimeoutMs?: number;
+  drainTimeoutMs?: number | undefined;
 }
 
 interface QueueEntry {

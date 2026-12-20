@@ -5,12 +5,15 @@ import pc from "picocolors";
 import WebSocket from "ws";
 import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
+import { parseDuration, stopOn } from "../lib/stop-on.js";
 import type { OutgoingPayload } from "../types.js";
 
 export interface FuzzOptions {
   endpoint?: string | undefined;
   workers?: number | undefined;
   flood?: boolean | undefined;
+  /** Stop after this many seconds, writing the report. Runs until Ctrl+C when unset. */
+  duration?: number | undefined;
   report?: "json" | "md" | "txt" | undefined;
   reportDir?: string | undefined;
 }
@@ -99,6 +102,12 @@ export async function runFuzz(options: FuzzOptions = {}): Promise<void> {
       // Update options so that generateReport uses it later
       options.report = reportFormat;
 
+      const duration = parseDuration(options.duration);
+      if ("error" in duration) {
+        p.log.error(duration.error);
+        return resolve();
+      }
+
       p.log.info(pc.cyan(`Target Endpoint: ${pc.white(endpoint)}`));
       p.log.info(pc.cyan(`Active Workers:  ${pc.white(numWorkers)}`));
       p.log.info(pc.cyan(`Flood Mode:      ${pc.white(String(isFlood))}`));
@@ -134,7 +143,11 @@ ${pc.bold("  SERVER RESILIENCY ")}
   ${pc.red("✖")} Dropped (Disconnect): ${pc.bold(state.serverDrops)}
   ${pc.magenta("⚠")} Tolerated (Ignored):  ${pc.bold(state.serverTolerated)}
 
-${pc.dim("Press Ctrl+C to terminate the chaos engine...")}
+${pc.dim(
+  duration.seconds === undefined
+    ? "Press Ctrl+C to stop the chaos engine..."
+    : `Stops after ${duration.seconds}s, or press Ctrl+C...`,
+)}
 `;
         logUpdate(ui);
       };
@@ -294,22 +307,31 @@ ${pc.dim("Press Ctrl+C to terminate the chaos engine...")}
         cleanupFns.push(spawnWorker(i));
       }
 
-      // Handle sudden exit
-      const handleSigInt = async () => {
+      // One finish for Ctrl+C, SIGTERM and --duration (C1): the report and the
+      // final counts must not depend on how the run ended.
+      const finish = async () => {
         isRunning = false;
         clearInterval(intervalTimer);
         logUpdate.clear();
+        for (const cleanup of cleanupFns) cleanup();
+        const elapsedMs = Date.now() - startTime;
         console.log(
-          `\n${pc.bgRed(
-            pc.white(" FUZZING TERMINATED "),
-          )} Shutting down ${numWorkers} worker threads...`,
+          `\n${pc.bgRed(pc.white(" FUZZING STOPPED "))} after ${(elapsedMs / 1000).toFixed(1)}s with ${numWorkers} workers`,
+        );
+        p.log.info(
+          [
+            `Anomalies sent:        ${state.anomaliesSent}`,
+            `Handled (CALLERROR):   ${state.serverErrors}`,
+            `Dropped (disconnect):  ${state.serverDrops}`,
+            `Tolerated (ignored):   ${state.serverTolerated}`,
+          ].join("\n"),
         );
 
         if (options.report) {
           await generateReport(
             {
               command: "fuzz",
-              elapsedMs: Date.now() - startTime,
+              elapsedMs,
               metrics: state,
               metadata: {
                 endpoint,
@@ -322,15 +344,11 @@ ${pc.dim("Press Ctrl+C to terminate the chaos engine...")}
           );
         }
 
-        for (const cleanup of cleanupFns) cleanup();
-
-        // Clean up our SIGINT listener
-        process.removeListener("SIGINT", handleSigInt);
         p.log.success("\nYielding back to interactive menu...\n");
         resolve();
       };
 
-      process.on("SIGINT", handleSigInt);
+      stopOn(finish, duration.seconds);
     })();
   });
 }

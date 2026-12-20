@@ -1,5 +1,9 @@
 import { EventEmitter } from "node:events";
-import type WebSocket from "ws";
+import type {
+  RawData,
+  WebSocket,
+  ClientOptions as WsLibClientOptions,
+} from "ws";
 import { initLogger } from "../core/init-logger.js";
 import { type MiddlewareFunction, MiddlewareStack } from "../core/middleware";
 import { assertWholeNumber, withoutUndefined } from "../core/options.js";
@@ -46,9 +50,11 @@ import type { JsonObject } from "../types/json.js";
 import type { LoggerLike, LoggerLikeNotOptional } from "../types/logger.js";
 import type { MiddlewareContext } from "../types/middleware.js";
 import {
+  type AcrossVersions,
   type AnyOCPPProtocol,
   ConnectionState,
   type ContextProtocol,
+  type FreeActionName,
   type KnownProtocol,
   type OCPPMessage,
   type RequestOf,
@@ -58,6 +64,10 @@ import {
   type StrictModeMethodsFor,
   type UncheckedAction,
   type UncheckedHandler,
+  type UncheckedName,
+  type UntypedParams,
+  type UntypedRequest,
+  type VersionActionName,
   type WithUniqueProtocols,
 } from "../types/protocol.js";
 import { safeSend } from "./backpressure.js";
@@ -75,7 +85,6 @@ import type {
   PendingCall,
   ResolvedClientOptions,
 } from "./context.js";
-import type { SchemaKind } from "./frames.js";
 import { handleMessage } from "./inbound.js";
 import { startPing, stopPing } from "./keepalive.js";
 import {
@@ -85,7 +94,7 @@ import {
   sendMessage,
 } from "./outbound.js";
 import { handleClose } from "./reconnect.js";
-import { validateMessage } from "./validation.js";
+import { type StrictCheck, validateMessage } from "./validation.js";
 import {
   assertSecurityProfile,
   buildEndpoint,
@@ -130,6 +139,16 @@ export class OCPPClient<
   // The protocols list as given, so a protocol listed twice is a type error.
   const L extends readonly P[] = readonly P[],
 > extends (EventEmitter as new () => TypedEventEmitter<ClientEvents>) {
+  /**
+   * Never set. TypeScript 5.x measures `P` as invariant here, because the
+   * typed overloads use conditional types of it, so `OCPPClient<"ocpp1.6">`
+   * would not fit `OCPPClient`. A mapped type of `P` makes it compare the
+   * members instead, as TypeScript 6 does. It must stay the first instance
+   * member, so the comparison meets it before the overloads. A plain client
+   * still does not fit a typed one.
+   */
+  declare protected readonly _protocolVariance?: { readonly [K in P]?: K };
+
   // Static connection states
   static readonly CONNECTING = CONNECTING;
   static readonly OPEN = OPEN;
@@ -484,12 +503,22 @@ export class OCPPClient<
   ): void;
 
   /**
+   * Register a handler by name where no protocol has types (`protocols: []`,
+   * or only names such as `"vendor-x"`). For an OCPP action, `ctx.params`
+   * offers the request's fields; any JSON object is still accepted.
+   */
+  handle<M extends FreeActionName<P>>(
+    method: M,
+    handler: UncheckedHandler<HandlerContext<UntypedRequest<M>>>,
+  ): void;
+
+  /**
    * Register a handler for an action the types do not check, such as an
    * undeclared vendor action — `handle(unchecked("VendorPing"), handler)`.
    *
    * @throws {Error} If a handler for this method is already registered on this client instance.
    */
-  handle(method: UncheckedAction, handler: UncheckedHandler): void;
+  handle(method: UncheckedName<P>, handler: UncheckedHandler): void;
 
   /**
    * Register a version-specific handler for an action the types do not check —
@@ -498,14 +527,18 @@ export class OCPPClient<
    *
    * @throws {Error} If a handler for this version and method is already registered on this client instance.
    */
-  handle(version: P, method: UncheckedAction, handler: UncheckedHandler): void;
+  handle<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
+    handler: UncheckedHandler,
+  ): void;
 
   /**
    * Register a wildcard handler for all unhandled methods.
    *
    * @throws {Error} If a wildcard handler is already registered on this client instance.
    */
-  handle(handler: WildcardHandler): void;
+  handle(handler: WildcardHandler<P>): void;
 
   handle(...args: HandleArgs): void {
     if (args.length === 1 && typeof args[0] === "function") {
@@ -557,6 +590,8 @@ export class OCPPClient<
       | SendMethodNames<KnownProtocol<P>>
       | UncheckedAction,
   ): void;
+  /** The same for an action of a protocol without types, as `handle(name, …)` takes it. */
+  removeHandler<M extends UncheckedName<P>>(method: M): void;
   /**
    * Remove a registered handler for a specific version and method.
    */
@@ -567,7 +602,10 @@ export class OCPPClient<
   /**
    * Remove a version-specific handler for an action the types do not check.
    */
-  removeHandler(version: P, method: UncheckedAction): void;
+  removeHandler<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
+  ): void;
   removeHandler(versionOrMethod?: string, method?: string): void {
     if (versionOrMethod && method) {
       // removeHandler(version, method) — version-specific
@@ -635,7 +673,7 @@ export class OCPPClient<
   >(
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** A version-specific CALL without waiting for its answer — `{ noReply: true }`. */
   async call<
@@ -670,16 +708,16 @@ export class OCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions | undefined,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /**
    * Call an action the types do not check, such as an undeclared vendor
    * action, without waiting for its answer —
    * `call(unchecked("VendorPing"), params, { noReply: true })`.
    */
-  async call(
-    method: UncheckedAction,
-    params: object,
+  async call<M extends UncheckedName<P>>(
+    method: M,
+    params: UntypedParams<M>,
     options: NoReplyCallOptions,
   ): Promise<void>;
 
@@ -688,9 +726,12 @@ export class OCPPClient<
    * action — `call(unchecked("VendorPing"), params)`. The response is a JSON
    * object unless a type is given: `call<VendorPong>(unchecked("VendorPing"), params)`.
    */
-  async call<TResult = JsonObject>(
-    method: UncheckedAction,
-    params?: object,
+  async call<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult>;
 
@@ -698,9 +739,9 @@ export class OCPPClient<
    * A version-specific CALL of an action the types do not check, without
    * waiting for its answer. The version must be one of the client's protocols.
    */
-  async call(
-    version: P,
-    method: UncheckedAction,
+  async call<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params: object,
     options: NoReplyCallOptions,
   ): Promise<void>;
@@ -710,9 +751,9 @@ export class OCPPClient<
    * `call("vendor-proto", unchecked("Ping"), params)`. The version must be
    * one of the client's protocols.
    */
-  async call<TResult = JsonObject>(
-    version: P,
-    method: UncheckedAction,
+  async call<TResult = JsonObject, V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult>;
@@ -752,12 +793,15 @@ export class OCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options?: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** callImmediate for an action the types do not check — \`callImmediate(unchecked("VendorPing"), params)\`. */
-  callImmediate<TResult = JsonObject>(
-    method: UncheckedAction,
-    params?: object,
+  callImmediate<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult>;
 
@@ -800,7 +844,7 @@ export class OCPPClient<
    * Send a SEND message the types do not check —
    * `send(unchecked("VendorEvent"), params)`.
    */
-  async send(method: UncheckedAction, params?: object): Promise<void>;
+  async send(method: UncheckedName<P>, params?: object): Promise<void>;
 
   send(
     method: string,
@@ -823,7 +867,7 @@ export class OCPPClient<
   >(
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Version-specific safe call, with options. */
   async safeCall<
@@ -845,12 +889,15 @@ export class OCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M> | undefined>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>> | undefined>;
 
   /** Safe call of an action the types do not check — `safeCall(unchecked("VendorPing"), params)`. */
-  async safeCall<TResult = JsonObject>(
-    method: UncheckedAction,
-    params?: object,
+  async safeCall<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
 
@@ -858,9 +905,9 @@ export class OCPPClient<
    * Version-specific safe call of an action the types do not check. The
    * version must be one of the client's protocols.
    */
-  async safeCall<TResult = JsonObject>(
-    version: P,
-    method: UncheckedAction,
+  async safeCall<TResult = JsonObject, V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult | undefined>;
@@ -925,7 +972,9 @@ export class OCPPClient<
 
   // ─── Reconfigure ─────────────────────────────────────────────
 
-  reconfigure(options: Partial<ClientOptions<P>>): void {
+  reconfigure(
+    options: Partial<ClientOptions<P>> & StrictModeMethodsFor<P>,
+  ): void {
     const given = withoutUndefined(options);
     // Checked on the combined options before any is applied.
     const next = { ...this._options, ...given };
@@ -1192,10 +1241,8 @@ export class OCPPClient<
       },
       recordActivity: () => client._recordActivity(),
       awaitHandlerGrace: () => client._awaitHandlerGrace(),
-      validateInbound: (method, params, kind) =>
-        client._validateInbound(method, params, kind),
-      validateOutbound: (method, params, kind) =>
-        client._validateOutbound(method, params, kind),
+      validateInbound: (check) => client._validateInbound(check),
+      validateOutbound: (check) => client._validateOutbound(check),
       invokeBeforeSend: (message) => client._invokeBeforeSend(message),
       safeSend: (ws, data, cb) => client._safeSend(ws, data, cb),
       bufferOutbound: (message, callId) =>
@@ -1254,7 +1301,7 @@ export class OCPPClient<
   // ─── Internal: Message handling ──────────────────────────────
 
   /** The server client's entry point, and a test seam: see handleMessage in client/inbound.ts. */
-  protected _onMessage(rawData: WebSocket.RawData, preParsed?: unknown): void {
+  protected _onMessage(rawData: RawData, preParsed?: unknown): void {
     handleMessage(this._context, rawData, preParsed);
   }
 
@@ -1324,21 +1371,13 @@ export class OCPPClient<
   }
 
   /** Test seam: see validateMessage in client/validation.ts. */
-  private _validateOutbound(
-    method: string,
-    params: JsonObject,
-    suffix: SchemaKind,
-  ): void {
-    validateMessage(this._context, method, params, suffix);
+  private _validateOutbound(check: StrictCheck): void {
+    validateMessage(this._context, check, true);
   }
 
   /** Test seam: see validateMessage in client/validation.ts. */
-  private _validateInbound(
-    method: string,
-    params: JsonObject,
-    suffix: SchemaKind,
-  ): void {
-    validateMessage(this._context, method, params, suffix);
+  private _validateInbound(check: StrictCheck): void {
+    validateMessage(this._context, check, false);
   }
 
   // ─── Internal: Endpoint building ─────────────────────────────
@@ -1349,7 +1388,7 @@ export class OCPPClient<
   }
 
   /** Test seam: see buildWsOptions in client/ws-options.ts. */
-  private _buildWsOptions(): WebSocket.ClientOptions {
+  private _buildWsOptions(): WsLibClientOptions {
     return buildWsOptions(this._options, this._identity);
   }
 }

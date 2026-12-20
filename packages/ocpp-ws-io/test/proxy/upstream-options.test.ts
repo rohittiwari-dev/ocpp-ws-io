@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { readFileSync } from "node:fs";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -23,8 +23,6 @@ const CSMS_LOST = { code: TRY_AGAIN_LATER, reason: "CSMS connection lost" };
 const WAIT_MS = 3000;
 /** Time for a cancelled connect to settle, before checking nothing was reported. */
 const SETTLE_MS = 100;
-
-const sha256 = (value: Buffer) => createHash("sha256").update(value).digest();
 
 /** Self-signed certificates for localhost, used only by tests. */
 const fixture = (name: string) =>
@@ -77,7 +75,8 @@ describe("N5: the proxy's connection to the CSMS takes credentials", () => {
       if (
         ctx.handshake.identity !== IDENTITY ||
         !given ||
-        !timingSafeEqual(sha256(given), sha256(Buffer.from(PASSWORD)))
+        given.length !== Buffer.byteLength(PASSWORD) ||
+        !timingSafeEqual(given, Buffer.from(PASSWORD))
       ) {
         return ctx.reject(UNAUTHORIZED, "Invalid credentials");
       }

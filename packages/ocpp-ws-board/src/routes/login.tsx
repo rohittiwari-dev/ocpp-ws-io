@@ -7,6 +7,7 @@ import {
 } from "@tabler/icons-react";
 import { type FormEvent, useState } from "react";
 import { Navigate } from "react-router-dom";
+import logoUrl from "@/assets/logo.svg";
 import { useTheme } from "@/components/theme-provider";
 import { Status } from "@/components/workspace";
 import { useAuth } from "@/lib/auth";
@@ -55,15 +56,8 @@ export default function LoginPage() {
         <div className="brand flex items-center gap-2 justify-start">
           <span
             aria-hidden="true"
-            style={{
-              width: 28,
-              height: 28,
-              display: "inline-block",
-              backgroundImage: "url('/logo.svg')",
-              backgroundPosition: "center",
-              backgroundRepeat: "no-repeat",
-              backgroundSize: "contain",
-            }}
+            className="brand-logo"
+            style={{ backgroundImage: `url("${logoUrl}")` }}
           />
           <span>OCPP WS IO</span>
         </div>

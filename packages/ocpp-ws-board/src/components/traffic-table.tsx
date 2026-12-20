@@ -1,6 +1,7 @@
 import {
   IconAlertCircle,
   IconArrowDownLeft,
+  IconArrowsDiff,
   IconArrowsExchange,
   IconArrowUpRight,
   IconCheck,
@@ -24,6 +25,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { useCanOperate } from "@/lib/auth";
+import { prefillFromMessage } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { cn } from "@/lib/utils";
 import type { JsonObject, JsonValue, StoredMessage } from "@/types";
@@ -100,8 +103,18 @@ function getPayloadSummary(payload: JsonValue | undefined): string {
   return typeof payload;
 }
 
-export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
+export function TrafficTable({
+  messages,
+  compareIds,
+  onToggleCompare,
+}: {
+  messages: StoredMessage[];
+  /** Frames picked for comparison. The compare button shows only with `onToggleCompare`. */
+  compareIds?: ReadonlySet<string>;
+  onToggleCompare?: (message: StoredMessage) => void;
+}) {
   const navigate = useNavigate();
+  const canOperate = useCanOperate();
   const [expandedIds, setExpandedIds] = useState<Set<string>>(new Set());
   const [copiedPayloadId, setCopiedPayloadId] = useState<string | null>(null);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
@@ -162,6 +175,9 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
               const errorInfo = message.type.includes("ERROR")
                 ? extractErrorInfo(payloadData)
                 : null;
+              const prefill = prefillFromMessage(message);
+              const commandLink = `/commands?identity=${encodeURIComponent(message.identity)}`;
+              const inComparison = compareIds?.has(message.id) ?? false;
 
               return (
                 <Fragment key={message.id}>
@@ -216,9 +232,7 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                       </small>
                     </td>
                     <td>
-                      <Status
-                        tone={message.direction === "IN" ? "blue" : "lavender"}
-                      >
+                      <span className="direction-label">
                         {message.direction === "IN" ? (
                           <>
                             <IconArrowDownLeft size={13} />
@@ -230,23 +244,17 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                             Sent
                           </>
                         )}
-                      </Status>
+                      </span>
                     </td>
                     <td>
                       <strong>{message.method}</strong>
                     </td>
                     <td>
-                      <Status
-                        tone={
-                          message.type.includes("ERROR")
-                            ? "rose"
-                            : message.type === "CALLRESULT"
-                              ? "mint"
-                              : "neutral"
-                        }
+                      <span
+                        className={`frame-type${message.type.includes("ERROR") ? " is-error" : ""}`}
                       >
                         {message.type}
-                      </Status>
+                      </span>
                     </td>
                     <td className="muted nowrap">
                       {message.latencyMs == null
@@ -258,6 +266,25 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                       onClick={(event) => event.stopPropagation()}
                     >
                       <div className="row-actions">
+                        {onToggleCompare && (
+                          <button
+                            type="button"
+                            className={cn(
+                              "action-btn",
+                              inComparison && "is-active",
+                            )}
+                            title={
+                              inComparison
+                                ? "Remove from comparison"
+                                : "Compare with another frame"
+                            }
+                            aria-label={`Compare ${message.method} ${message.messageId}`}
+                            aria-pressed={inComparison}
+                            onClick={() => onToggleCompare(message)}
+                          >
+                            <IconArrowsDiff size={16} />
+                          </button>
+                        )}
                         <button
                           type="button"
                           className="action-btn"
@@ -266,7 +293,7 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                           onClick={() => handleCopyPayload(message)}
                         >
                           {copiedPayloadId === message.id ? (
-                            <IconCheck size={16} className="text-mint" />
+                            <IconCheck size={16} />
                           ) : (
                             <IconCopy size={16} />
                           )}
@@ -329,16 +356,20 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                               <IconPlug size={15} />
                               View charger
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() =>
-                                navigate(
-                                  `/commands?identity=${encodeURIComponent(message.identity)}`,
-                                )
-                              }
-                            >
-                              <IconTerminal2 size={15} />
-                              Send command
-                            </DropdownMenuItem>
+                            {canOperate && (
+                              <DropdownMenuItem
+                                onClick={() =>
+                                  navigate(commandLink, {
+                                    state: prefill ? { prefill } : null,
+                                  })
+                                }
+                              >
+                                <IconTerminal2 size={15} />
+                                {prefill
+                                  ? "Open in Command Center"
+                                  : "Send command"}
+                              </DropdownMenuItem>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
@@ -408,9 +439,7 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                               </span>
                             </div>
                             <div className="message-header-time muted">
-                              <span>
-                                {new Date(message.timestamp).toLocaleString()}
-                              </span>
+                              <span>{time(message.timestamp)}</span>
                             </div>
                           </div>
 
@@ -454,10 +483,7 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                                   }}
                                 >
                                   {copiedMsgId === message.messageId ? (
-                                    <IconCheck
-                                      size={13}
-                                      className="text-mint"
-                                    />
+                                    <IconCheck size={13} />
                                   ) : (
                                     <IconCopy size={13} />
                                   )}
@@ -513,10 +539,7 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                               >
                                 {copiedPayloadId === message.id ? (
                                   <>
-                                    <IconCheck
-                                      size={14}
-                                      className="text-mint"
-                                    />
+                                    <IconCheck size={14} />
                                     <span>Copied JSON</span>
                                   </>
                                 ) : (
@@ -536,10 +559,7 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                               >
                                 {copiedMsgId === message.messageId ? (
                                   <>
-                                    <IconCheck
-                                      size={14}
-                                      className="text-mint"
-                                    />
+                                    <IconCheck size={14} />
                                     <span>Copied ID</span>
                                   </>
                                 ) : (
@@ -557,14 +577,21 @@ export function TrafficTable({ messages }: { messages: StoredMessage[] }) {
                                 <IconPlug size={14} />
                                 <span>View charger</span>
                               </Link>
-                              <Link
-                                className="button button-sm action-toolbar-btn"
-                                to={`/commands?identity=${encodeURIComponent(message.identity)}`}
-                                onClick={(event) => event.stopPropagation()}
-                              >
-                                <IconTerminal2 size={14} />
-                                <span>Send command</span>
-                              </Link>
+                              {canOperate && (
+                                <Link
+                                  className="button button-sm action-toolbar-btn"
+                                  to={commandLink}
+                                  state={prefill ? { prefill } : null}
+                                  onClick={(event) => event.stopPropagation()}
+                                >
+                                  <IconTerminal2 size={14} />
+                                  <span>
+                                    {prefill
+                                      ? "Open in Command Center"
+                                      : "Send command"}
+                                  </span>
+                                </Link>
+                              )}
                             </div>
                           </div>
 

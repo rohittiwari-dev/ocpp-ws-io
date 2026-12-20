@@ -132,7 +132,7 @@ const server = new OCPPServer({
 
 If you prefer to let `ocpp-ws-io` handle the logger initialization (and middleware enrichment) but want to siphon the formatted log items to an external observability platform (like Datadog, Sentry, an external file, or a custom UI), you can provide a custom `handler` callback.
 
-This `handler` will receive the fully resolved `LogEntry` directly from the internal `voltlog-io` pipeline!
+The `handler` receives each record as a `LogEntry`, exported from `ocpp-ws-io` and `ocpp-ws-io/browser`: `id`, `level`, `levelName`, `message`, `timestamp`, `meta`, and, when present, `context`, `correlationId` and `error`.
 
 ```typescript
 const server = new OCPPServer({

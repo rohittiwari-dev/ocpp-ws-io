@@ -1,5 +1,4 @@
 /** Sessions, as held, filled and stored. */
-import type { JsonValue } from "./json.js";
 
 // ─── Session Data ────────────────────────────────────────────────
 
@@ -20,13 +19,14 @@ import type { JsonValue } from "./json.js";
  * }
  * ```
  *
- * Values are JSON, as the cluster adapter stores them; a key that is not
- * declared takes any JSON value. A key may hold `undefined` (one charger has
- * a value, another not), which JSON leaves out like an absent key, so a key
- * may be declared optional.
+ * A key may hold any SessionValue: JSON, a `Date` or `undefined`. The cluster
+ * adapter stores sessions as JSON, so a `Date` read on another node is its
+ * ISO string: declare such a key `string` when the session crosses nodes. A
+ * key may hold `undefined` (one charger has a value, another not), which JSON
+ * leaves out like an absent key, so a key may be declared optional.
  */
 export interface OCPPSession {
-  [key: string]: JsonValue | undefined;
+  [key: string]: SessionValue;
 }
 /**
  * A session as it is held and filled: the keys declared on OCPPSession (or

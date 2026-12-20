@@ -22,6 +22,73 @@ export type KnownProtocol<P extends AnyOCPPProtocol> = string extends P
   ? OCPPProtocol
   : Extract<P, OCPPProtocol>;
 /**
+ * The protocols among P without types: listed names not in `OCPPMethodMap`,
+ * such as `"vendor-x"` before `ocpp generate` adds its types. Their actions
+ * are sent and handled by name, as ocpp-rpc takes them:
+ * `call("vendor-x", "VendorPing", params)`. A plain `string` has none: it
+ * stands for the typed versions.
+ */
+export type UntypedProtocol<P extends AnyOCPPProtocol> = string extends P
+  ? never
+  : Exclude<P, OCPPProtocol>;
+/**
+ * Any action name, with the OCPP actions suggested: an editor lists the names,
+ * and a vendor action such as `"VendorPing"` fits too (OP2).
+ * @internal
+ */
+export type HintedActionName = AllMethodNames<OCPPProtocol> | (string & {});
+/**
+ * The action names a version-named overload for unchecked actions takes on
+ * version V of P: any name when V has no types (`call("vendor-x",
+ * "VendorPing", params)`), with the OCPP actions suggested, otherwise
+ * `unchecked("X")`.
+ */
+export type VersionActionName<
+  P extends AnyOCPPProtocol,
+  V extends AnyOCPPProtocol,
+> = UncheckedAction | (V extends UntypedProtocol<P> ? HintedActionName : never);
+/**
+ * The action name the overloads for unchecked actions take without a
+ * version. Any name when no protocol of P has types (only names such as
+ * `"vendor-x"`, or `protocols: []`, which negotiates none), as in ocpp-rpc,
+ * with the OCPP actions suggested. Otherwise `unchecked("X")`, so a misspelt
+ * action of a typed version stays a type error.
+ */
+export type UncheckedName<P extends AnyOCPPProtocol> = [P] extends [never]
+  ? HintedActionName
+  : string extends P
+    ? UncheckedAction
+    : [Extract<P, OCPPProtocol>] extends [never]
+      ? HintedActionName
+      : UncheckedAction;
+/**
+ * The action names a handler takes by name, with the OCPP actions suggested,
+ * where no protocol of P has types; none on a typed client, whose actions not
+ * in the types need `unchecked()` (OP2).
+ * @internal
+ */
+export type FreeActionName<P extends AnyOCPPProtocol> =
+  UncheckedName<P> extends UncheckedAction ? never : HintedActionName;
+/** The OCPP request of action M in every version, or never when M is not one. */
+type OCPPRequestNamed<M> =
+  M extends AllMethodNames<OCPPProtocol>
+    ? AcrossVersions<RequestOf<OCPPProtocol, M>>
+    : never;
+/**
+ * `ctx.params` of a handler registered by name where no protocol has types:
+ * the OCPP request when M names an OCPP action, so an editor suggests its
+ * fields, or any JSON object (OP2).
+ * @internal
+ */
+export type UntypedRequest<M> = OCPPRequestNamed<M> | JsonObject;
+/**
+ * The params of a call by name where no protocol has types: the OCPP request
+ * when M names an OCPP action, so an editor suggests its fields, or any
+ * object, which is still accepted (OP2).
+ * @internal
+ */
+export type UntypedParams<M> = OCPPRequestNamed<M> | object;
+/**
  * `ctx.protocol` in a handler registered without a version, on a client or
  * route for P: one of P's protocols, or any string when P is untyped.
  * @internal
@@ -52,7 +119,7 @@ export type StrictModeMethod<P extends AnyOCPPProtocol = AnyOCPPProtocol> =
  * declared action.
  */
 export type StrictModeMethodsFor<P extends AnyOCPPProtocol> = {
-  strictModeMethods?: readonly Configured<StrictModeMethod<P>>[];
+  strictModeMethods?: readonly Configured<StrictModeMethod<P>>[] | undefined;
 };
 // ─── Connection State ────────────────────────────────────────────
 
@@ -160,9 +227,11 @@ export type UniqueProtocols<
  * listed twice can be reported.
  */
 export type WithUniqueProtocols<O, P extends AnyOCPPProtocol, L> = O & {
-  protocols?: L &
-    readonly P[] &
-    (L extends readonly unknown[] ? UniqueProtocols<L> : unknown);
+  protocols?:
+    | (L &
+        readonly P[] &
+        (L extends readonly unknown[] ? UniqueProtocols<L> : unknown))
+    | undefined;
 };
 // Payload types by indexed access. While TypeScript infers a call, the action
 // is still open, and resolving the conditional OCPPRequestType and
@@ -190,6 +259,44 @@ export type RequestOf<
 > = V extends keyof OCPPMethodMap
   ? MethodEntry<V, M>["request" & keyof MethodEntry<V, M>]
   : never;
+/** Every named key of every member of U; index signatures add none. */
+type KeysOfAll<U> = U extends object
+  ? keyof U extends infer K
+    ? K extends string
+      ? string extends K
+        ? never
+        : K
+      : never
+    : never
+  : never;
+/**
+ * T with the keys only other members of All have, as optional `never`. A
+ * member that already has every key is returned unchanged.
+ * @internal
+ */
+export type WithKeysOf<T, All> = T extends object
+  ? [Exclude<KeysOfAll<All>, keyof T>] extends [never]
+    ? T
+    : T & NotInThisVersion<Exclude<KeysOfAll<All>, keyof T>>
+  : T;
+/**
+ * Fields other OCPP versions define for this payload and this version never
+ * has: optional `never`, so they read as `undefined`. Named so that an
+ * editor's hover shows this name instead of every key (UX1a).
+ * @internal
+ */
+export type NotInThisVersion<K extends string> = { [P in K]?: never };
+/**
+ * A payload that can be any of several versions' (UX1). An editor suggests
+ * only the fields every member of a union has, and versions often share none
+ * (BootNotification in 1.6 and 2.0.1), so `ctx.params.` listed nothing. Each
+ * member here also has the others' fields as optional `never`: every field is
+ * suggested, one from another version reads as `undefined`, and checking
+ * `protocol` still narrows to the version's own type. One version's payload
+ * is returned unchanged.
+ * @internal
+ */
+export type AcrossVersions<U> = WithKeysOf<U, U>;
 type SendEntry<
   V extends keyof OCPPSendMethodMap,
   M,

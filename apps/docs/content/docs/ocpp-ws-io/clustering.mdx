@@ -73,6 +73,17 @@ When you use `server.safeSendToClient()`, the adapter:
 await server.safeSendToClient("CP001", "ocpp1.6", "Reset", { type: "Hard" });
 ```
 
+### Closing a connection on any node (`disconnectClient`)
+
+`server.disconnectClient(identity, options?)` closes a charger's connection wherever it is. The node that holds it closes it with the `code` and `reason` given and answers when the socket is closed. The call resolves `true`, or `false` when no node holds the charger. Every node needs ocpp-ws-io 3.2.1 or later. See the [API reference](/docs/ocpp-ws-io/api-reference#disconnectclientidentity-options).
+
+```typescript
+// Works from ANY node in the cluster
+await server.disconnectClient("CP001", { reason: "Maintenance", awaitPending: false, timeoutMs: 5000 });
+```
+
+`server.adapter` returns the adapter passed to `setAdapter()`, so code that needs it, such as the board's cluster view, can read it from the server.
+
 ### Reliability & Rehydration
 
 A node reads its stream from the newest entry there when it subscribes. An adapter swapped in with `setAdapter()` therefore never handles an entry the previous one already read. Each server process picks a new node ID when it starts, so a restarted node reads a new, empty stream. Entries left in the old stream are not read by any node, and the key expires `streamTtlSeconds` after the last write. There are no consumer groups.
@@ -81,11 +92,13 @@ Furthermore, if the Redis connection itself experiences a temporary blackout, th
 
 ### Configuration Options
 
+The clients are ioredis `Redis` instances (v5 or v6) or node-redis clients (v4 or v5) on the default RESP2 protocol. A node-redis client created with `RESP: 3` is not supported: node-redis 5 returns stream replies such as `XREAD` unparsed under RESP3, and the adapter reads the RESP2 shapes. For Redis Cluster, use [`ClusterDriver`](#redis-cluster-mode). `RedisLikeClient` lists the commands the adapter sends, so a client object you build yourself, such as a wrapper or a test double, must have them all: `set`, `get`, `del`, `expire`, `eval`, the stream commands and `pipeline()` (ioredis) or `multi()` (node-redis). `IoRedisClient` and `NodeRedisCommands` name the two shapes.
+
 | Option               | Type       | Description                                                        |
 | :------------------- | :--------- | :----------------------------------------------------------------- |
-| `pubClient`          | `Redis`    | Used for publishing and setting keys.                              |
-| `subClient`          | `Redis`    | Used for Pub/Sub subscriptions.                                    |
-| `blockingClient`     | `Redis`    | (Optional) Dedicated for `XREAD`.                                  |
+| `pubClient`          | `RedisLikeClient` | Used for publishing and setting keys.                       |
+| `subClient`          | `RedisLikeClient` | Used for Pub/Sub subscriptions.                             |
+| `blockingClient`     | `RedisLikeClient` | (Optional) Dedicated for `XREAD`.                           |
 | `prefix`             | `string`   | Key prefix (default: `ocpp-ws-io:`).                               |
 | `streamMaxLen`       | `number`   | Entries kept per node stream (default: `1000`). Older entries are trimmed, read or not. |
 | `streamTtlSeconds`   | `number`   | TTL for ephemeral stream keys (default: `300`).                    |

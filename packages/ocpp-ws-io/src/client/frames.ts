@@ -103,18 +103,38 @@ export function messageIdError(
     }
     return valid ? undefined : createRPCError(code, "Message ID rejected");
   }
-  const strict =
-    rules.strictMode &&
-    (!rules.strictProtocols ||
-      rules.strictProtocols.includes(rules.protocol ?? ""));
   const length = Array.from(messageId).length;
-  if (strict && length > MAX_MESSAGE_ID_LENGTH) {
+  if (strictCovers(rules) && length > MAX_MESSAGE_ID_LENGTH) {
     return createRPCError(
       code,
       `Message ID is ${length} characters; the maximum is ${MAX_MESSAGE_ID_LENGTH}`,
     );
   }
   return undefined;
+}
+
+/** Whether strict mode covers the negotiated protocol. */
+function strictCovers(rules: MessageIdRules): boolean {
+  return Boolean(
+    rules.strictMode &&
+      (!rules.strictProtocols ||
+        rules.strictProtocols.includes(rules.protocol ?? "")),
+  );
+}
+
+/**
+ * Why an outgoing CALL or SEND may not use this message ID, if it may not.
+ * Strict mode holds the IDs we send to the limit it holds a peer's to
+ * (SM-5b): an `idGenerator` or `idempotencyKey` longer than 36 characters
+ * went out, and a strict peer refuses it.
+ */
+export function outgoingMessageIdError(
+  rules: MessageIdRules,
+  messageId: string,
+): string | undefined {
+  const length = Array.from(messageId).length;
+  if (!strictCovers(rules) || length <= MAX_MESSAGE_ID_LENGTH) return undefined;
+  return `Message ID "${messageId}" is ${length} characters; strict mode allows at most ${MAX_MESSAGE_ID_LENGTH} (OCPP-J 4.1.4)`;
 }
 
 /** ErrorDescription is string[255] on 2.0.1 and 2.1 (Table 7); 1.6 sets no limit. */

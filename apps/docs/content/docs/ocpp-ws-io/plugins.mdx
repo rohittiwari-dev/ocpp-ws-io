@@ -139,6 +139,18 @@ Every plugin implements the `OCPPPlugin` interface. The system provides 22 lifec
 
 ---
 
+## Loggers
+
+Every plugin with a `logger` option takes `console`, a pino or voltlog-io logger, or the server's own `server.log`. The option is typed `PluginLogger`: `debug`, `info`, `warn` and `error`, each optional and called with a message and its details. `sessionLogPlugin` needs `info` and `warn`.
+
+```typescript
+import { OCPPServer } from 'ocpp-ws-io';
+import { circuitBreakerPlugin } from 'ocpp-ws-io/plugins';
+
+const server = new OCPPServer({ protocols: ['ocpp1.6'] });
+server.plugin(circuitBreakerPlugin({ logger: server.log }));
+```
+
 ## Plugin Initialization & Validation
 
 `ocpp-ws-io` enforces strict validation checks when plugins are initialized to prevent silent failures and ensure system resilience:
@@ -417,6 +429,24 @@ if (isQueuedOffline(res)) {
 
 A queued command acts on whatever the connector is doing when it arrives, not on the situation that prompted it. A `RemoteStartTransaction` delivered an hour late can start a charge for the wrong driver. Keep `maxQueueAgeMs` short, and use `replayable` to choose which actions may be sent late.
 
+#### Read and remove queued commands
+
+`readReplayQueue(redis, identity, options?)` lists the commands queued for a charger, oldest first, which is the order they will be sent in. `removeReplayCommand(redis, identity, messageId, options?)` removes one, so it is never sent. Both read the queue the plugin writes, so pass the plugin's `prefix` when you changed it. The client needs `lrange` and `lrem` (`ReplayQueueRedis`). ioredis and node-redis have both.
+
+```typescript
+import { readReplayQueue, removeReplayCommand } from "ocpp-ws-io/plugins";
+
+const queue = await readReplayQueue(redis, "CP-001", { limit: 100 });
+// [{ messageId, method, params, attempts, queuedAt }]
+const stale = queue.find((command) => command.method === "UnlockConnector");
+if (stale) await removeReplayCommand(redis, "CP-001", stale.messageId);
+```
+
+- `attempts` counts the replays of the command that have failed.
+- `queuedAt` is in milliseconds since the epoch, or `null` for an entry queued before the plugin stamped the time.
+- `readReplayQueue` reads at most `limit` entries (1000 by default) and leaves out an entry it cannot read.
+- `removeReplayCommand` resolves `false` when the command is no longer queued: it was sent, discarded or removed already.
+
 ---
 
 ## Level 2: Lifecycle Controller Plugins
@@ -548,7 +578,7 @@ Logs connect/disconnect events with identity, IP, protocol, and connection durat
 
 | Option | Type | Default | Description |
 | :--- | :--- | :--- | :--- |
-| `logger` | `{ info, warn }` | `console` | Custom logger instance. |
+| `logger` | `SessionLogLogger` | `console` | A logger with `info` and `warn`: `console`, pino, voltlog-io or `server.log`. |
 | `logLevel` | `"minimal" \| "standard" \| "verbose"` | `"standard"` | Verbosity level. |
 
 ```typescript

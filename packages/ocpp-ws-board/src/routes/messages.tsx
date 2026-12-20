@@ -20,6 +20,7 @@ import {
 } from "@tabler/icons-react";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { MessageCompare } from "@/components/message-compare";
 import { TrafficTable } from "@/components/traffic-table";
 import {
   Select,
@@ -29,7 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -39,8 +40,11 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { useCanOperate } from "@/lib/auth";
+import { prefillFromMessage } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
 import { useSSE } from "@/lib/sse";
+import { MESSAGE_COLUMNS } from "@/lib/tabular";
 import type { CorrelatedExchange, StoredMessage } from "@/types";
 
 type ViewMode = "all" | "exchanges" | "errors" | "chargers";
@@ -103,6 +107,7 @@ const LATENCY_OPTIONS: Record<string, string> = {
 
 export default function MessagesPage() {
   const [query, setQuery] = useSearchParams();
+  const canOperate = useCanOperate();
   const [paused, setPaused] = useState(false);
   const [activeView, setActiveView] = useState<ViewMode>(
     (query.get("view") as ViewMode) || "all",
@@ -118,6 +123,17 @@ export default function MessagesPage() {
     null,
   );
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [compare, setCompare] = useState<StoredMessage[]>([]);
+  const compareIds = useMemo(
+    () => new Set(compare.map((message) => message.id)),
+    [compare],
+  );
+  const toggleCompare = (message: StoredMessage) =>
+    setCompare((current) =>
+      current.some((picked) => picked.id === message.id)
+        ? current.filter((picked) => picked.id !== message.id)
+        : [...current, message].slice(-2),
+    );
 
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(6);
@@ -146,6 +162,13 @@ export default function MessagesPage() {
     }
     return Array.from(set).sort();
   }, [allMessages]);
+  const actionItems = useMemo(
+    () => ({
+      all: "All actions",
+      ...Object.fromEntries(actionOptions.map((act) => [act, act])),
+    }),
+    [actionOptions],
+  );
 
   // Apply filters
   const filteredMessages = useMemo(() => {
@@ -412,7 +435,7 @@ export default function MessagesPage() {
     <>
       <PageHeading
         title="Message traffic"
-        description="Follow every frame. Correlate RPC exchanges. Isolate protocol exceptions."
+        description="Every OCPP frame sent and received, newest first."
       >
         <Status tone={paused ? "yellow" : live.connected ? "mint" : "rose"}>
           <span
@@ -441,7 +464,11 @@ export default function MessagesPage() {
           )}
         </button>
         <Refresh onClick={resource.refresh} />
-        <Export data={filteredMessages} name="messages" />
+        <ExportRows
+          rows={filteredMessages}
+          name="messages"
+          columns={MESSAGE_COLUMNS}
+        />
       </PageHeading>
 
       <Feedback {...resource} retry={resource.refresh} />
@@ -454,14 +481,14 @@ export default function MessagesPage() {
         </div>
         <div className="messages-summary-item">
           <span className="summary-label">Inbound (IN)</span>
-          <strong className="summary-val text-blue">
+          <strong className="summary-val">
             <IconArrowDownLeft size={14} className="inline mr-1" />
             {stats.inbound}
           </strong>
         </div>
         <div className="messages-summary-item">
           <span className="summary-label">Outbound (OUT)</span>
-          <strong className="summary-val text-teal">
+          <strong className="summary-val">
             <IconArrowUpRight size={14} className="inline mr-1" />
             {stats.outbound}
           </strong>
@@ -469,7 +496,9 @@ export default function MessagesPage() {
         <div className="messages-summary-item">
           <span className="summary-label">Error frames</span>
           <strong
-            className={`summary-val ${stats.errorCount > 0 ? "text-rose" : "text-mint"}`}
+            className={
+              stats.errorCount > 0 ? "summary-val text-rose" : "summary-val"
+            }
           >
             {stats.errorCount} ({stats.errorRate}%)
           </strong>
@@ -639,6 +668,7 @@ export default function MessagesPage() {
 
           {/* Direction Filter */}
           <Select
+            items={DIRECTION_OPTIONS}
             value={direction || "all"}
             onValueChange={(val) => {
               setDirection(val === "all" ? "" : (val ?? ""));
@@ -649,7 +679,7 @@ export default function MessagesPage() {
               className="w-36 text-xs"
               aria-label="Message direction"
             >
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(DIRECTION_OPTIONS).map(([k, label]) => (
@@ -662,6 +692,7 @@ export default function MessagesPage() {
 
           {/* Message Type Filter */}
           <Select
+            items={MESSAGE_TYPE_OPTIONS}
             value={type || "all"}
             onValueChange={(val) => {
               setType(val === "all" ? "" : (val ?? ""));
@@ -669,7 +700,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-34 text-xs" aria-label="Message type">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(MESSAGE_TYPE_OPTIONS).map(([k, label]) => (
@@ -682,6 +713,7 @@ export default function MessagesPage() {
 
           {/* Protocol Filter */}
           <Select
+            items={PROTOCOL_OPTIONS}
             value={protocol || "all"}
             onValueChange={(val) => {
               setProtocol(val === "all" ? "" : (val ?? ""));
@@ -689,7 +721,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-34 text-xs" aria-label="OCPP protocol">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(PROTOCOL_OPTIONS).map(([k, label]) => (
@@ -702,6 +734,7 @@ export default function MessagesPage() {
 
           {/* Action Filter */}
           <Select
+            items={actionItems}
             value={action || "all"}
             onValueChange={(val) => {
               setAction(val === "all" ? "" : (val ?? ""));
@@ -709,7 +742,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-42 text-xs" aria-label="OCPP action">
-              <SelectValue placeholder="All actions" className={"capitalize"} />
+              <SelectValue placeholder="All actions" />
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All actions</SelectItem>
@@ -723,6 +756,7 @@ export default function MessagesPage() {
 
           {/* Latency Threshold Filter */}
           <Select
+            items={LATENCY_OPTIONS}
             value={latencyMin || "all"}
             onValueChange={(val) => {
               setLatencyMin(val === "all" ? "" : (val ?? ""));
@@ -730,7 +764,7 @@ export default function MessagesPage() {
             }}
           >
             <SelectTrigger className="w-32 text-xs" aria-label="Latency filter">
-              <SelectValue className={"capitalize"} />
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
               {Object.entries(LATENCY_OPTIONS).map(([k, label]) => (
@@ -800,7 +834,20 @@ export default function MessagesPage() {
       {/* ── View 1: All Traffic Table ────────────────────────────── */}
       {activeView === "all" && (
         <>
-          <TrafficTable messages={pagedMessages} />
+          <MessageCompare
+            messages={compare}
+            onRemove={(id) =>
+              setCompare((current) =>
+                current.filter((message) => message.id !== id),
+              )
+            }
+            onClear={() => setCompare([])}
+          />
+          <TrafficTable
+            messages={pagedMessages}
+            compareIds={compareIds}
+            onToggleCompare={toggleCompare}
+          />
           <Pagination
             page={currentPage}
             count={filteredMessages.length}
@@ -817,6 +864,9 @@ export default function MessagesPage() {
           {pagedExchanges.map((exchange) => {
             const key = `${exchange.identity}-${exchange.messageId}`;
             const isExpanded = expandedExchangeKey === key;
+            const prefill = exchange.request
+              ? prefillFromMessage(exchange.request)
+              : null;
 
             return (
               <div
@@ -917,8 +967,7 @@ export default function MessagesPage() {
                             >
                               {copiedKey === `${key}-req` ? (
                                 <>
-                                  <IconCheck size={12} className="text-mint" />{" "}
-                                  Copied
+                                  <IconCheck size={12} /> Copied
                                 </>
                               ) : (
                                 <>
@@ -971,8 +1020,7 @@ export default function MessagesPage() {
                             >
                               {copiedKey === `${key}-res` ? (
                                 <>
-                                  <IconCheck size={12} className="text-mint" />{" "}
-                                  Copied
+                                  <IconCheck size={12} /> Copied
                                 </>
                               ) : (
                                 <>
@@ -997,12 +1045,16 @@ export default function MessagesPage() {
                     </div>
 
                     <div className="exchange-card-footer">
-                      <Link
-                        to={`/commands?target=${encodeURIComponent(exchange.identity)}`}
-                        className="button secondary sm"
-                      >
-                        <IconTerminal2 size={13} /> Re-run action in composer
-                      </Link>
+                      {canOperate && (
+                        <Link
+                          to={`/commands?identity=${encodeURIComponent(exchange.identity)}`}
+                          state={prefill ? { prefill } : null}
+                          className="button secondary sm"
+                        >
+                          <IconTerminal2 size={13} />{" "}
+                          {prefill ? "Open in Command Center" : "Send command"}
+                        </Link>
+                      )}
                       <button
                         type="button"
                         className="button secondary sm"
@@ -1010,8 +1062,7 @@ export default function MessagesPage() {
                       >
                         {copiedKey === key ? (
                           <>
-                            <IconCheck size={12} className="text-mint" /> Copied
-                            Full Exchange
+                            <IconCheck size={12} /> Copied Full Exchange
                           </>
                         ) : (
                           <>
@@ -1076,7 +1127,7 @@ export default function MessagesPage() {
                       <td>
                         <Link
                           to={`/connection/view/${encodeURIComponent(msg.identity)}`}
-                          className="font-mono text-xs font-semibold"
+                          className="font-semibold"
                         >
                           {msg.identity}
                         </Link>
@@ -1149,10 +1200,10 @@ export default function MessagesPage() {
               <div key={item.identity} className="charger-activity-card">
                 <div className="charger-activity-card-header">
                   <div className="flex items-center gap-2">
-                    <IconPlug size={16} className="text-mint" />
+                    <IconPlug size={16} />
                     <Link
                       to={`/connection/view/${encodeURIComponent(item.identity)}`}
-                      className="font-mono text-sm font-semibold hover:underline"
+                      className="text-sm font-semibold hover:underline"
                     >
                       {item.identity}
                     </Link>
@@ -1167,20 +1218,18 @@ export default function MessagesPage() {
                   </div>
                   <div className="charger-metric-box">
                     <span className="metric-label">Inbound (IN)</span>
-                    <strong className="metric-num text-blue">
-                      {item.inbound}
-                    </strong>
+                    <strong className="metric-num">{item.inbound}</strong>
                   </div>
                   <div className="charger-metric-box">
                     <span className="metric-label">Outbound (OUT)</span>
-                    <strong className="metric-num text-teal">
-                      {item.outbound}
-                    </strong>
+                    <strong className="metric-num">{item.outbound}</strong>
                   </div>
                   <div className="charger-metric-box">
                     <span className="metric-label">Errors</span>
                     <strong
-                      className={`metric-num ${item.errors > 0 ? "text-rose" : "text-mint"}`}
+                      className={
+                        item.errors > 0 ? "metric-num text-rose" : "metric-num"
+                      }
                     >
                       {item.errors}
                     </strong>

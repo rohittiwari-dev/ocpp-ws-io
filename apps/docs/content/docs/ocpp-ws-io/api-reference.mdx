@@ -37,7 +37,7 @@ A typed client still fits a variable or list typed as plain `OCPPClient`, which 
 | `stableConnectionMs`        | `number`                           | `10000`    | How long (ms) a connection must stay up before a later drop starts a new reconnect count. A whole number, 0 or more |
 | `outboundBufferMax`         | `number`                           | `1000`     | Most frames held while not connected, sent once connected. Past it the oldest is dropped and its call rejects with `Outbound buffer full`. A whole number, 1 or more |
 | `pingIntervalMs`            | `number`                           | `30000`    | Includes ±25% randomized jitter                                                                                                                                                                                  |
-| `strictMode`                | `boolean \| string[]`              | `false`    | Schema validation, off by default. Set `true` (or a list of protocols) for full payload validation (2.0.1 / 2.1 §4.1.7). The OCA schemas allow no extra keys, so a vendor field fails; use `customData` on 2.0.1 and 2.1, or `DataTransfer`                                                                                          |
+| `strictMode`                | `boolean \| string[]`              | `false`    | Schema validation, off by default. Set `true` (or a list of protocols) for full payload validation (2.0.1 / 2.1 §4.1.7). The OCA schemas allow no extra keys, so a vendor field fails; use `customData` on 2.0.1 and 2.1, or `DataTransfer`. Needs `protocols`                                                                       |
 | `strictModeMethods`         | `string[]`                         | —          | Restrict validation to specific methods                                                                                                                                                                          |
 | `idGenerator`               | `() => string`                     | —          | Creates the message ID of each outgoing CALL and SEND. A per-call `idempotencyKey` wins; without either, a random UUID                                                                                           |
 | `idValidator`               | `(id: string) => boolean`          | —          | Checks each incoming CALL / SEND message ID, in any mode, in place of the built-in check (see Message IDs)                                                                                                       |
@@ -139,7 +139,7 @@ Make an RPC call. Throws a `TimeoutError` or protocol-level Error if the request
 const result = await client.call("ocpp1.6", "BootNotification", { ... }, { idempotencyKey: "unique-boot-123" });
 ```
 
-With `{ noReply: true }` (typed `NoReplyCallOptions`), the CALL is sent and `call()` resolves with `undefined` once it is written, without waiting for the answer. The peer still answers, as OCPP-J requires: the answer is recognised by its message ID and dropped quietly while it can still arrive (`timeoutMs`, default `callTimeoutMs`), then the ID is forgotten, so nothing piles up and nothing is logged as a stray response. Unlike a call you do not await, it frees the call queue once it is sent, so the next CALL can go out before this one is answered, which OCPP-J §4.1.1 does not allow: use it only with peers known to cope. `retries` cannot be combined with it. On OCPP 2.1, a message defined as unconfirmed (such as `NotifyPeriodicEventStream`) uses `send()` instead.
+With `{ noReply: true }` (typed `NoReplyCallOptions`), the CALL is sent and `call()` resolves with `undefined` once it is written, without waiting for the answer. The peer still answers, as OCPP-J requires: the answer is recognised by its message ID and dropped quietly while it can still arrive (`timeoutMs`, default `callTimeoutMs`), then the ID is forgotten, so nothing piles up and nothing is logged as a stray response. Unlike a call you do not await, it frees the call queue once it is sent, so the next CALL can go out before this one is answered, which OCPP-J §4.1.1 does not allow: use it only with peers known to cope. `retries` cannot be combined with it. With `strictMode`, the answer is not validated either, since no pending call is left to check it against; ocpp-rpc behaves the same. On OCPP 2.1, a message defined as unconfirmed (such as `NotifyPeriodicEventStream`) uses `send()` instead.
 
 ```typescript
 await client.call(
@@ -346,7 +346,7 @@ server.on('client', client => {
 | `sessionTtlMs`              | `number`                                               | `7200000`   | Garbage collection inactivity timeout                                                                                                                                                                                                                          |
 | `rateLimit`                 | `RateLimitOptions`                                     | —           | Token bucket socket & method limiter                                                                                                                                                                                                                           |
 | `healthEndpoint`            | `boolean \| HealthEndpointOptions`                     | `false`     | Expose HTTP `/health` and `/metrics`. Pass `true` for open access, or `{ auth }` to require bearer token or basic auth. Missing or empty credentials throw when the server is created. Without `auth`, `listen()` logs a warning when it starts serving them. When off, a server `listen()` creates answers any plain HTTP request with `426 Upgrade Required` and closes it |
-| `maxPayloadBytes`           | `number`                                               | `65536`     | Max WebSocket frame size in bytes. A larger frame closes the connection with 1009, before any parsing, and both sides' `close` events report 1009. OCPP sets no limit: a large `NotifyReport` or `GetConfiguration` answer can pass 64 KB. See [Payload size limit](/docs/ocpp-ws-io/security#payload-size-limit).                                                                                                                 |
+| `maxPayloadBytes`           | `number`                                               | `1048576`   | Max WebSocket frame size in bytes (1 MiB). A larger frame closes the connection with 1009, before any parsing, and both sides' `close` events report 1009. OCPP sets no limit: a large `NotifyReport` or `GetConfiguration` answer can pass 64 KB. See [Payload size limit](/docs/ocpp-ws-io/security#payload-size-limit).                                                                                                                 |
 | `wssOptions`                | `WsServerOptions`                                      | —           | Raw `ws` server options: `maxFragments`, `maxBufferedChunks`, `allowSynchronousEvents`, `skipUTF8Validation`, a `WebSocket` subclass, `closeTimeout` (see wssOptions below)                                                                                    |
 | `maxBadMessages`            | `number`                                               | `50`        | Close a connection on its Nth malformed message **in a row**. Every valid message resets the count and empty frames are ignored. Set `0` for zero tolerance, `Infinity` for no limit (logs a warning).                                                         |
 | `badMessageWindowMs`        | `number`                                               | —           | Also reset a run of bad messages once it is older than this many ms (a valid message always resets it). Example: `{ maxBadMessages: 10, badMessageWindowMs: 60_000 }` closes on the 10th bad message in a row within a minute.                                 |
@@ -528,6 +528,8 @@ server.cors({
 
 Listen for new connections.
 
+`on()`, `once()` and `off()` return the emitter type, not the server, so `server.on("client", …).listen(3000)` is a type error (TS2339) though it works at runtime. Call `listen()` on its own line. Returning the server type would make `OCPPServer<"ocpp1.6">` no longer assignable to `OCPPServer`. The same holds for clients.
+
 ```typescript
 server.on('client', client => {
 	// client is an OCPPServerClient (extends OCPPClient)
@@ -611,7 +613,7 @@ if (result !== undefined) {
 
 #### `sendBatch(identity, calls)`
 
-Sends several CALLs to one charger **without waiting for each answer**, for a faster warm-up after a reconnect. This pipelines on purpose and breaks OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out: use it only with chargers known to cope, as with `callConcurrency` above 1. Results come back in the order of `calls`; a call that failed gives `undefined`. In a cluster, a charger connected to another node gets each call through `sendToClient()` instead.
+Sends several CALLs to one charger **without waiting for each answer**, for a faster warm-up after a reconnect. This pipelines on purpose and breaks OCPP-J §4.1.1 (Synchronicity): a new CALL waits until the previous one is answered or has timed out: use it only with chargers known to cope, as with `callConcurrency` above 1. Results come back in the order of `calls`, each typed by its own call's action; a call that failed gives `undefined`. Below, `config` is a `GetConfiguration` answer and `trigger` a `TriggerMessage` answer. In a cluster, a charger connected to another node gets each call through `sendToClient()` instead.
 
 ```typescript
 const [config, , trigger] = await server.sendBatch('CP-101', [
@@ -653,6 +655,25 @@ It resolves with a `BroadcastBatchResult` that puts each identity in one list:
 
 Each adapter step (the presence lookup, then the publish) waits at most `options.timeoutMs`, or `callTimeoutMs` without it. A step that fails or runs over puts the identities it was for under `failed`, with its error, and the promise still resolves: the chargers on this node already have the call, and the result says so. `broadcast()` waits as long for its publish, then resolves with `remotePublished: false`, and `publish()` rejects with a `TimeoutError`.
 
+#### `disconnectClient(identity, options?)`
+
+Closes a charger's connection, on this node or, with an adapter, on the node that holds it. `options` takes `code`, `reason`, `awaitPending`, `force` and `timeoutMs`, which mean what they mean for `close()`.
+
+```typescript
+const closed = await server.disconnectClient('CP-001', {
+	code: 4001,
+	reason: 'Maintenance',
+	awaitPending: false,
+	timeoutMs: 5000,
+});
+// true: a connection was closed. false: no node holds one.
+```
+
+- It resolves `true` once the connection is closed, and `false` when no node holds one.
+- The node that holds the charger closes it. The call rejects with a `TimeoutError` when that node does not answer within `options.timeoutMs` (else `callTimeoutMs`) plus `remoteCallGraceMs`, and with that node's error when the close fails there. `close()` rejects a call still waiting.
+- `force: true` drops the socket without a close frame, so the charger sees 1006 and never gets `code` or `reason`. To send them and still bound the wait, pass `awaitPending: false` with `timeoutMs`.
+- Every node needs ocpp-ws-io 3.2.1 or later. An older node that holds the charger answers that it is not found, and the call rejects.
+
 #### `stats()`
 
 Returns instantaneous observability metrics about the server's local node status. This is deeply integrated with standard Node.js internals to supply immediate health checks for Prometheus and Loki collection.
@@ -688,6 +709,10 @@ The server's logger: the one `logging` configures, with `component: "OCPPServer"
 ```typescript
 server.log.warn('Unrecognized protocol attempted', { requested: 'ocpp1.5' });
 ```
+
+#### `adapter`
+
+The adapter given to `setAdapter()`, or `null` before it and after `close()`, which detaches it. Read-only: change it with `setAdapter()`.
 
 ## Protocol Constants
 
@@ -759,6 +784,7 @@ A message ID is a string of at most 36 characters, unique for the sender across 
 |                                         | Behaviour                                                                                                                                                                                  |
 | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Outgoing CALL / SEND                    | The per-call `idempotencyKey` if given, else `idGenerator` if set, else a random UUID (36 characters). A call rejects before sending if the ID is empty or already used by a pending call. |
+| Outgoing CALL / SEND, `strictMode` on   | An ID over 36 characters, from `idGenerator` or `idempotencyKey`, rejects with a `TypeError` before it is sent, as a strict peer would refuse it. |
 | Incoming CALL / SEND, `idValidator` set | `idValidator` decides, with or without `strictMode`. Returning `false` or throwing rejects the ID.                                                                                         |
 | Incoming CALL / SEND, `strictMode` on   | IDs over 36 characters are rejected.                                                                                                                                                       |
 | Incoming CALL / SEND, otherwise         | Any string is accepted.                                                                                                                                                                    |

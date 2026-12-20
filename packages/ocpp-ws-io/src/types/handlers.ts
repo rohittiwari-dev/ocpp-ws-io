@@ -4,12 +4,14 @@ import type { CallOptions } from "./calls.js";
 import type { HandlerResult } from "./exact-keys.js";
 import type { JsonObject } from "./json.js";
 import type {
+  AcrossVersions,
   AnyOCPPProtocol,
   KnownProtocol,
   OCPPProtocol,
   RequestOf,
   ResponseOf,
   SendRequestOf,
+  WithKeysOf,
 } from "./protocol.js";
 
 // ─── Handler Types ───────────────────────────────────────────────
@@ -57,9 +59,10 @@ export type CallHandler<TParams = unknown, TResult = unknown> = (
 export type HandlerContextOf<
   V extends OCPPProtocol,
   M extends string,
-> = V extends OCPPProtocol
+> = HandlerContextIn<V, M, RequestOf<V, M>>;
+type HandlerContextIn<V, M extends string, All> = V extends OCPPProtocol
   ? M extends AllMethodNames<V>
-    ? HandlerContext<RequestOf<V, M>, M, V>
+    ? HandlerContext<WithKeysOf<RequestOf<V, M>, All>, M, V>
     : never
   : never;
 /**
@@ -67,27 +70,33 @@ export type HandlerContextOf<
  * for P: one context per version of P that defines M, so checking
  * `protocol` narrows `params`. A protocol of P that has no types keeps the
  * requests of all of P's versions; a protocol list known only at runtime gives
- * one context with `protocol: string | undefined`.
+ * one context with `protocol: string | undefined`. Each `params` also has
+ * the fields only the other versions have, as optional `never`, so an
+ * editor suggests them all (UX1).
  * @internal
  */
 export type AnyVersionContext<
   P extends AnyOCPPProtocol,
   M extends string,
 > = string extends P
-  ? HandlerContext<RequestOf<KnownProtocol<P>, M>, M, string | undefined>
+  ? HandlerContext<
+      AcrossVersions<RequestOf<KnownProtocol<P>, M>>,
+      M,
+      string | undefined
+    >
   :
-      | PerVersionContext<KnownProtocol<P>, M>
+      | PerVersionContext<KnownProtocol<P>, M, RequestOf<KnownProtocol<P>, M>>
       | UntypedProtocolContext<Exclude<P, OCPPProtocol>, P, M>;
 type UntypedProtocolContext<
   U,
   P extends AnyOCPPProtocol,
   M extends string,
 > = U extends string
-  ? HandlerContext<RequestOf<KnownProtocol<P>, M>, M, U>
+  ? HandlerContext<AcrossVersions<RequestOf<KnownProtocol<P>, M>>, M, U>
   : never;
-type PerVersionContext<V, M extends string> = V extends OCPPProtocol
+type PerVersionContext<V, M extends string, All> = V extends OCPPProtocol
   ? `${M}` extends AllMethodNames<V>
-    ? HandlerContext<RequestOf<V, M>, M, V>
+    ? HandlerContext<WithKeysOf<RequestOf<V, M>, All>, M, V>
     : never
   : never;
 /**
@@ -114,12 +123,18 @@ export type SendHandlerOf<
 /**
  * A handler for every action without one of its own. It gets the payload as
  * a JSON object and answers with an object, sent as JSON. `undefined` or
- * `null` is sent as `{}`; `NOREPLY` sends nothing.
+ * `null` is sent as `{}`; `NOREPLY` sends nothing. `context.protocol` is
+ * one of the connection's protocols P.
  */
-export type WildcardHandler = (
-  context: HandlerContext<JsonObject>,
-  // biome-ignore lint/suspicious/noConfusingVoidType: a declared handler that returns nothing is typed void
-) => HandlerResult<object | null | undefined | void>;
+export type WildcardHandler<P extends AnyOCPPProtocol = AnyOCPPProtocol> = {
+  // A method, so a handler for the client's protocols P can be kept where a
+  // handler for any protocol is (strictFunctionTypes leaves methods
+  // bivariant). One for protocols the client does not use is still refused.
+  handler(
+    context: HandlerContext<JsonObject, string, P | undefined>,
+    // biome-ignore lint/suspicious/noConfusingVoidType: a declared handler that returns nothing is typed void
+  ): HandlerResult<object | null | undefined | void>;
+}["handler"];
 /**
  * `handle()`'s arguments as its implementation reads them, whichever overload
  * was called: a wildcard handler, an action and its handler, or a version, an
@@ -167,12 +182,3 @@ export type VersionNamedSendArgs = [
  * @internal
  */
 export type SendToClientArgs = PlainSendArgs | VersionNamedSendArgs;
-/**
- * A server's `sendToClient()` and `safeSendToClient()` by their
- * implementation's arguments, for a framework binding that passes its own on.
- * @internal
- */
-export interface SendsToClientByArgs {
-  sendToClient(...args: SendToClientArgs): Promise<unknown>;
-  safeSendToClient(...args: SendToClientArgs): Promise<unknown>;
-}

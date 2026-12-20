@@ -9,6 +9,7 @@
     "moduleResolution": "Bundler",
     "types": [],
     "strict": true,
+    "exactOptionalPropertyTypes": true,
     "noEmit": true,
     "declaration": true,
     "skipLibCheck": false

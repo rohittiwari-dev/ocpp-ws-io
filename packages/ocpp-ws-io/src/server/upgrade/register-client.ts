@@ -111,6 +111,7 @@ export function registerClient<P extends AnyOCPPProtocol>(
     identity,
     matchedRouterConfig,
     server.options,
+    selectedProtocol as P | undefined,
   );
 
   // An auth callback may namespace the identity (multi-tenant servers where

@@ -24,6 +24,7 @@ import {
 import {
   assertWholeNumber,
   STABLE_CONNECTION_MS,
+  type WithoutUndefined,
   withoutUndefined,
 } from "../core/options.js";
 import { assertUniqueProtocols, supportsSend } from "../core/protocol-list.js";
@@ -45,11 +46,17 @@ import type { HandleArgs } from "../types/handlers.js";
 import type { JsonObject, JsonValue } from "../types/json.js";
 import type { MiddlewareContext, WireCall } from "../types/middleware.js";
 import type {
+  AcrossVersions,
+  FreeActionName,
   RequestOf,
   ResponseOf,
   SendRequestOf,
   UncheckedAction,
   UncheckedHandler,
+  UncheckedName,
+  UntypedParams,
+  UntypedRequest,
+  VersionActionName,
   WithUniqueProtocols,
 } from "../types/protocol.js";
 import { EventEmitter } from "./emitter.js";
@@ -203,25 +210,37 @@ export class BrowserOCPPClient<
   // The protocols list as given, so a protocol listed twice is a type error.
   const L extends readonly P[] = readonly P[],
 > extends EventEmitter<BrowserClientEvents> {
+  /**
+   * Never set. TypeScript 5.x measures `P` as invariant here, because the
+   * typed overloads use conditional types of it, so
+   * `BrowserOCPPClient<"ocpp1.6">` would not fit `BrowserOCPPClient`. A mapped
+   * type of `P` makes it compare the members instead, as TypeScript 6 does.
+   * It must stay the first instance member, so the comparison meets it before
+   * the overloads. A plain browser client still does not fit a typed one.
+   */
+  declare protected readonly _protocolVariance?: { readonly [K in P]?: K };
+
   // Static connection states
   static readonly CONNECTING = CONNECTING;
   static readonly OPEN = OPEN;
   static readonly CLOSING = CLOSING;
   static readonly CLOSED = CLOSED;
 
-  private _options: Required<
-    Pick<
-      BrowserClientOptions<P>,
-      | "identity"
-      | "endpoint"
-      | "callTimeoutMs"
-      | "callConcurrency"
-      | "maxBadMessages"
-      | "respondWithDetailedErrors"
-      | "reconnect"
-      | "maxReconnects"
-      | "backoffMin"
-      | "backoffMax"
+  private _options: WithoutUndefined<
+    Required<
+      Pick<
+        BrowserClientOptions<P>,
+        | "identity"
+        | "endpoint"
+        | "callTimeoutMs"
+        | "callConcurrency"
+        | "maxBadMessages"
+        | "respondWithDetailedErrors"
+        | "reconnect"
+        | "maxReconnects"
+        | "backoffMin"
+        | "backoffMax"
+      >
     >
   > &
     BrowserClientOptions<P>;
@@ -615,16 +634,30 @@ export class BrowserOCPPClient<
   ): void;
 
   /**
+   * Register a handler by name where no protocol has types (`protocols: []`,
+   * or only names such as `"vendor-x"`). For an OCPP action, `ctx.params`
+   * offers the request's fields; any JSON object is still accepted.
+   */
+  handle<M extends FreeActionName<P>>(
+    method: M,
+    handler: UncheckedHandler<HandlerContext<UntypedRequest<M>>>,
+  ): void;
+
+  /**
    * Register a handler for an action the types do not check, such as an
    * undeclared vendor action — `handle(unchecked("VendorPing"), handler)`.
    */
-  handle(method: UncheckedAction, handler: UncheckedHandler): void;
+  handle(method: UncheckedName<P>, handler: UncheckedHandler): void;
 
   /**
    * Register a version-specific handler for an action the types do not check.
    * The version must be one of the client's protocols.
    */
-  handle(version: P, method: UncheckedAction, handler: UncheckedHandler): void;
+  handle<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
+    handler: UncheckedHandler,
+  ): void;
 
   /** Register a wildcard handler for all unhandled methods. */
   handle(handler: WildcardHandler): void;
@@ -659,13 +692,18 @@ export class BrowserOCPPClient<
       | SendMethodNames<KnownProtocol<P>>
       | UncheckedAction,
   ): void;
+  /** The same for an action of a protocol without types, as `handle(name, …)` takes it. */
+  removeHandler<M extends UncheckedName<P>>(method: M): void;
   /** Remove a version-specific handler. */
   removeHandler<V extends KnownProtocol<P>>(
     version: V,
     method: AllMethodNames<V> | SendMethodNames<V> | UncheckedAction,
   ): void;
   /** Remove a version-specific handler of an action the types do not check. */
-  removeHandler(version: P, method: UncheckedAction): void;
+  removeHandler<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
+  ): void;
   removeHandler(versionOrMethod?: string, method?: string): void {
     if (versionOrMethod && method) {
       this._handlers.delete(`${versionOrMethod}:${method}`);
@@ -702,7 +740,7 @@ export class BrowserOCPPClient<
   >(
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** A version-specific CALL without waiting for its answer — `{ noReply: true }`. */
   async call<
@@ -738,12 +776,12 @@ export class BrowserOCPPClient<
     method: CheckedAction<M, RequestOf<KnownProtocol<P>, M>, T>,
     params: T,
     options: CallOptions | undefined,
-  ): Promise<OCPPResponseType<KnownProtocol<P>, M>>;
+  ): Promise<AcrossVersions<OCPPResponseType<KnownProtocol<P>, M>>>;
 
   /** Call an action the types do not check without waiting for its answer. */
-  async call(
-    method: UncheckedAction,
-    params: object,
+  async call<M extends UncheckedName<P>>(
+    method: M,
+    params: UntypedParams<M>,
     options: NoReplyCallOptions,
   ): Promise<void>;
 
@@ -751,24 +789,27 @@ export class BrowserOCPPClient<
    * Call an action the types do not check — `call(unchecked("VendorPing"), params)`.
    * The response is a JSON object unless a type is given.
    */
-  async call<TResult = JsonObject>(
-    method: UncheckedAction,
-    params?: object,
+  async call<
+    TResult = JsonObject,
+    M extends UncheckedName<P> = UncheckedName<P>,
+  >(
+    method: M,
+    params?: UntypedParams<M>,
     options?: CallOptions,
   ): Promise<TResult>;
 
   /** A version-specific CALL of an action the types do not check, without waiting for its answer. */
-  async call(
-    version: P,
-    method: UncheckedAction,
+  async call<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params: object,
     options: NoReplyCallOptions,
   ): Promise<void>;
 
   /** Call an action the types do not check on one of the client's protocols. */
-  async call<TResult = JsonObject>(
-    version: P,
-    method: UncheckedAction,
+  async call<TResult = JsonObject, V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     params?: object,
     options?: CallOptions,
   ): Promise<TResult>;
@@ -1017,7 +1058,7 @@ export class BrowserOCPPClient<
   ): Promise<void>;
 
   /** Send a SEND message the types do not check — `send(unchecked("VendorEvent"), params)`. */
-  async send(method: UncheckedAction, params?: object): Promise<void>;
+  async send(method: UncheckedName<P>, params?: object): Promise<void>;
 
   async send(
     method: string,

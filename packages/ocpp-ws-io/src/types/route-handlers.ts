@@ -8,11 +8,13 @@ import type { HandlerResult } from "./exact-keys.js";
 import type { HandleArgs, HandlerContext } from "./handlers.js";
 import type { JsonObject } from "./json.js";
 import type {
+  AcrossVersions,
   AnyOCPPProtocol,
   KnownProtocol,
   OCPPProtocol,
   RequestOf,
   ResponseOf,
+  WithKeysOf,
 } from "./protocol.js";
 
 export interface RouterHandlerContext<
@@ -34,28 +36,39 @@ export type RouterAnyVersionContext<
   M extends string,
 > = string extends P
   ? RouterHandlerContext<
-      RequestOf<KnownProtocol<P>, M>,
+      AcrossVersions<RequestOf<KnownProtocol<P>, M>>,
       P,
       M,
       string | undefined
     >
   :
-      | PerVersionRouterContext<KnownProtocol<P>, P, M>
+      | PerVersionRouterContext<
+          KnownProtocol<P>,
+          P,
+          M,
+          RequestOf<KnownProtocol<P>, M>
+        >
       | UntypedProtocolRouterContext<Exclude<P, OCPPProtocol>, P, M>;
 type UntypedProtocolRouterContext<
   U,
   P extends AnyOCPPProtocol,
   M extends string,
 > = U extends string
-  ? RouterHandlerContext<RequestOf<KnownProtocol<P>, M>, P, M, U>
+  ? RouterHandlerContext<
+      AcrossVersions<RequestOf<KnownProtocol<P>, M>>,
+      P,
+      M,
+      U
+    >
   : never;
 type PerVersionRouterContext<
   V,
   P extends AnyOCPPProtocol,
   M extends string,
+  All,
 > = V extends OCPPProtocol
   ? `${M}` extends AllMethodNames<V>
-    ? RouterHandlerContext<RequestOf<V, M>, P, M, V>
+    ? RouterHandlerContext<WithKeysOf<RequestOf<V, M>, All>, P, M, V>
     : never
   : never;
 /**
@@ -72,7 +85,7 @@ export type RouteHandlerOf<
   V extends OCPPProtocol,
   M extends AllMethodNames<V>,
 > = (
-  context: PerVersionRouterContext<V, V, M>,
+  context: PerVersionRouterContext<V, V, M, RequestOf<V, M>>,
 ) => HandlerResult<ResponseOf<V, M>>;
 /**
  * A route's wildcard handler: its context has the connection, typed for P.

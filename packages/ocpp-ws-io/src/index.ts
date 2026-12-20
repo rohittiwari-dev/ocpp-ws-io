@@ -7,6 +7,7 @@ export {
   type ClusterDriverOptions,
   type ClusterNode,
 } from "./adapters/redis/cluster-driver.js";
+export type { StreamEntry } from "./adapters/redis/helpers.js";
 export { RedisAdapter } from "./adapters/redis/index.js";
 export { type AnyOCPPClient, OCPPClient } from "./client/client.js";
 // ─── Errors ──────────────────────────────────────────────────────
@@ -89,7 +90,11 @@ export type {
 } from "./server/adaptive-limiter.js";
 // ─── Adaptive Rate Limiting ──────────────────────────────────────
 export { AdaptiveLimiter } from "./server/adaptive-limiter.js";
-export { createRouter, OCPPRouter } from "./server/router.js";
+export {
+  type AnyOCPPRouter,
+  createRouter,
+  OCPPRouter,
+} from "./server/router.js";
 export { OCPPServer } from "./server/server.js";
 export {
   type AnyOCPPServerClient,
@@ -101,6 +106,9 @@ export {
   type AuthAccept,
   type AuthCallback,
   type AuthContext,
+  type BatchCall,
+  type BatchResult,
+  type BatchResults,
   type BroadcastBatchResult,
   type BroadcastResult,
   type CallHandler,
@@ -115,7 +123,9 @@ export {
   type ConnectionMiddleware,
   type ConnectionOf,
   ConnectionState,
+  type DisconnectClientOptions,
   type DuplicateConnectionPolicy,
+  type EmptyObject,
   type EventAdapterInterface,
   type HandlerContext,
   type HandlerContextOf,
@@ -130,7 +140,10 @@ export {
   type JsonValue,
   type KnownProtocol,
   type ListenOptions,
+  type LogDetail,
+  type LogEntry,
   type LoggerLike,
+  type LoggerLikeNotOptional,
   type LoggingConfig,
   type ManagedWsClientOption,
   type ManagedWsServerOption,
@@ -154,7 +167,11 @@ export {
   type OCPPServerStats,
   type OCPPSession,
   type PersistedSession,
+  type PluginLogger,
   type RateLimitOptions,
+  type RelaxedServerOptions,
+  type RequestOf,
+  type ResponseOf,
   type RouteHandlerOf,
   type RouterConfig,
   type RouterHandlerContext,
@@ -163,18 +180,26 @@ export {
   type SecurityEvent,
   SecurityProfile,
   type SendHandlerOf,
+  type SendRequestOf,
   type ServerEvents,
   type ServerListener,
   type ServerOptions,
   type SessionData,
   type SessionValue,
+  type StrictModeMethod,
+  type StrictServerOptions,
+  type StrictValidationFailure,
   type TelemetryConfig,
   type TLSOptions,
   type TrustProxy,
   type TypedEventEmitter,
   type UncheckedAction,
   type UncheckedHandler,
+  type UncheckedName,
   type UnroutableCall,
+  type UntypedProtocol,
+  type ValidationIssue,
+  type VersionActionName,
   type WildcardHandler,
   type WireCall,
   type WsClientOptions,

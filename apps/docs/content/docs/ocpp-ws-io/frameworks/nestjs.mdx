@@ -270,6 +270,8 @@ The `OcppService` provides:
 - `.safeSendToClient(identity, action, payload)`: Like `sendToClient`, but resolves with `undefined` instead of throwing when the call fails.
 - `.stats()`: Connection statistics.
 
+Nest injects the service by its class, so TypeScript cannot know which protocols your server uses. Name them in the constructor to keep the checks: with `private readonly ocppService: OcppService<"ocpp1.6">`, `sendToClient` accepts only 1.6 actions and payloads, and `getClient` returns a 1.6 client. Use the protocols you give `OcppModule.forRoot` or `forRootAsync`. A plain `OcppService` accepts the actions of every OCPP version.
+
 ## Bringing it All Together: Exposing the WebSockets
 
 You might be wondering: *"How do I actually expose these websockets to the internet? Do I need to manually bind a port?"*

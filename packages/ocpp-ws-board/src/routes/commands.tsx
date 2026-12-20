@@ -9,14 +9,17 @@ import {
   IconCode,
   IconCopy,
   IconDotsVertical,
+  IconListCheck,
   IconLoader2,
+  IconLock,
   IconPlug,
   IconSend,
   IconSparkles,
   IconTerminal2,
 } from "@tabler/icons-react";
-import { Fragment, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Fragment, useEffect, useState } from "react";
+import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { SchemaStatus } from "@/components/schema-status";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -34,7 +37,7 @@ import {
 } from "@/components/ui/select";
 import {
   Empty,
-  Export,
+  ExportRows,
   Feedback,
   JsonView,
   PageHeading,
@@ -44,12 +47,23 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { api } from "@/lib/api";
+import { useCanOperate } from "@/lib/auth";
+import { readPrefill } from "@/lib/command-prefill";
 import { time } from "@/lib/export";
-import { cn } from "@/lib/utils";
-import type { ConnectionRecord, JsonValue } from "@/types";
-import type { CommandRecord, ServerInfo } from "@/types/operations";
+import { COMMAND_COLUMNS } from "@/lib/tabular";
+import { cn, sentenceCase } from "@/lib/utils";
+import type { ConnectionRecord, JsonObject, JsonValue } from "@/types";
+import type {
+  CommandRecord,
+  CommandTemplate,
+  CommandValidation,
+  ServerInfo,
+} from "@/types/operations";
 import { COMMAND_PRESETS } from "@/types/presets";
+import { CommandBatches } from "./command-batch";
+import { ReplayQueuePanel } from "./replay-queue";
 
 const TIMEOUT_OPTIONS = [
   { label: "10s", value: 10000 },
@@ -124,20 +138,54 @@ function validateJson(text: string): {
   }
 }
 
+/** How long typing pauses before the payload is checked against its schema. */
+const SCHEMA_CHECK_DELAY_MS = 400;
+
+function parseParams(text: string): JsonObject | null {
+  try {
+    const parsed: JsonValue = JSON.parse(text);
+    return typeof parsed === "object" &&
+      parsed !== null &&
+      !Array.isArray(parsed)
+      ? parsed
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+const HISTORY_STATUS_ITEMS = {
+  all: "All outcomes",
+  succeeded: "Succeeded",
+  failed: "Failed",
+  pending: "Pending",
+};
+
 export default function CommandsPage() {
   const [query] = useSearchParams();
+  const canOperate = useCanOperate();
   const stations = useResource<ConnectionRecord[]>("/connections", 5000);
   const server = useResource<ServerInfo>("/server", 10000);
   const history = useResource<CommandRecord[]>("/commands", 5000);
 
-  const [identity, setIdentity] = useState(query.get("identity") ?? "");
-  const [method, setMethod] = useState("TriggerMessage");
-  const [payload, setPayload] = useState(
-    '{\n  "requestedMessage": "Heartbeat"\n}',
+  const location = useLocation();
+  const [prefill] = useState(() => readPrefill(location.state));
+  const [identity, setIdentity] = useState(
+    prefill?.identity ?? query.get("identity") ?? "",
   );
-  const [timeout, setTimeoutMs] = useState(30000);
+  const [method, setMethod] = useState(prefill?.method ?? "TriggerMessage");
+  const [payload, setPayload] = useState(
+    prefill
+      ? JSON.stringify(prefill.params, null, 2)
+      : '{\n  "requestedMessage": "Heartbeat"\n}',
+  );
+  const workspace = useWorkspace().settings;
+  const [chosenTimeout, setTimeoutMs] = useState<number | null>(null);
+  const timeout = chosenTimeout ?? workspace.commandTimeoutMs;
   const [description, setDescription] = useState(
-    "Ask the charger to report its heartbeat.",
+    prefill
+      ? `Prefilled from the ${prefill.method} sent to ${prefill.identity} at ${time(prefill.sentAt)}. Check it before sending.`
+      : "Ask the charger to report its heartbeat.",
   );
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -155,6 +203,9 @@ export default function CommandsPage() {
   const [copiedPayload, setCopiedPayload] = useState(false);
   const [copiedResponse, setCopiedResponse] = useState(false);
   const [copiedHistoryId, setCopiedHistoryId] = useState<string | null>(null);
+  const [schemaCheck, setSchemaCheck] = useState<CommandValidation | null>(
+    null,
+  );
 
   const station = stations.data?.find((item) => item.identity === identity);
   const onlineChargers = (stations.data ?? []).filter(
@@ -166,6 +217,56 @@ export default function CommandsPage() {
   );
 
   const jsonStatus = validateJson(payload);
+  const protocol = station?.protocol;
+
+  // Advisory only: a payload that breaks the schema can still be sent, as
+  // conformance tests do on purpose.
+  useEffect(() => {
+    const params = parseParams(payload);
+    if (!protocol || !params) {
+      setSchemaCheck(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      try {
+        const check = await api.post<CommandValidation>("/commands/validate", {
+          protocol,
+          method,
+          params,
+        });
+        if (!cancelled) setSchemaCheck(check);
+      } catch {
+        if (!cancelled) setSchemaCheck(null);
+      }
+    }, SCHEMA_CHECK_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [protocol, method, payload]);
+
+  const handleRequiredFields = async () => {
+    if (!protocol) return;
+    try {
+      const result = await api.get<CommandTemplate>(
+        `/commands/template?protocol=${encodeURIComponent(protocol)}&method=${encodeURIComponent(method)}`,
+      );
+      if (!result.known) {
+        setError(`No built-in ${protocol} schema for ${method}.`);
+        return;
+      }
+      setPayload(JSON.stringify(result.template, null, 2));
+      setAcknowledged(false);
+      setError("");
+    } catch (failure) {
+      setError(
+        failure instanceof Error
+          ? failure.message
+          : "Could not read the schema.",
+      );
+    }
+  };
 
   const toggleHistoryExpand = (id: string) => {
     setExpandedHistoryIds((prev) => {
@@ -309,16 +410,30 @@ export default function CommandsPage() {
     <>
       <PageHeading
         title="Command center"
-        description="Compose requests, choose online chargers, and inspect real-time RPC responses."
+        description="Send an OCPP request to an online charger and read its response."
       >
         <Refresh onClick={history.refresh} />
-        <Export data={history.data ?? []} name="command-history" />
+        <ExportRows
+          rows={history.data ?? []}
+          name="command-history"
+          columns={COMMAND_COLUMNS}
+        />
       </PageHeading>
 
       <Feedback {...stations} retry={stations.refresh} />
       <Feedback {...server} retry={server.refresh} />
 
-      {server.data && !server.data.commandsEnabled && (
+      {!canOperate && (
+        <div className="action-banner info" role="status">
+          <IconLock size={18} />
+          <span>
+            You are signed in as a viewer. You can read the command history;
+            sending commands needs an operator sign-in.
+          </span>
+        </div>
+      )}
+
+      {canOperate && server.data && !server.data.commandsEnabled && (
         <div className="action-banner error" role="alert">
           <IconAlertTriangle size={18} />
           <span>
@@ -330,470 +445,514 @@ export default function CommandsPage() {
       )}
 
       {/* Main Command Studio Grid (Composer & Live Response) */}
-      <div className="command-studio-grid">
-        {/* Left Column: Command Composer */}
-        <form className="command-panel" onSubmit={(event) => void send(event)}>
-          <div className="command-panel-header">
-            <div className="command-panel-title">
-              <IconTerminal2 size={18} className="text-primary" />
-              <span>Command Composer</span>
-            </div>
-            {station ? (
-              <div
-                style={{ display: "flex", alignItems: "center", gap: "8px" }}
-              >
-                <Status tone="mint">
-                  <IconPlug size={13} /> {station.identity}
-                </Status>
-                <span className="badge-tag protocol-tag">
-                  {station.protocol}
+      {canOperate && (
+        <div className="command-studio-grid">
+          {/* Left Column: Command Composer */}
+          <form
+            className="command-panel"
+            onSubmit={(event) => void send(event)}
+          >
+            <div className="command-panel-header">
+              <div className="command-panel-title">
+                <IconTerminal2 size={18} className="text-primary" />
+                <span>Command Composer</span>
+              </div>
+              {station ? (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "8px" }}
+                >
+                  <Status tone="mint">
+                    <IconPlug size={13} /> {station.identity}
+                  </Status>
+                  <span className="badge-tag protocol-tag">
+                    {station.protocol}
+                  </span>
+                </div>
+              ) : (
+                <span className="muted" style={{ fontSize: "12px" }}>
+                  No charger selected
                 </span>
-              </div>
-            ) : (
-              <span className="muted" style={{ fontSize: "12px" }}>
-                No charger selected
-              </span>
-            )}
-          </div>
-
-          <div className="command-panel-body">
-            {/* Quick Action Chips */}
-            <div>
-              <span
-                className="field-label"
-                style={{ display: "block", marginBottom: "6px" }}
-              >
-                Quick Presets
-              </span>
-              <div className="preset-chips-strip">
-                {QUICK_PRESETS.map((qp) => (
-                  <button
-                    key={qp.label}
-                    type="button"
-                    className={cn(
-                      "preset-chip-btn",
-                      method === qp.method && "active",
-                    )}
-                    onClick={() => handleQuickPreset(qp.label)}
-                  >
-                    <IconSparkles size={13} />
-                    <span>{qp.label}</span>
-                  </button>
-                ))}
-              </div>
+              )}
             </div>
 
-            {/* Target Charger & Preset Selection Subgrid */}
-            <div className="form-subgrid-2">
-              <div className="field">
-                <span>Target Charger</span>
-                <Select
-                  value={identity || null}
-                  onValueChange={(val) => {
-                    setIdentity(val ?? "");
-                    setAcknowledged(false);
-                    setError("");
-                  }}
+            <div className="command-panel-body">
+              {/* Quick Action Chips */}
+              <div>
+                <span
+                  className="field-label"
+                  style={{ display: "block", marginBottom: "6px" }}
                 >
-                  <SelectTrigger className="w-full" aria-label="Target charger">
-                    <SelectValue
-                      placeholder="Choose an online charger"
-                      className={"capitalize"}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {onlineChargers.length === 0 ? (
-                      <div className="px-3 py-2 text-xs text-muted-foreground">
-                        No online chargers available
-                      </div>
-                    ) : (
-                      onlineChargers.map((item) => (
-                        <SelectItem key={item.identity} value={item.identity}>
-                          {item.identity} ({item.protocol})
-                        </SelectItem>
-                      ))
-                    )}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="field">
-                <span>Protocol Presets</span>
-                <Select
-                  key={station?.protocol ?? "none"}
-                  value={null}
-                  onValueChange={(val) => {
-                    if (val === null) return;
-                    const preset = presets[Number(val)];
-                    if (preset) {
-                      setMethod(preset.method);
-                      setPayload(JSON.stringify(preset.params, null, 2));
-                      setDescription(preset.description);
-                      setAcknowledged(false);
-                      setError("");
-                    }
-                  }}
-                >
-                  <SelectTrigger
-                    className="w-full"
-                    disabled={presets.length === 0}
-                    aria-label="Start from a preset"
-                  >
-                    <SelectValue
-                      placeholder={
-                        !station
-                          ? "Select charger for presets"
-                          : presets.length === 0
-                            ? "No compatible presets"
-                            : "Choose compatible preset"
-                      }
-                      className={"capitalize"}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {presets.map((preset, index) => (
-                      <SelectItem key={preset.name} value={String(index)}>
-                        {preset.name} ({preset.method})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {description && (
-              <small className="muted" style={{ marginTop: "-8px" }}>
-                {description}
-              </small>
-            )}
-
-            {/* OCPP Action & Timeout Subgrid */}
-            <div className="form-subgrid-2">
-              <label className="field">
-                <span>OCPP Action</span>
-                <input
-                  className="text-input"
-                  required
-                  placeholder="e.g. TriggerMessage, Reset"
-                  pattern="[A-Za-z][A-Za-z0-9_.:-]{0,127}"
-                  value={method}
-                  onChange={(event) => {
-                    setMethod(event.target.value);
-                    setAcknowledged(false);
-                  }}
-                />
-              </label>
-
-              <div className="field">
-                <span>Timeout</span>
-                <div className="timeout-pills">
-                  {TIMEOUT_OPTIONS.map((opt) => (
+                  Quick Presets
+                </span>
+                <div className="preset-chips-strip">
+                  {QUICK_PRESETS.map((qp) => (
                     <button
-                      key={opt.value}
+                      key={qp.label}
                       type="button"
-                      className={cn(
-                        "timeout-pill-btn",
-                        timeout === opt.value && "active",
-                      )}
-                      onClick={() => setTimeoutMs(opt.value)}
+                      className="preset-chip-btn"
+                      onClick={() => handleQuickPreset(qp.label)}
                     >
-                      {opt.label}
+                      <IconSparkles size={13} />
+                      <span>{qp.label}</span>
                     </button>
                   ))}
                 </div>
               </div>
-            </div>
 
-            {/* Code Editor for Payload */}
-            <div className="field">
-              <div className="code-editor-card">
-                <div className="code-editor-header">
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
+              {/* Target Charger & Preset Selection Subgrid */}
+              <div className="form-subgrid-2">
+                <div className="field">
+                  <span>Target Charger</span>
+                  <Select
+                    value={identity || null}
+                    onValueChange={(val) => {
+                      setIdentity(val ?? "");
+                      setAcknowledged(false);
+                      setError("");
                     }}
                   >
-                    <IconCode size={15} />
-                    <span>Parameters (JSON)</span>
-                    <span
+                    <SelectTrigger
+                      className="w-full"
+                      aria-label="Target charger"
+                    >
+                      <SelectValue placeholder="Choose an online charger" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {onlineChargers.length === 0 ? (
+                        <div className="px-3 py-2 text-xs text-muted-foreground">
+                          No online chargers available
+                        </div>
+                      ) : (
+                        onlineChargers.map((item) => (
+                          <SelectItem key={item.identity} value={item.identity}>
+                            {item.identity} ({item.protocol}
+                            {item.remote ? `, node ${item.node}` : ""})
+                          </SelectItem>
+                        ))
+                      )}
+                    </SelectContent>
+                  </Select>
+                </div>
+
+                <div className="field">
+                  <span>Protocol Presets</span>
+                  <Select
+                    key={station?.protocol ?? "none"}
+                    value={null}
+                    onValueChange={(val) => {
+                      if (val === null) return;
+                      const preset = presets[Number(val)];
+                      if (preset) {
+                        setMethod(preset.method);
+                        setPayload(JSON.stringify(preset.params, null, 2));
+                        setDescription(preset.description);
+                        setAcknowledged(false);
+                        setError("");
+                      }
+                    }}
+                  >
+                    <SelectTrigger
+                      className="w-full"
+                      disabled={presets.length === 0}
+                      aria-label="Start from a preset"
+                    >
+                      <SelectValue
+                        placeholder={
+                          !station
+                            ? "Select charger for presets"
+                            : presets.length === 0
+                              ? "No compatible presets"
+                              : "Choose compatible preset"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {presets.map((preset, index) => (
+                        <SelectItem key={preset.name} value={String(index)}>
+                          {preset.name} ({preset.method})
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+              </div>
+
+              {description && (
+                <small className="muted" style={{ marginTop: "-8px" }}>
+                  {description}
+                </small>
+              )}
+
+              {/* OCPP Action & Timeout Subgrid */}
+              <div className="form-subgrid-2">
+                <label className="field">
+                  <span>OCPP Action</span>
+                  <input
+                    className="text-input"
+                    required
+                    placeholder="e.g. TriggerMessage, Reset"
+                    pattern="[A-Za-z][A-Za-z0-9_.:-]{0,127}"
+                    value={method}
+                    onChange={(event) => {
+                      setMethod(event.target.value);
+                      setAcknowledged(false);
+                    }}
+                  />
+                </label>
+
+                <div className="field">
+                  <span>Timeout</span>
+                  <div className="timeout-pills">
+                    {TIMEOUT_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={cn(
+                          "timeout-pill-btn",
+                          timeout === opt.value && "active",
+                        )}
+                        onClick={() => setTimeoutMs(opt.value)}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Code Editor for Payload */}
+              <div className="field">
+                <div className="code-editor-card">
+                  <div className="code-editor-header">
+                    <div
                       style={{
-                        fontSize: "11px",
-                        fontWeight: 600,
-                        color: jsonStatus.valid ? "var(--mint)" : "var(--rose)",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "8px",
                       }}
                     >
-                      {jsonStatus.valid
-                        ? `Valid (${jsonStatus.count} ${jsonStatus.count === 1 ? "field" : "fields"})`
-                        : "Invalid JSON"}
-                    </span>
-                  </div>
-                  <div className="code-editor-actions">
-                    <button
-                      type="button"
-                      className="code-editor-btn"
-                      title="Format JSON indentation"
-                      onClick={handleFormatJson}
-                    >
-                      <IconSparkles size={13} />
-                      <span>Format</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="code-editor-btn"
-                      title="Copy payload"
-                      onClick={handleCopyPayload}
-                    >
-                      {copiedPayload ? (
-                        <IconCheck size={13} className="text-mint" />
-                      ) : (
-                        <IconCopy size={13} />
-                      )}
-                      <span>{copiedPayload ? "Copied" : "Copy"}</span>
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  className="code-editor-textarea"
-                  aria-label="Request payload"
-                  required
-                  spellCheck={false}
-                  value={payload}
-                  onChange={(event) => {
-                    setPayload(event.target.value);
-                    setAcknowledged(false);
-                  }}
-                  onKeyDown={(event) => {
-                    if (
-                      (event.ctrlKey || event.metaKey) &&
-                      event.key === "Enter"
-                    ) {
-                      event.preventDefault();
-                      if (
-                        acknowledged &&
-                        !busy &&
-                        station?.status === "online"
-                      ) {
-                        const form = event.currentTarget.form;
-                        if (form) form.requestSubmit();
-                      }
-                    }
-                  }}
-                />
-              </div>
-            </div>
-
-            {/* Safety Review Callout */}
-            <label className="safety-review-banner">
-              <input
-                type="checkbox"
-                required
-                checked={acknowledged}
-                onChange={(event) => setAcknowledged(event.target.checked)}
-              />
-              <div>
-                <strong>Safety Confirmation</strong>
-                <p style={{ margin: 0, color: "var(--muted-foreground)" }}>
-                  I reviewed the target charger and parameters. This sends an
-                  immediate RPC frame to the charger.
-                </p>
-              </div>
-            </label>
-
-            {/* Error Banner */}
-            {error && (
-              <div className="message-error-callout" role="alert">
-                <IconAlertCircle size={18} className="text-rose" />
-                <div>
-                  <strong>Command Error</strong>
-                  <p>{error}</p>
-                </div>
-              </div>
-            )}
-
-            {/* Submit Action */}
-            <div
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "12px",
-                justifyContent: "space-between",
-              }}
-            >
-              <button
-                type="submit"
-                className="button primary"
-                disabled={
-                  !acknowledged ||
-                  busy ||
-                  !server.data?.commandsEnabled ||
-                  station?.status !== "online" ||
-                  !jsonStatus.valid
-                }
-                style={{
-                  padding: "10px 22px",
-                  fontSize: "14px",
-                  height: "40px",
-                }}
-              >
-                {busy ? (
-                  <>
-                    <IconLoader2 size={17} className="animate-spin" />
-                    <span>Awaiting charger response...</span>
-                  </>
-                ) : (
-                  <>
-                    <IconSend size={17} />
-                    <span>Send command</span>
-                  </>
-                )}
-              </button>
-              <small className="muted">
-                Tip: Press <strong>Ctrl+Enter</strong> to send
-              </small>
-            </div>
-          </div>
-        </form>
-
-        {/* Right Column: Live Response Inspector */}
-        <div className="response-inspector-card">
-          <div className="response-inspector-header">
-            <div className="command-panel-title">
-              <IconCode size={18} className="text-primary" />
-              <span>Response Inspector</span>
-            </div>
-            {result && (
-              <div
-                style={{ display: "flex", alignItems: "center", gap: "8px" }}
-              >
-                <Status tone={result.status === "succeeded" ? "mint" : "rose"}>
-                  {result.status}
-                </Status>
-                {result.durationMs != null && (
-                  <span className="badge-tag flex items-center justify-center gap-1 latency-tag">
-                    <IconClock size={12} />
-                    {result.durationMs} ms
-                  </span>
-                )}
-                <button
-                  type="button"
-                  className="action-toolbar-btn"
-                  title="Copy response JSON"
-                  onClick={handleCopyResponse}
-                >
-                  {copiedResponse ? (
-                    <IconCheck size={14} className="text-mint" />
-                  ) : (
-                    <IconCopy size={14} />
-                  )}
-                  <span>{copiedResponse ? "Copied" : "Copy"}</span>
-                </button>
-              </div>
-            )}
-          </div>
-
-          {busy ? (
-            <div
-              style={{
-                padding: "60px 20px",
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                justifyContent: "center",
-                gap: "14px",
-                textAlign: "center",
-              }}
-            >
-              <IconLoader2 size={36} className="animate-spin text-primary" />
-              <div>
-                <strong style={{ fontSize: "15px", display: "block" }}>
-                  Waiting for response from {identity}...
-                </strong>
-                <p
-                  className="muted"
-                  style={{ margin: "4px 0 0", fontSize: "13px" }}
-                >
-                  Sent action <strong>{method}</strong>. Timeout in{" "}
-                  {timeout / 1000}s.
-                </p>
-              </div>
-            </div>
-          ) : result ? (
-            <>
-              {/* Summary Strip */}
-              <div className="response-summary-strip">
-                <div className="response-summary-item">
-                  <span className="response-summary-label">Target Charger</span>
-                  <Link
-                    to={`/connection/view/${encodeURIComponent(result.identity)}`}
-                    className="station-link"
-                    style={{ fontSize: "13px" }}
-                  >
-                    {result.identity}
-                  </Link>
-                </div>
-                <div className="response-summary-item">
-                  <span className="response-summary-label">Action</span>
-                  <strong style={{ fontSize: "13px" }}>{result.method}</strong>
-                </div>
-                <div className="response-summary-item">
-                  <span className="response-summary-label">Round Trip</span>
-                  <span
-                    style={{ fontSize: "13px", fontFamily: "var(--font-mono)" }}
-                  >
-                    {result.durationMs ?? 0} ms
-                  </span>
-                </div>
-                <div className="response-summary-item">
-                  <span className="response-summary-label">Operator</span>
-                  <span className="muted" style={{ fontSize: "13px" }}>
-                    {result.operator}
-                  </span>
-                </div>
-              </div>
-
-              {/* Body */}
-              <div className="response-body-panel">
-                {result.error && (
-                  <div className="message-error-callout" role="alert">
-                    <IconAlertCircle size={18} className="text-rose" />
-                    <div>
-                      <strong>RPC Execution Error</strong>
-                      <p>{result.error}</p>
+                      <IconCode size={15} />
+                      <span>Parameters (JSON)</span>
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 600,
+                          color: jsonStatus.valid
+                            ? "var(--mint)"
+                            : "var(--rose)",
+                        }}
+                      >
+                        {jsonStatus.valid
+                          ? `Valid (${jsonStatus.count} ${jsonStatus.count === 1 ? "field" : "fields"})`
+                          : "Invalid JSON"}
+                      </span>
+                    </div>
+                    <div className="code-editor-actions">
+                      <button
+                        type="button"
+                        className="code-editor-btn"
+                        title={
+                          protocol
+                            ? `Replace the payload with the fields the ${protocol} schema requires`
+                            : "Pick a charger first"
+                        }
+                        disabled={!protocol}
+                        onClick={handleRequiredFields}
+                      >
+                        <IconListCheck size={13} />
+                        <span>Required fields</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="code-editor-btn"
+                        title="Format JSON indentation"
+                        onClick={handleFormatJson}
+                      >
+                        <IconSparkles size={13} />
+                        <span>Format</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="code-editor-btn"
+                        title="Copy payload"
+                        onClick={handleCopyPayload}
+                      >
+                        {copiedPayload ? (
+                          <IconCheck size={13} />
+                        ) : (
+                          <IconCopy size={13} />
+                        )}
+                        <span>{copiedPayload ? "Copied" : "Copy"}</span>
+                      </button>
                     </div>
                   </div>
-                )}
-
-                <div className="message-payload-card">
-                  <JsonView
-                    value={
-                      result.result ??
-                      (result.error ? { error: result.error } : null)
-                    }
+                  <textarea
+                    className="code-editor-textarea"
+                    aria-label="Request payload"
+                    required
+                    spellCheck={false}
+                    value={payload}
+                    onChange={(event) => {
+                      setPayload(event.target.value);
+                      setAcknowledged(false);
+                    }}
+                    onKeyDown={(event) => {
+                      if (
+                        (event.ctrlKey || event.metaKey) &&
+                        event.key === "Enter"
+                      ) {
+                        event.preventDefault();
+                        if (
+                          acknowledged &&
+                          !busy &&
+                          station?.status === "online"
+                        ) {
+                          const form = event.currentTarget.form;
+                          if (form) form.requestSubmit();
+                        }
+                      }
+                    }}
+                  />
+                  <SchemaStatus
+                    check={schemaCheck}
+                    protocol={protocol}
+                    method={method}
                   />
                 </div>
-
-                <p
-                  className="table-note"
-                  style={{ margin: 0, fontSize: "12px" }}
-                >
-                  A succeeded status indicates the OCPP remote frame arrived and
-                  answered. Inspect the inner payload to verify if the charger
-                  accepted or rejected the operation.
-                </p>
               </div>
-            </>
-          ) : (
-            <div style={{ padding: "40px 20px" }}>
-              <Empty title="Ready to send">
-                Choose a charger, compose parameters, and send. Live execution
-                details and returned JSON payloads will appear here.
-              </Empty>
+
+              {/* Safety Review Callout */}
+              <label className="safety-review-banner">
+                <input
+                  type="checkbox"
+                  required
+                  checked={acknowledged}
+                  onChange={(event) => setAcknowledged(event.target.checked)}
+                />
+                <div>
+                  <strong>Safety Confirmation</strong>
+                  <p style={{ margin: 0, color: "var(--muted-foreground)" }}>
+                    I reviewed the target charger and parameters. This sends an
+                    immediate RPC frame to the charger.
+                  </p>
+                </div>
+              </label>
+
+              {/* Error Banner */}
+              {error && (
+                <div className="message-error-callout" role="alert">
+                  <IconAlertCircle size={18} className="text-rose" />
+                  <div>
+                    <strong>Command Error</strong>
+                    <p>{error}</p>
+                  </div>
+                </div>
+              )}
+
+              {/* Submit Action */}
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  justifyContent: "space-between",
+                }}
+              >
+                <button
+                  type="submit"
+                  className="button primary"
+                  disabled={
+                    !acknowledged ||
+                    busy ||
+                    !server.data?.commandsEnabled ||
+                    station?.status !== "online" ||
+                    !jsonStatus.valid
+                  }
+                  style={{
+                    padding: "10px 22px",
+                    fontSize: "14px",
+                    height: "40px",
+                  }}
+                >
+                  {busy ? (
+                    <>
+                      <IconLoader2 size={17} className="animate-spin" />
+                      <span>Awaiting charger response...</span>
+                    </>
+                  ) : (
+                    <>
+                      <IconSend size={17} />
+                      <span>Send command</span>
+                    </>
+                  )}
+                </button>
+                <small className="muted">
+                  Tip: Press <strong>Ctrl+Enter</strong> to send
+                </small>
+              </div>
             </div>
-          )}
+          </form>
+
+          {/* Right Column: Live Response Inspector */}
+          <div className="response-inspector-card">
+            <div className="response-inspector-header">
+              <div className="command-panel-title">
+                <IconCode size={18} className="text-primary" />
+                <span>Response Inspector</span>
+              </div>
+              {result && (
+                <div
+                  style={{ display: "flex", alignItems: "center", gap: "8px" }}
+                >
+                  <Status
+                    tone={result.status === "succeeded" ? "mint" : "rose"}
+                  >
+                    {sentenceCase(result.status)}
+                  </Status>
+                  {result.durationMs != null && (
+                    <span className="badge-tag flex items-center justify-center gap-1 latency-tag">
+                      <IconClock size={12} />
+                      {result.durationMs} ms
+                    </span>
+                  )}
+                  <button
+                    type="button"
+                    className="action-toolbar-btn"
+                    title="Copy response JSON"
+                    onClick={handleCopyResponse}
+                  >
+                    {copiedResponse ? (
+                      <IconCheck size={14} />
+                    ) : (
+                      <IconCopy size={14} />
+                    )}
+                    <span>{copiedResponse ? "Copied" : "Copy"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {busy ? (
+              <div
+                style={{
+                  padding: "60px 20px",
+                  display: "flex",
+                  flexDirection: "column",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  gap: "14px",
+                  textAlign: "center",
+                }}
+              >
+                <IconLoader2 size={36} className="animate-spin text-primary" />
+                <div>
+                  <strong style={{ fontSize: "15px", display: "block" }}>
+                    Waiting for response from {identity}...
+                  </strong>
+                  <p
+                    className="muted"
+                    style={{ margin: "4px 0 0", fontSize: "13px" }}
+                  >
+                    Sent action <strong>{method}</strong>. Timeout in{" "}
+                    {timeout / 1000}s.
+                  </p>
+                </div>
+              </div>
+            ) : result ? (
+              <>
+                {/* Summary Strip */}
+                <div className="response-summary-strip">
+                  <div className="response-summary-item">
+                    <span className="response-summary-label">
+                      Target Charger
+                    </span>
+                    <Link
+                      to={`/connection/view/${encodeURIComponent(result.identity)}`}
+                      className="station-link"
+                      style={{ fontSize: "13px" }}
+                    >
+                      {result.identity}
+                    </Link>
+                  </div>
+                  <div className="response-summary-item">
+                    <span className="response-summary-label">Action</span>
+                    <strong style={{ fontSize: "13px" }}>
+                      {result.method}
+                    </strong>
+                  </div>
+                  <div className="response-summary-item">
+                    <span className="response-summary-label">Round Trip</span>
+                    <span
+                      style={{
+                        fontSize: "13px",
+                        fontFamily: "var(--font-mono)",
+                      }}
+                    >
+                      {result.durationMs ?? 0} ms
+                    </span>
+                  </div>
+                  <div className="response-summary-item">
+                    <span className="response-summary-label">Operator</span>
+                    <span className="muted" style={{ fontSize: "13px" }}>
+                      {result.operator}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Body */}
+                <div className="response-body-panel">
+                  {result.error && (
+                    <div className="message-error-callout" role="alert">
+                      <IconAlertCircle size={18} className="text-rose" />
+                      <div>
+                        <strong>RPC Execution Error</strong>
+                        <p>{result.error}</p>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="message-payload-card">
+                    <JsonView
+                      value={
+                        result.result ??
+                        (result.error ? { error: result.error } : null)
+                      }
+                    />
+                  </div>
+
+                  <p
+                    className="table-note"
+                    style={{ margin: 0, fontSize: "12px" }}
+                  >
+                    A succeeded status indicates the OCPP remote frame arrived
+                    and answered. Inspect the inner payload to verify if the
+                    charger accepted or rejected the operation.
+                  </p>
+                </div>
+              </>
+            ) : (
+              <div style={{ padding: "40px 20px" }}>
+                <Empty title="Ready to send">
+                  Choose a charger, compose parameters, and send. Live execution
+                  details and returned JSON payloads will appear here.
+                </Empty>
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      <CommandBatches
+        chargers={onlineChargers}
+        canOperate={canOperate}
+        commandsEnabled={server.data?.commandsEnabled ?? false}
+        defaultTimeoutMs={workspace.commandTimeoutMs}
+      />
+
+      <ReplayQueuePanel
+        canOperate={canOperate}
+        commandsEnabled={server.data?.commandsEnabled ?? false}
+      />
 
       {/* Command History Section */}
       <div className="section-heading" style={{ marginTop: "16px" }}>
@@ -816,6 +975,7 @@ export default function CommandsPage() {
           placeholder="Filter by charger, action, or operator..."
         />
         <Select
+          items={HISTORY_STATUS_ITEMS}
           value={historyStatus}
           onValueChange={(val) => {
             setHistoryStatus(val ?? "all");
@@ -823,13 +983,14 @@ export default function CommandsPage() {
           }}
         >
           <SelectTrigger className="w-36.25" aria-label="Filter status">
-            <SelectValue placeholder="All outcomes" className={"capitalize"} />
+            <SelectValue placeholder="All outcomes" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All outcomes</SelectItem>
-            <SelectItem value="succeeded">Succeeded</SelectItem>
-            <SelectItem value="failed">Failed</SelectItem>
-            <SelectItem value="pending">Pending</SelectItem>
+            {Object.entries(HISTORY_STATUS_ITEMS).map(([value, label]) => (
+              <SelectItem key={value} value={value}>
+                {label}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>
@@ -931,7 +1092,7 @@ export default function CommandsPage() {
                                   : "yellow"
                             }
                           >
-                            {entry.status}
+                            {sentenceCase(entry.status)}
                           </Status>
                         </td>
                         <td
@@ -939,15 +1100,17 @@ export default function CommandsPage() {
                           onClick={(event) => event.stopPropagation()}
                         >
                           <div className="row-actions">
-                            <button
-                              type="button"
-                              className="action-btn"
-                              title="Load into composer"
-                              aria-label="Load into composer"
-                              onClick={() => handleLoadIntoComposer(entry)}
-                            >
-                              <IconArrowBackUp size={16} />
-                            </button>
+                            {canOperate && (
+                              <button
+                                type="button"
+                                className="action-btn"
+                                title="Load into composer"
+                                aria-label="Load into composer"
+                                onClick={() => handleLoadIntoComposer(entry)}
+                              >
+                                <IconArrowBackUp size={16} />
+                              </button>
+                            )}
                             <button
                               type="button"
                               className="action-btn"
@@ -956,7 +1119,7 @@ export default function CommandsPage() {
                               onClick={() => handleCopyHistory(entry)}
                             >
                               {copiedHistoryId === entry.id ? (
-                                <IconCheck size={16} className="text-mint" />
+                                <IconCheck size={16} />
                               ) : (
                                 <IconCopy size={16} />
                               )}
@@ -976,12 +1139,16 @@ export default function CommandsPage() {
                                 <DropdownMenuLabel>
                                   {entry.method} ({entry.identity})
                                 </DropdownMenuLabel>
-                                <DropdownMenuItem
-                                  onClick={() => handleLoadIntoComposer(entry)}
-                                >
-                                  <IconArrowBackUp size={15} />
-                                  Load into composer
-                                </DropdownMenuItem>
+                                {canOperate && (
+                                  <DropdownMenuItem
+                                    onClick={() =>
+                                      handleLoadIntoComposer(entry)
+                                    }
+                                  >
+                                    <IconArrowBackUp size={15} />
+                                    Load into composer
+                                  </DropdownMenuItem>
+                                )}
                                 <DropdownMenuItem
                                   onClick={() => handleCopyHistory(entry)}
                                 >
@@ -1030,7 +1197,7 @@ export default function CommandsPage() {
                                           : "yellow"
                                     }
                                   >
-                                    {entry.status}
+                                    {sentenceCase(entry.status)}
                                   </Status>
                                   <span className="meta-pill">
                                     <span className="meta-pill-label">
@@ -1061,9 +1228,7 @@ export default function CommandsPage() {
                                   </span>
                                 </div>
                                 <div className="message-header-time muted">
-                                  <span>
-                                    {new Date(entry.timestamp).toLocaleString()}
-                                  </span>
+                                  <span>{time(entry.timestamp)}</span>
                                 </div>
                               </div>
 
@@ -1074,16 +1239,18 @@ export default function CommandsPage() {
                                   <span>Execution Inspection</span>
                                 </div>
                                 <div className="action-toolbar-buttons">
-                                  <button
-                                    type="button"
-                                    className="button button-sm action-toolbar-btn primary"
-                                    onClick={() =>
-                                      handleLoadIntoComposer(entry)
-                                    }
-                                  >
-                                    <IconArrowBackUp size={14} />
-                                    <span>Load into composer</span>
-                                  </button>
+                                  {canOperate && (
+                                    <button
+                                      type="button"
+                                      className="button button-sm action-toolbar-btn primary"
+                                      onClick={() =>
+                                        handleLoadIntoComposer(entry)
+                                      }
+                                    >
+                                      <IconArrowBackUp size={14} />
+                                      <span>Load into composer</span>
+                                    </button>
+                                  )}
                                   <button
                                     type="button"
                                     className="button button-sm action-toolbar-btn"
@@ -1091,10 +1258,7 @@ export default function CommandsPage() {
                                   >
                                     {copiedHistoryId === entry.id ? (
                                       <>
-                                        <IconCheck
-                                          size={14}
-                                          className="text-mint"
-                                        />
+                                        <IconCheck size={14} />
                                         <span>Copied JSON</span>
                                       </>
                                     ) : (

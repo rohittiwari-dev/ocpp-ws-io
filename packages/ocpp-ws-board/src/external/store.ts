@@ -1,6 +1,8 @@
 import { deflateSync, inflateSync } from "node:zlib";
 import type {
+  BoardRetentionLimits,
   BoardStorageAdapter,
+  BoardStoreSnapshot,
   ConnectionRecord,
   ErrorRecord,
   JsonObject,
@@ -71,6 +73,14 @@ class CompressedRingBuffer<T> {
     return removed;
   }
 
+  /** Puts `items` (oldest first) ahead of what the buffer holds, keeping the newest. */
+  prepend(items: T[]): void {
+    if (items.length === 0) return;
+    const kept = [...items, ...this.toArray()].slice(-this.capacity);
+    this.clear();
+    kept.forEach((item) => this.push(item));
+  }
+
   get length(): number {
     return this.count;
   }
@@ -85,6 +95,7 @@ class CompressedRingBuffer<T> {
 // ─── Compressed Memory Store ──────────────────────────────────────
 
 export class CompressedMemoryStore implements BoardStorageAdapter {
+  readonly limits: BoardRetentionLimits;
   protected connections = new Map<string, ConnectionRecord>();
   private readonly messages: CompressedRingBuffer<StoredMessage>;
   private readonly proxyEvents: CompressedRingBuffer<ProxyEvent>;
@@ -130,14 +141,65 @@ export class CompressedMemoryStore implements BoardStorageAdapter {
       maxMessages = optionsOrMaxMessages;
     }
 
+    this.limits = {
+      messages: maxMessages,
+      securityEvents: 1000,
+      errors: 2000,
+      systemEvents: 1000,
+      proxyEvents: maxProxyEvents,
+      smartChargeHistory: maxSmartChargeHistory,
+    };
     this.messages = new CompressedRingBuffer<StoredMessage>(maxMessages);
     this.proxyEvents = new CompressedRingBuffer<ProxyEvent>(maxProxyEvents);
     this.smartChargeHistory = new CompressedRingBuffer<JsonValue>(
       maxSmartChargeHistory,
     );
-    this.securityEvents = new CompressedRingBuffer<SecurityEventRecord>(1000);
-    this.errors = new CompressedRingBuffer<ErrorRecord>(2000);
-    this.systemEvents = new CompressedRingBuffer<SystemEvent>(1000);
+    this.securityEvents = new CompressedRingBuffer<SecurityEventRecord>(
+      this.limits.securityEvents,
+    );
+    this.errors = new CompressedRingBuffer<ErrorRecord>(this.limits.errors);
+    this.systemEvents = new CompressedRingBuffer<SystemEvent>(
+      this.limits.systemEvents,
+    );
+  }
+
+  // ── Snapshot ─────────────────────────────────────────────────────
+
+  /** The records to save, each list oldest first. */
+  snapshot(): BoardStoreSnapshot {
+    return {
+      connections: [...this.connections.values()],
+      messages: this.messages.toArray(),
+      securityEvents: this.securityEvents.toArray(),
+      errors: this.errors.toArray(),
+      systemEvents: this.systemEvents.toArray(),
+      proxyEvents: this.proxyEvents.toArray(),
+      smartChargeHistory: this.smartChargeHistory.toArray(),
+    };
+  }
+
+  /**
+   * Adds saved records ahead of the ones recorded since start. A charger
+   * recorded since start keeps its live record. A saved charger that was
+   * online is offline now: its socket did not survive the restart.
+   */
+  restore(saved: BoardStoreSnapshot, savedAt: string): void {
+    saved.connections
+      .filter((record) => !this.connections.has(record.identity))
+      .forEach((record) =>
+        this.connections.set(
+          record.identity,
+          record.status === "online"
+            ? { ...record, status: "offline", disconnectedAt: savedAt }
+            : record,
+        ),
+      );
+    this.messages.prepend(saved.messages);
+    this.securityEvents.prepend(saved.securityEvents);
+    this.errors.prepend(saved.errors);
+    this.systemEvents.prepend(saved.systemEvents);
+    this.proxyEvents.prepend(saved.proxyEvents);
+    this.smartChargeHistory.prepend(saved.smartChargeHistory);
   }
 
   // ── Connections ──────────────────────────────────────────────────

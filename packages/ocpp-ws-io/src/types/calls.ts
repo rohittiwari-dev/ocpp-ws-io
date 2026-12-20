@@ -4,25 +4,25 @@
 
 export interface CallOptions {
   /** Timeout in milliseconds for this specific call */
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
   /** Abort signal */
-  signal?: AbortSignal;
+  signal?: AbortSignal | undefined;
   /**
    * Max retry attempts on TimeoutError (default: 0 = no retry).
    * Uses Full Jitter exponential backoff between retries.
    */
-  retries?: number;
+  retries?: number | undefined;
   /** Base delay in ms for exponential backoff between retries (default: 1000) */
-  retryDelayMs?: number;
+  retryDelayMs?: number | undefined;
   /** Max delay cap in ms to prevent unbounded backoff (default: 30000) */
-  retryMaxDelayMs?: number;
+  retryMaxDelayMs?: number | undefined;
   /**
    * Idempotency key for deduplication. If provided, this value is used
    * as the OCPP messageId instead of generating a new random one.
    * Consumers can use the same key to guarantee exactly-once semantics
    * when retrying calls across reconnections.
    */
-  idempotencyKey?: string;
+  idempotencyKey?: string | undefined;
 }
 /**
  * Options for `call()` with `noReply: true`: the CALL is
@@ -46,9 +46,9 @@ export interface CloseOptions {
    * WebSocket close code (default: 1000). A code the socket refuses becomes
    * 1000; in `BrowserOCPPClient` that is anything but 1000 and 3000-4999.
    */
-  code?: number;
+  code?: number | undefined;
   /** Close reason. Past 123 UTF-8 bytes it is cut at a character boundary. */
-  reason?: string;
+  reason?: string | undefined;
   /**
    * Before closing, wait for this side's calls to be answered, and for the
    * answers to the peer's calls that handlers are working on to go out. The
@@ -57,13 +57,13 @@ export interface CloseOptions {
    * once `close()` has begun is not handled. A call that times out or is
    * aborted during the wait counts as answered. (default: true)
    */
-  awaitPending?: boolean;
+  awaitPending?: boolean | undefined;
   /**
    * Drop the connection without waiting. Also ends a `close()` already in
    * progress: it stops that close waiting for pending calls, and both
    * promises resolve once the socket is gone.
    */
-  force?: boolean;
+  force?: boolean | undefined;
   /**
    * A deadline for the close, in ms. Past it, what is still open is dropped
    * as `force` drops it: the wait for pending calls ends, and a socket still
@@ -72,5 +72,15 @@ export interface CloseOptions {
    * `pluginShutdownTimeoutMs`. A browser closes its socket when it completes
    * the close handshake, which a page cannot cut short.
    */
-  timeoutMs?: number;
+  timeoutMs?: number | undefined;
 }
+
+/**
+ * How `server.disconnectClient()` closes a charger's connection, on this node
+ * or on the node that holds it. Each field means what it means for
+ * `close()`.
+ */
+export type DisconnectClientOptions = Pick<
+  CloseOptions,
+  "code" | "reason" | "awaitPending" | "force" | "timeoutMs"
+>;

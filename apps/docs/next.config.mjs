@@ -18,6 +18,14 @@ const config = {
   images: {
     unoptimized: true,
   },
+  // The 3.0 and 3.1 upgrade guides were removed. Published CHANGELOGs link to them.
+  async redirects() {
+    return ["upgrading-to-v3", "upgrading-to-v3-1"].map((page) => ({
+      source: `/docs/ocpp-ws-io/${page}`,
+      destination: "/docs/ocpp-ws-io/upgrading-to-v3-2",
+      permanent: true,
+    }));
+  },
   async rewrites() {
     return [
       {

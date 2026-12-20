@@ -1,8 +1,19 @@
 import type { MiddlewareFunction } from "../core/middleware.js";
+import { unchecked } from "../core/unchecked.js";
 import { createId } from "../core/util.js";
 import type { CallOptions } from "../types/calls.js";
-import type { MiddlewareContext, OCPPPlugin } from "../types/index.js";
-import { ConnectionState } from "../types/protocol.js";
+import type {
+  MiddlewareContext,
+  OCPPPlugin,
+  PluginLogger,
+} from "../types/index.js";
+import type { JsonValue } from "../types/json.js";
+import { ConnectionState, MessageType } from "../types/protocol.js";
+
+const DEFAULT_PREFIX = "ocpp:replay:";
+/** The `stop` index Redis reads as the end of a list. */
+const LIST_END = -1;
+const DEFAULT_READ_LIMIT = 1000;
 
 export interface ReplayRedisLike {
   rpush(key: string, ...values: string[]): Promise<number>;
@@ -113,7 +124,7 @@ export interface ReplayBufferOptions {
    * Prefix for Redis keys
    * @default "ocpp:replay:"
    */
-  prefix?: string;
+  prefix?: string | undefined;
 
   /**
    * Resolve the caller's promise with a {@link QueuedOfflineResponse} when a
@@ -129,20 +140,20 @@ export interface ReplayBufferOptions {
    * is still queued either way; this only decides how the caller hears about
    * it.
    */
-  syntheticResponse?: boolean;
+  syntheticResponse?: boolean | undefined;
 
   /**
    * Maximum number of messages to flush concurrently on reconnection.
    * Prevents overwhelming a freshly-connected client.
    * @default 5
    */
-  flushConcurrency?: number;
+  flushConcurrency?: number | undefined;
 
   /**
    * Delay in ms between each flush batch to avoid overwhelming the client.
    * @default 200
    */
-  flushDelayMs?: number;
+  flushDelayMs?: number | undefined;
 
   /**
    * How many times one queued command may be replayed before it is dropped.
@@ -158,7 +169,7 @@ export interface ReplayBufferOptions {
    * Requires `lpush` on the Redis client. Set `0` for the previous
    * behaviour of one attempt and no return to the queue.
    */
-  maxReplayAttempts?: number;
+  maxReplayAttempts?: number | undefined;
 
   /**
    * How old a queued command may be when the charger reconnects, before it is
@@ -180,7 +191,7 @@ export interface ReplayBufferOptions {
    * Set `0` to disable expiry and replay regardless of age — only when every
    * queued command is genuinely time-independent.
    */
-  maxQueueAgeMs?: number;
+  maxQueueAgeMs?: number | undefined;
 
   /**
    * Which commands may still be replayed. Unset replays everything that is
@@ -210,15 +221,14 @@ export interface ReplayBufferOptions {
    *
    * See {@link SAFE_TO_REPLAY} for a starting point.
    */
-  replayable?: string[] | ((action: string, ageMs: number) => boolean);
+  replayable?:
+    | (string[] | ((action: string, ageMs: number) => boolean))
+    | undefined;
 
   /**
    * Optional logger. Falls back to silent no-op if not provided.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    error: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 /**
@@ -261,7 +271,7 @@ export interface ReplayBufferOptions {
  */
 export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
   const redis = options.redis;
-  const prefix = options.prefix ?? "ocpp:replay:";
+  const prefix = options.prefix ?? DEFAULT_PREFIX;
   const synthetic = options.syntheticResponse ?? true;
   const flushConcurrency = options.flushConcurrency ?? 5;
   const flushDelayMs = options.flushDelayMs ?? 200;
@@ -282,7 +292,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
    * The count rides in a fifth slot appended to the queued frame. Entries
    * written before this existed have four, and read as zero attempts.
    */
-  function readAttempts(parsed: unknown[]): number {
+  function readAttempts(parsed: readonly JsonValue[]): number {
     const n = parsed[4];
     return typeof n === "number" && Number.isFinite(n) ? n : 0;
   }
@@ -306,7 +316,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
    * timestamp. Entries with no stamp are replayed rather than discarded —
    * dropping a queue on upgrade would be its own kind of loss.
    */
-  function readAgeMs(parsed: unknown[]): number | null {
+  function readAgeMs(parsed: readonly JsonValue[]): number | null {
     const queuedAt = parsed[5];
     if (typeof queuedAt !== "number" || !Number.isFinite(queuedAt)) return null;
     return Math.max(0, Date.now() - queuedAt);
@@ -339,7 +349,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
     } catch (redisErr) {
       log?.error?.(
         `[replay-buffer] Redis rpush failed for ${identity}:`,
-        redisErr,
+        redisErr instanceof Error ? redisErr : new Error(String(redisErr)),
       );
       return false;
     }
@@ -448,7 +458,7 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
             const msg = await redis.lpop(queueKey);
             if (!msg) break;
 
-            let parsed: unknown;
+            let parsed: JsonValue;
             try {
               parsed = JSON.parse(msg);
             } catch {
@@ -461,6 +471,17 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
             if (!Array.isArray(parsed) || parsed[0] !== 2) continue;
 
             const action = String(parsed[2]);
+            const params = parsed[3];
+            if (
+              params === null ||
+              typeof params !== "object" ||
+              Array.isArray(params)
+            ) {
+              log?.warn?.(
+                `[replay-buffer] Skipping queued ${action} for ${client.identity}: its params are not an object`,
+              );
+              continue;
+            }
             const ageMs = readAgeMs(parsed);
 
             // These commands act on whatever the connector is doing when they
@@ -487,9 +508,13 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
             const replayOptions: CallOptions = {};
             replays.add(replayOptions);
             pending.push(
-              client.call(parsed[2], parsed[3], replayOptions).then(
+              client.call(unchecked(action), params, replayOptions).then(
                 () => {},
-                (callErr) => {
+                (callErr: unknown) => {
+                  const reason =
+                    callErr instanceof Error
+                      ? callErr
+                      : new Error(String(callErr));
                   // The interceptor re-queues a closed socket. Every other
                   // failure reaches here having already been lpop'd, so
                   // without this the command is simply gone.
@@ -499,15 +524,15 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
 
                   if (exhausted || !redis.lpush) {
                     log?.error?.(
-                      `[replay-buffer] Dropping queued ${parsed[2]} for ${client.identity} after ${attempts} attempt(s):`,
-                      callErr,
+                      `[replay-buffer] Dropping queued ${action} for ${client.identity} after ${attempts} attempt(s):`,
+                      reason,
                     );
                     return;
                   }
 
                   log?.warn?.(
-                    `[replay-buffer] Replay of ${parsed[2]} for ${client.identity} failed (attempt ${attempts}), returning it to the queue:`,
-                    callErr,
+                    `[replay-buffer] Replay of ${action} for ${client.identity} failed (attempt ${attempts}), returning it to the queue:`,
+                    reason,
                   );
                   requeue.push(
                     JSON.stringify([
@@ -545,14 +570,16 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
               .catch((pushErr: unknown) => {
                 log?.error?.(
                   `[replay-buffer] Could not return ${requeue.length} command(s) to the queue for ${client.identity}:`,
-                  pushErr,
+                  pushErr instanceof Error
+                    ? pushErr
+                    : new Error(String(pushErr)),
                 );
               });
           }
         } catch (err) {
           log?.error?.(
             `[replay-buffer] Error flushing queue for ${client.identity}:`,
-            err,
+            err instanceof Error ? err : new Error(String(err)),
           );
         }
       })();
@@ -572,4 +599,103 @@ export function replayBufferPlugin(options: ReplayBufferOptions): OCPPPlugin {
       activeFlushes.clear();
     },
   };
+}
+
+/**
+ * The Redis methods {@link readReplayQueue} and {@link removeReplayCommand}
+ * use. ioredis and node-redis have both.
+ */
+export interface ReplayQueueRedis {
+  lrange(key: string, start: number, stop: number): Promise<string[]>;
+  lrem(key: string, count: number, element: string): Promise<number>;
+}
+
+/** Where the queues are, as given to {@link replayBufferPlugin}. */
+export interface ReplayQueueOptions {
+  /**
+   * The plugin's key prefix.
+   * @default "ocpp:replay:"
+   */
+  prefix?: string | undefined;
+}
+
+/** A command waiting in a charger's replay queue. */
+export interface QueuedReplayCommand {
+  messageId: string;
+  method: string;
+  params: JsonValue;
+  /** How many replays of it have failed so far. */
+  attempts: number;
+  /**
+   * When it was queued, in milliseconds since the epoch. `null` for an entry
+   * written before the plugin stamped the time.
+   */
+  queuedAt: number | null;
+}
+
+function readQueuedCommand(entry: string): QueuedReplayCommand | null {
+  let parsed: JsonValue;
+  try {
+    parsed = JSON.parse(entry);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed) || parsed[0] !== MessageType.CALL) return null;
+  const [, messageId, method, params, attempts, queuedAt] = parsed;
+  if (typeof messageId !== "string" || typeof method !== "string") return null;
+  return {
+    messageId,
+    method,
+    params: params ?? null,
+    attempts:
+      typeof attempts === "number" && Number.isFinite(attempts) ? attempts : 0,
+    queuedAt:
+      typeof queuedAt === "number" && Number.isFinite(queuedAt)
+        ? queuedAt
+        : null,
+  };
+}
+
+/**
+ * The commands {@link replayBufferPlugin} holds for a charger, oldest first:
+ * the order they will be replayed in. Reads at most `limit` entries, and
+ * leaves out an entry it cannot read.
+ */
+export async function readReplayQueue(
+  redis: Pick<ReplayQueueRedis, "lrange">,
+  identity: string,
+  options: ReplayQueueOptions & {
+    /** @default 1000 */
+    limit?: number;
+  } = {},
+): Promise<QueuedReplayCommand[]> {
+  const limit = options.limit ?? DEFAULT_READ_LIMIT;
+  if (!Number.isInteger(limit) || limit < 1) return [];
+  const entries = await redis.lrange(
+    `${options.prefix ?? DEFAULT_PREFIX}${identity}`,
+    0,
+    limit - 1,
+  );
+  return entries
+    .map(readQueuedCommand)
+    .filter((command): command is QueuedReplayCommand => command !== null);
+}
+
+/**
+ * Removes one queued command, so it is never replayed. Resolves `false` when
+ * the command is no longer queued: it was replayed, discarded or removed.
+ */
+export async function removeReplayCommand(
+  redis: ReplayQueueRedis,
+  identity: string,
+  messageId: string,
+  options: ReplayQueueOptions = {},
+): Promise<boolean> {
+  const key = `${options.prefix ?? DEFAULT_PREFIX}${identity}`;
+  const entries = await redis.lrange(key, 0, LIST_END);
+  const entry = entries.find(
+    (candidate) => readQueuedCommand(candidate)?.messageId === messageId,
+  );
+  if (entry === undefined) return false;
+  return (await redis.lrem(key, 1, entry)) > 0;
 }

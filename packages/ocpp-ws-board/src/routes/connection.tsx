@@ -7,6 +7,7 @@ import {
   IconCopy,
   IconDatabase,
   IconDotsVertical,
+  IconDownload,
   IconExternalLink,
   IconMessage,
   IconNetwork,
@@ -17,6 +18,7 @@ import {
   IconTrash,
   IconX,
 } from "@tabler/icons-react";
+
 import { useState } from "react";
 import {
   Link,
@@ -24,6 +26,7 @@ import {
   useParams,
   useSearchParams,
 } from "react-router-dom";
+import { ChargerMeters } from "@/components/charger-meters";
 import { TrafficTable } from "@/components/traffic-table";
 import {
   DropdownMenu,
@@ -51,12 +54,15 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import { api } from "@/lib/api";
+import { API_BASE, api } from "@/lib/api";
+import { useCanOperate } from "@/lib/auth";
 import { time } from "@/lib/export";
+import { sentenceCase } from "@/lib/utils";
 import type {
   ConnectionRecord,
   JsonObject,
   JsonValue,
+  RemoteHistory,
   StoredMessage,
 } from "@/types";
 import type { CommandRecord } from "@/types/operations";
@@ -75,16 +81,28 @@ const DIRECTION_OPTIONS: Record<string, string> = {
   OUT: "Sent",
 };
 
+/** Where the charger page's messages came from, for a charger on another node. */
+function remoteHistoryText(history: RemoteHistory | undefined, shown: number) {
+  if (history?.status !== "answered")
+    return "That node's board did not answer, so its messages and meters are not shown here.";
+  if (shown < history.total)
+    return `Its messages and meters come from that node's board. The newest ${shown} of ${history.total} messages are shown, since one answer holds at most 1 MB.`;
+  return "Its messages and meters come from that node's board.";
+}
+
 export default function ConnectionPage() {
   const { identity = "" } = useParams();
   const [query, setQuery] = useSearchParams();
   const resource = useResource<
-    ConnectionRecord & { messages: StoredMessage[] }
+    ConnectionRecord & { messages: StoredMessage[]; history?: RemoteHistory }
   >(`/connections/${encodeURIComponent(identity)}`, 5000);
   const navigate = useNavigate();
+  const canOperate = useCanOperate();
 
-  // Navigation tab
-  const activeTab = query.get("tab") ?? "overview";
+  // Navigation tab; a viewer has no Quick Commands tab.
+  const requestedTab = query.get("tab") ?? "overview";
+  const activeTab =
+    requestedTab === "commands" && !canOperate ? "overview" : requestedTab;
   const setTab = (tab: string) => {
     const next = new URLSearchParams(query);
     if (tab === "overview") next.delete("tab");
@@ -383,7 +401,7 @@ export default function ConnectionPage() {
                         : "rose"
                   }
                 >
-                  {connection.status}
+                  {sentenceCase(connection.status)}
                 </Status>
                 <span
                   style={{
@@ -420,14 +438,20 @@ export default function ConnectionPage() {
         >
           <Refresh onClick={resource.refresh} />
           <Export data={connection} name={`charger-${identity}`} />
-          <Link
-            className="button primary"
-            style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}
-            to={`/commands?identity=${encodeURIComponent(identity)}`}
-          >
-            <IconSend size={15} />
-            <span>Command center</span>
-          </Link>
+          {canOperate && (
+            <Link
+              className="button primary"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+              }}
+              to={`/commands?identity=${encodeURIComponent(identity)}`}
+            >
+              <IconSend size={15} />
+              <span>Command center</span>
+            </Link>
+          )}
           <DropdownMenu>
             <DropdownMenuTrigger
               className="button icon-button"
@@ -437,13 +461,15 @@ export default function ConnectionPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuLabel>Charger operations</DropdownMenuLabel>
-              <DropdownMenuItem onClick={() => setTab("commands")}>
-                <IconTerminal2
-                  size={15}
-                  style={{ marginRight: 8, color: "var(--blue)" }}
-                />
-                Execute quick command
-              </DropdownMenuItem>
+              {canOperate && (
+                <DropdownMenuItem onClick={() => setTab("commands")}>
+                  <IconTerminal2
+                    size={15}
+                    style={{ marginRight: 8, color: "var(--blue)" }}
+                  />
+                  Execute quick command
+                </DropdownMenuItem>
+              )}
               <DropdownMenuItem
                 onClick={() =>
                   navigate(`/messages?identity=${encodeURIComponent(identity)}`)
@@ -462,25 +488,29 @@ export default function ConnectionPage() {
                 <IconAlertTriangle size={15} style={{ marginRight: 8 }} />
                 Inspect diagnostics & errors
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                disabled={connection?.status !== "online" || busy}
-                onClick={() => setConfirmation("disconnect")}
-              >
-                <IconPower
-                  size={15}
-                  style={{ marginRight: 8, color: "var(--amber, #f59e0b)" }}
-                />
-                Disconnect charger
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={busy}
-                onClick={() => setConfirmation("purge")}
-                style={{ color: "var(--rose)" }}
-              >
-                <IconTrash size={15} style={{ marginRight: 8 }} />
-                Remove charger records
-              </DropdownMenuItem>
+              {canOperate && <DropdownMenuSeparator />}
+              {canOperate && (
+                <DropdownMenuItem
+                  disabled={connection?.status !== "online" || busy}
+                  onClick={() => setConfirmation("disconnect")}
+                >
+                  <IconPower
+                    size={15}
+                    style={{ marginRight: 8, color: "var(--amber, #f59e0b)" }}
+                  />
+                  Disconnect charger
+                </DropdownMenuItem>
+              )}
+              {canOperate && !connection?.remote && (
+                <DropdownMenuItem
+                  disabled={busy}
+                  onClick={() => setConfirmation("purge")}
+                  style={{ color: "var(--rose)" }}
+                >
+                  <IconTrash size={15} style={{ marginRight: 8 }} />
+                  Remove charger records
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
@@ -575,6 +605,15 @@ export default function ConnectionPage() {
         </p>
       )}
 
+      {connection?.remote && (
+        <p className="remote-node-note" role="note">
+          Connected to node <strong>{connection.node}</strong>.{" "}
+          {remoteHistoryText(connection.history, connection.messages.length)}{" "}
+          Commands and Disconnect sent from here reach the charger through the
+          cluster. Its records can be removed only on that node's board.
+        </p>
+      )}
+
       {connection && (
         <>
           {/* KPI Metric Strip */}
@@ -653,6 +692,13 @@ export default function ConnectionPage() {
             </button>
             <button
               role="tab"
+              aria-selected={activeTab === "meters"}
+              onClick={() => setTab("meters")}
+            >
+              Meters & Energy
+            </button>
+            <button
+              role="tab"
               aria-selected={activeTab === "messages"}
               onClick={() => setTab("messages")}
             >
@@ -665,18 +711,22 @@ export default function ConnectionPage() {
             >
               Session Context
             </button>
-            <button
-              role="tab"
-              aria-selected={activeTab === "commands"}
-              onClick={() => setTab("commands")}
-            >
-              Quick Commands
-            </button>
+            {canOperate && (
+              <button
+                role="tab"
+                aria-selected={activeTab === "commands"}
+                onClick={() => setTab("commands")}
+              >
+                Quick Commands
+              </button>
+            )}
           </div>
+
+          {activeTab === "meters" && <ChargerMeters identity={identity} />}
 
           {/* Tab 1: Overview & Specs */}
           {activeTab === "overview" && (
-            <div className="split-layout">
+            <div className={canOperate ? "split-layout" : undefined}>
               {/* Left Column: Network & Specifications Card */}
               <div
                 style={{
@@ -777,162 +827,166 @@ export default function ConnectionPage() {
               </div>
 
               {/* Right Column: Quick Operations & Controls Card */}
-              <div
-                style={{
-                  display: "flex",
-                  flexDirection: "column",
-                  gap: "16px",
-                }}
-              >
+              {canOperate && (
                 <div
                   style={{
-                    background: "var(--card)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "10px",
-                    padding: "20px",
+                    display: "flex",
+                    flexDirection: "column",
+                    gap: "16px",
                   }}
                 >
                   <div
                     style={{
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "8px",
-                      marginBottom: "14px",
+                      background: "var(--card)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "10px",
+                      padding: "20px",
                     }}
                   >
-                    <IconPower
-                      size={18}
-                      style={{ color: "var(--amber, #f59e0b)" }}
-                    />
-                    <h3
-                      style={{ margin: 0, fontSize: "16px", fontWeight: 650 }}
-                    >
-                      Charger Controls
-                    </h3>
-                  </div>
-
-                  <p
-                    style={{
-                      fontSize: "13px",
-                      color: "var(--muted-foreground)",
-                      margin: "0 0 16px",
-                      lineHeight: 1.5,
-                    }}
-                  >
-                    Disconnect safely terminates the local socket connection.
-                    Physical chargers automatically initiate reconnect according
-                    to internal timers.
-                  </p>
-
-                  <div
-                    style={{
-                      display: "flex",
-                      flexDirection: "column",
-                      gap: "10px",
-                    }}
-                  >
-                    <button
-                      className="button"
+                    <div
                       style={{
                         display: "flex",
                         alignItems: "center",
-                        justifyContent: "center",
                         gap: "8px",
+                        marginBottom: "14px",
                       }}
-                      disabled={connection.status !== "online" || busy}
-                      onClick={() => setConfirmation("disconnect")}
                     >
-                      <IconPower size={16} />
-                      <span>Disconnect active socket</span>
-                    </button>
+                      <IconPower
+                        size={18}
+                        style={{ color: "var(--amber, #f59e0b)" }}
+                      />
+                      <h3
+                        style={{ margin: 0, fontSize: "16px", fontWeight: 650 }}
+                      >
+                        Charger Controls
+                      </h3>
+                    </div>
 
-                    <button
-                      className="button danger"
+                    <p
+                      style={{
+                        fontSize: "13px",
+                        color: "var(--muted-foreground)",
+                        margin: "0 0 16px",
+                        lineHeight: 1.5,
+                      }}
+                    >
+                      Disconnect closes the charger's connection, on whichever
+                      node holds it. Physical chargers reconnect on their own
+                      retry timers.
+                    </p>
+
+                    <div
                       style={{
                         display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "8px",
-                      }}
-                      disabled={busy}
-                      onClick={() => setConfirmation("purge")}
-                    >
-                      <IconTrash size={16} />
-                      <span>Remove charger records</span>
-                    </button>
-
-                    <Link
-                      className="button"
-                      style={{
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        gap: "8px",
-                        textAlign: "center",
-                      }}
-                      to={`/diagnostics?identity=${encodeURIComponent(identity)}`}
-                    >
-                      <IconAlertTriangle size={16} />
-                      <span>Inspect diagnostics log</span>
-                    </Link>
-                  </div>
-                </div>
-
-                {/* Quick Presets Trigger Box */}
-                <div
-                  style={{
-                    background: "var(--card)",
-                    border: "1px solid var(--border)",
-                    borderRadius: "10px",
-                    padding: "20px",
-                  }}
-                >
-                  <div
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      marginBottom: "12px",
-                    }}
-                  >
-                    <span style={{ fontSize: "14px", fontWeight: 600 }}>
-                      Quick Operations
-                    </span>
-                    <button
-                      onClick={() => setTab("commands")}
-                      style={{
-                        background: "transparent",
-                        border: 0,
-                        color: "var(--blue)",
-                        fontSize: "12px",
-                        cursor: "pointer",
-                        padding: 0,
+                        flexDirection: "column",
+                        gap: "10px",
                       }}
                     >
-                      Full composer &rarr;
-                    </button>
-                  </div>
-
-                  <div
-                    style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
-                  >
-                    {presets.slice(0, 4).map((preset, idx) => (
                       <button
-                        key={preset.name}
                         className="button"
-                        style={{ fontSize: "12px", padding: "6px 10px" }}
-                        disabled={connection.status !== "online"}
-                        onClick={() => {
-                          handleSelectPreset(String(idx));
-                          setTab("commands");
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                        }}
+                        disabled={connection.status !== "online" || busy}
+                        onClick={() => setConfirmation("disconnect")}
+                      >
+                        <IconPower size={16} />
+                        <span>Disconnect active socket</span>
+                      </button>
+
+                      {!connection.remote && (
+                        <button
+                          className="button danger"
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            gap: "8px",
+                          }}
+                          disabled={busy}
+                          onClick={() => setConfirmation("purge")}
+                        >
+                          <IconTrash size={16} />
+                          <span>Remove charger records</span>
+                        </button>
+                      )}
+
+                      <Link
+                        className="button"
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "center",
+                          gap: "8px",
+                          textAlign: "center",
+                        }}
+                        to={`/diagnostics?identity=${encodeURIComponent(identity)}`}
+                      >
+                        <IconAlertTriangle size={16} />
+                        <span>Inspect diagnostics log</span>
+                      </Link>
+                    </div>
+                  </div>
+
+                  {/* Quick Presets Trigger Box */}
+                  <div
+                    style={{
+                      background: "var(--card)",
+                      border: "1px solid var(--border)",
+                      borderRadius: "10px",
+                      padding: "20px",
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "space-between",
+                        marginBottom: "12px",
+                      }}
+                    >
+                      <span style={{ fontSize: "14px", fontWeight: 600 }}>
+                        Quick Operations
+                      </span>
+                      <button
+                        onClick={() => setTab("commands")}
+                        style={{
+                          background: "transparent",
+                          border: 0,
+                          color: "var(--blue)",
+                          fontSize: "12px",
+                          cursor: "pointer",
+                          padding: 0,
                         }}
                       >
-                        {preset.name}
+                        Full composer &rarr;
                       </button>
-                    ))}
+                    </div>
+
+                    <div
+                      style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}
+                    >
+                      {presets.slice(0, 4).map((preset, idx) => (
+                        <button
+                          key={preset.name}
+                          className="button"
+                          style={{ fontSize: "12px", padding: "6px 10px" }}
+                          disabled={connection.status !== "online"}
+                          onClick={() => {
+                            handleSelectPreset(String(idx));
+                            setTab("commands");
+                          }}
+                        >
+                          {preset.name}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 
@@ -975,7 +1029,7 @@ export default function ConnectionPage() {
                       className="w-37.5"
                       aria-label="Filter direction"
                     >
-                      <SelectValue className={"capitalize"} />
+                      <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
                       <SelectItem value="all">Both directions</SelectItem>
@@ -999,6 +1053,15 @@ export default function ConnectionPage() {
                     <IconExternalLink size={15} />
                     <span>Open in live inspector</span>
                   </Link>
+                  <a
+                    className="button"
+                    download
+                    title="Every frame the board retains for this charger, not only the ones loaded here"
+                    href={`${API_BASE}/messages/export?format=csv&identity=${encodeURIComponent(identity)}`}
+                  >
+                    <IconDownload size={15} />
+                    <span>Download all retained (CSV)</span>
+                  </a>
                 </div>
               </div>
 
@@ -1141,7 +1204,6 @@ export default function ConnectionPage() {
                             ? "No compatible presets for protocol"
                             : "Choose a protocol-compatible preset"
                         }
-                        className={"capitalize"}
                       />
                     </SelectTrigger>
                     <SelectContent>

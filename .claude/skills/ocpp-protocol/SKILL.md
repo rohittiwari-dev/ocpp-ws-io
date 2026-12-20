@@ -71,7 +71,7 @@ Tests: `format-violation-code`, `protocol-error-codes`, `rpc-error-replies`, `th
   - Each side pings every `pingIntervalMs`.
   - A missing pong terminates the socket (`pongTimeoutMs`), and the client reconnects.
 - **Duplicate connections.** OCPP does not cover these. The default, `replace`, closes the old connection with 4000 "Evicted by new connection". `reject` answers the new one with HTTP 409. Either way the connection that arrived last wins, and an overtaken handshake gets 409.
-- **Payload limit.** A frame over `maxPayloadBytes` (64 KB by default) closes the connection with 1009, with no CALLERROR.
+- **Payload limit.** A frame over `maxPayloadBytes` (1 MiB by default) closes the connection with 1009, with no CALLERROR.
 
 ## Where the rules live
 

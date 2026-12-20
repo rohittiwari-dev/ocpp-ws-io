@@ -26,7 +26,7 @@ export interface PiiRedactorOptions {
    * The replacement string to use for redacted values.
    * @default "***REDACTED***"
    */
-  replacement?: string;
+  replacement?: string | undefined;
 
   /**
    * Redact inbound payloads. (default: true)
@@ -34,7 +34,7 @@ export interface PiiRedactorOptions {
    * The redacted value is what your handlers receive, since they read the same
    * payload — see the caveat on the plugin itself.
    */
-  incoming?: boolean;
+  incoming?: boolean | undefined;
 
   /**
    * Redact outbound payloads. (default: **false**)
@@ -54,7 +54,7 @@ export interface PiiRedactorOptions {
    * `includePayload`, or your logger. Enable it only when every key in
    * `sensitiveKeys` is one the charge point does not need to act on.
    */
-  outgoing?: boolean;
+  outgoing?: boolean | undefined;
 }
 
 /**

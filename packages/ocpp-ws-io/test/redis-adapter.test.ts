@@ -1,8 +1,16 @@
 import { describe, it, expect, vi } from "vitest";
-import { createDriver, RedisAdapter } from "../src/adapters/redis/index.js";
+import {
+  createDriver,
+  RedisAdapter,
+  type RedisLikeClient,
+} from "../src/adapters/redis/index.js";
 
-// Mock Redis client
-const createMockRedis = () => ({
+/** A mock with the commands a test reaches, typed as a client for RedisAdapter. */
+const asClient = <T extends object>(mock: T) => mock as T & RedisLikeClient;
+
+// Only the connection commands: these tests never send a command.
+const createMockRedis = () => {
+  const mock = {
   publish: vi.fn().mockResolvedValue(1),
   subscribe: vi.fn().mockResolvedValue(undefined),
   unsubscribe: vi.fn().mockResolvedValue(undefined),
@@ -10,7 +18,9 @@ const createMockRedis = () => ({
   removeListener: vi.fn(),
   disconnect: vi.fn().mockResolvedValue(undefined),
   quit: vi.fn().mockResolvedValue(undefined),
-});
+  };
+  return mock as typeof mock & RedisLikeClient;
+};
 
 describe("RedisAdapter", () => {
   // B20: poolSize > 1 needs driverFactory, which the clustering guide builds
@@ -108,7 +118,10 @@ describe("RedisAdapter", () => {
   it("should disconnect and cleanup", async () => {
     const pub = createMockRedis();
     const sub = createMockRedis();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     await adapter.disconnect();
 
@@ -117,7 +130,8 @@ describe("RedisAdapter", () => {
   });
 
   it("should use disconnect() if quit() is missing", async () => {
-    const createDisconnectMock = () => ({
+    const createDisconnectMock = () => {
+      const mock = {
       publish: vi.fn(),
       subscribe: vi.fn(),
       unsubscribe: vi.fn(),
@@ -125,12 +139,17 @@ describe("RedisAdapter", () => {
       removeListener: vi.fn(),
       disconnect: vi.fn().mockResolvedValue(undefined),
       // no quit
-    });
+      };
+      return mock as typeof mock & RedisLikeClient;
+    };
 
     const pub = createDisconnectMock();
     const sub = createDisconnectMock();
     // @ts-ignore
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     await adapter.disconnect();
 
@@ -189,7 +208,8 @@ describe("RedisAdapter", () => {
 });
 
 describe("RedisAdapter (Node Redis v4)", () => {
-  const createNodeRedisMock = () => ({
+  const createNodeRedisMock = () => {
+    const mock = {
     isOpen: true,
     connect: vi.fn(),
     publish: vi.fn().mockResolvedValue(1),
@@ -199,7 +219,9 @@ describe("RedisAdapter (Node Redis v4)", () => {
     on: vi.fn(),
     removeListener: vi.fn(),
     // Node Redis doesn't use 'on' for messages
-  });
+    };
+    return mock as typeof mock & RedisLikeClient;
+  };
 
   it("should use NodeRedisDriver and subscribe with handler", async () => {
     const pub = createNodeRedisMock();
@@ -234,7 +256,10 @@ describe("RedisAdapter (Node Redis v4)", () => {
     const pub = createNodeRedisMock();
     const sub = createNodeRedisMock();
     // @ts-ignore
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     await adapter.disconnect();
 
@@ -246,7 +271,8 @@ describe("RedisAdapter (Node Redis v4)", () => {
 // ─── Stream & Unicast Coverage ──────────────────────────────────
 
 describe("RedisAdapter Streams", () => {
-  const createStreamMock = () => ({
+  const createStreamMock = () => {
+    const mock = {
     publish: vi.fn().mockResolvedValue(1),
     subscribe: vi.fn().mockResolvedValue(undefined),
     unsubscribe: vi.fn().mockResolvedValue(undefined),
@@ -263,7 +289,9 @@ describe("RedisAdapter Streams", () => {
     del: vi.fn(),
     expire: vi.fn(),
     pipeline: vi.fn().mockReturnValue({ set: vi.fn(), exec: vi.fn() }),
-  });
+    };
+    return mock as typeof mock & RedisLikeClient;
+  };
 
   it("should publish to streams for ocpp:node: channels", async () => {
     const pub = createStreamMock();
@@ -283,7 +311,10 @@ describe("RedisAdapter Streams", () => {
   it("should not mutate unicast payloads (M3: __seq removed)", async () => {
     const pub = createStreamMock();
     const sub = createStreamMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     const data = { method: "Test", params: {} } as any;
     await adapter.publish("ocpp:node:n1", data);
@@ -294,7 +325,10 @@ describe("RedisAdapter Streams", () => {
   it("should subscribe to streams and start polling", async () => {
     const pub = createStreamMock();
     const sub = createStreamMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     const handler = vi.fn();
     await adapter.subscribe("ocpp:node:mynode", handler);
@@ -309,7 +343,10 @@ describe("RedisAdapter Streams", () => {
   it("should unsubscribe from stream channels", async () => {
     const pub = createStreamMock();
     const sub = createStreamMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     await adapter.subscribe("ocpp:node:n1", vi.fn());
     await adapter.unsubscribe("ocpp:node:n1");
@@ -323,7 +360,8 @@ describe("RedisAdapter Streams", () => {
 // ─── Presence Coverage ──────────────────────────────────────────
 
 describe("RedisAdapter Presence", () => {
-  const createPresenceMock = () => ({
+  const createPresenceMock = () => {
+    const mock = {
     publish: vi.fn().mockResolvedValue(1),
     subscribe: vi.fn().mockResolvedValue(undefined),
     unsubscribe: vi.fn().mockResolvedValue(undefined),
@@ -336,7 +374,9 @@ describe("RedisAdapter Presence", () => {
     mget: vi.fn(),
     del: vi.fn(),
     pipeline: vi.fn().mockReturnValue({ set: vi.fn(), exec: vi.fn() }),
-  });
+    };
+    return mock as typeof mock & RedisLikeClient;
+  };
 
   it("should set and get presence", async () => {
     const pub = createPresenceMock();
@@ -363,7 +403,10 @@ describe("RedisAdapter Presence", () => {
   it("should get presence batch", async () => {
     const pub = createPresenceMock();
     const sub = createPresenceMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     pub.mget.mockResolvedValue(["node-a", null]);
     const result = await adapter.getPresenceBatch(["CP-1", "CP-2"]);
@@ -373,7 +416,10 @@ describe("RedisAdapter Presence", () => {
   it("should return empty array for empty presence batch", async () => {
     const pub = createPresenceMock();
     const sub = createPresenceMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     const result = await adapter.getPresenceBatch([]);
     expect(result).toEqual([]);
@@ -395,7 +441,10 @@ describe("RedisAdapter Presence", () => {
   it("should set presence batch with pipeline", async () => {
     const pub = createPresenceMock();
     const sub = createPresenceMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     await adapter.setPresenceBatch([
       { identity: "CP-1", nodeId: "n1", ttl: 60 },
@@ -407,7 +456,10 @@ describe("RedisAdapter Presence", () => {
   it("should return early for empty setPresenceBatch", async () => {
     const pub = createPresenceMock();
     const sub = createPresenceMock();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     pub.pipeline = vi.fn();
     await adapter.setPresenceBatch([]);
@@ -438,7 +490,10 @@ describe("RedisAdapter Metrics", () => {
       pipeline: vi.fn().mockReturnValue({ set: vi.fn(), exec: vi.fn() }),
     };
     const sub = { ...pub };
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     // Subscribe to trigger stream polling
     await adapter.subscribe("ocpp:node:m1", vi.fn());
@@ -476,7 +531,10 @@ describe("RedisAdapter publishBatch", () => {
       }),
     };
     const sub = { ...pub };
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
 
     await adapter.publishBatch([
       { channel: "ocpp:node:n1", data: { m: "unicast" } },
@@ -516,7 +574,10 @@ describe("presence cache pruning (H3)", () => {
 
   it("removePresence deletes the rehydration cache entry", async () => {
     const { pub, sub } = stubClients();
-    const adapter = new RedisAdapter({ pubClient: pub, subClient: sub });
+    const adapter = new RedisAdapter({
+      pubClient: asClient(pub),
+      subClient: asClient(sub),
+    });
     await adapter.setPresence("CP-X", "node-1", 60);
     expect((adapter as any)._presenceCache.has("CP-X")).toBe(true);
 

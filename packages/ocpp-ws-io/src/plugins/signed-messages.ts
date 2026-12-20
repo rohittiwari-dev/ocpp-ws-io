@@ -69,45 +69,47 @@ export interface SignedMessagesOptions {
    * The signing key, PEM or KeyObject. A P-256 EC key signs ES256 and an RSA
    * key RS256, unless `algorithm` says RS384.
    */
-  privateKey?: string | KeyObject;
-  algorithm?: SignedMessageAlgorithm;
+  privateKey?: string | KeyObject | undefined;
+  algorithm?: SignedMessageAlgorithm | undefined;
   /**
    * The certificate of `privateKey`, PEM or X509Certificate. Its thumbprint is
    * sent as x5t#S256 so the receiver can find the key (§7.4).
    */
-  certificate?: string | X509Certificate;
+  certificate?: string | X509Certificate | undefined;
   /** Instead of `privateKey`: a signer of your own. */
-  signer?: SignedMessageSigner;
+  signer?: SignedMessageSigner | undefined;
   /**
    * Which outgoing calls and SENDs to sign. A reply to a signed request is
    * signed whenever there is a key, as §7.2 requires. CALLERRORs are never
    * signed: the format has no action for them.
    */
-  sign?: SignedMessageActions;
+  sign?: SignedMessageActions | undefined;
   /**
    * Returns the key for a received signed message, found from its header
    * (usually `x5t#S256`), or undefined when there is none. Without `verify`,
    * signed messages are only unwrapped: §7.2 makes extracting the message
    * mandatory and checking the signature optional.
    */
-  verify?: (
-    header: SignedMessageHeader,
-  ) =>
-    | SignedMessageVerifyKey
-    | undefined
-    | Promise<SignedMessageVerifyKey | undefined>;
+  verify?:
+    | ((
+        header: SignedMessageHeader,
+      ) =>
+        | SignedMessageVerifyKey
+        | undefined
+        | Promise<SignedMessageVerifyKey | undefined>)
+    | undefined;
   /**
    * Actions that must arrive signed, including the replies to calls this
    * side signed; anything unsigned is refused with SecurityError. Needs
    * `verify`. Default: none.
    */
-  requireSignature?: SignedMessageActions;
+  requireSignature?: SignedMessageActions | undefined;
   /**
    * How the message type field is spelled in the headers this side writes.
    * Received headers may use either spelling.
    * @default "OCPPMessageTypedId" (the OCPP 2.0.1 Part 4 text)
    */
-  messageTypeHeader?: "OCPPMessageTypedId" | "OCPPMessageTypeId";
+  messageTypeHeader?: "OCPPMessageTypedId" | "OCPPMessageTypeId" | undefined;
 }
 
 const SIGNED_SUFFIX = "-Signed";
