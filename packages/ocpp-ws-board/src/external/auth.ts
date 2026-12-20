@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import type {
   AuthResult,
   BoardAuthConfig,
@@ -12,17 +12,15 @@ const DEFAULT_TTL_MS = 86_400_000;
 /** Sign-ins kept at once; past this, a new sign-in is refused. */
 const MAX_SESSIONS = 10_000;
 
-function digest(value: string): Buffer {
-  return createHash("sha256").update(value, "utf8").digest();
-}
-
 /**
- * Whether `given` matches `expected`, in a time that does not depend on where
- * they differ. Hashing first gives both sides 32 bytes, so the length of the
- * guess leaks nothing either.
+ * Whether `given` matches `expected`, using constant-time comparison for
+ * equal-length byte sequences.
  */
 function sameSecret(given: string | undefined, expected: string): boolean {
-  return timingSafeEqual(digest(given ?? ""), digest(expected));
+  const givenBuf = Buffer.from(given ?? "", "utf8");
+  const expectedBuf = Buffer.from(expected, "utf8");
+  if (givenBuf.length !== expectedBuf.length) return false;
+  return timingSafeEqual(givenBuf, expectedBuf);
 }
 
 /** An empty secret would let an empty login in, so the board refuses to start. */
