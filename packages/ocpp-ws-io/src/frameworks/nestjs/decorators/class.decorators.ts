@@ -1,6 +1,7 @@
 import { SetMetadata } from "@nestjs/common";
 import type { MiddlewareFunction } from "../../../core/middleware.js";
-import type { CORSOptions, MiddlewareContext } from "../../../types/index.js";
+import type { MiddlewareContext } from "../../../types/middleware.js";
+import type { CORSOptions } from "../../../types/server.js";
 import {
   OCPP_CORS_METADATA,
   OCPP_GATEWAY_METADATA,

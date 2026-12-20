@@ -83,7 +83,6 @@
     "@babel/core": "^8.1.8",
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/nunito-sans": "^5.3.1",
-    "@fontsource-variable/raleway": "^5.3.1",
     "@rolldown/plugin-babel": "^0.3.2",
     "@tabler/icons-react": "^3.59.0",
     "@tailwindcss/vite": "^4.3.5",

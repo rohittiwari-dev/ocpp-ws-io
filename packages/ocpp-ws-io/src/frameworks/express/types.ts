@@ -1,8 +1,9 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import type { OCPPServer } from "../../server/server.js";
 import type { OCPPServerClient } from "../../server/server-client.js";
-import type { CloseOptions, OCPPServerStats } from "../../types/index.js";
+import type { CloseOptions } from "../../types/calls.js";
 import type { AnyOCPPProtocol } from "../../types/protocol.js";
+import type { OCPPServerStats } from "../../types/server.js";
 
 /** `req.ocpp`, for a server of protocols P (FW1). */
 export interface OcppExpressContext<
