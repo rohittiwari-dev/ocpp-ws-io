@@ -63,10 +63,12 @@ type NotA16Action = HandlerOf<"ocpp1.6", "TransactionEvent">;
 // The shared part takes the context of either version; `protocol` narrows it.
 function idOf(ctx: HandlerContextOf<"ocpp1.6" | "ocpp2.0.1", "Authorize">) {
   if (ctx.protocol === "ocpp1.6") {
-    expectTypeOf(ctx.params).toEqualTypeOf<OCPP16.AuthorizeRequest>();
+    expectTypeOf(ctx.params).toExtend<OCPP16.AuthorizeRequest>();
+    expectTypeOf<OCPP16.AuthorizeRequest>().toExtend<typeof ctx.params>();
     return ctx.params.idTag;
   }
-  expectTypeOf(ctx.params).toEqualTypeOf<OCPP201.AuthorizeRequest>();
+  expectTypeOf(ctx.params).toExtend<OCPP201.AuthorizeRequest>();
+  expectTypeOf<OCPP201.AuthorizeRequest>().toExtend<typeof ctx.params>();
   return ctx.params.idToken.idToken;
 }
 expectTypeOf(idOf).returns.toEqualTypeOf<string>();

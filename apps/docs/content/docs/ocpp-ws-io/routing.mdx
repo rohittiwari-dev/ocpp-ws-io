@@ -51,6 +51,8 @@ chargerRoute.on("client", (client) => {
 await server.listen(3000);
 ```
 
+A `client` listener that throws, on the server or on a route, closes that connection with code 1011 ("Internal error"). The server logs the error with the charger's identity and emits `error` with a message that names it. The usual cause is one action handled twice for one connection, such as a route's `handle("Heartbeat", ...)` and a server `client` listener that also handles `Heartbeat`: the second `handle()` throws "already registered".
+
 ### Path Matching
 
 The `.route()` method supports exact string matching, Express-style parameters, and Regular Expressions:

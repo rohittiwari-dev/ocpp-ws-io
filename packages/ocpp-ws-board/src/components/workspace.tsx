@@ -7,13 +7,28 @@ import {
 } from "@tabler/icons-react";
 import type { ReactNode } from "react";
 import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import {
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { downloadJson } from "@/lib/export";
+import { downloadJson, downloadRows } from "@/lib/export";
+import type { Column, ExportFormat } from "@/lib/tabular";
+import { plural } from "@/lib/utils";
+
+const ROW_FORMATS: readonly { format: ExportFormat; label: string }[] = [
+  { format: "csv", label: "CSV, for spreadsheets" },
+  { format: "ndjson", label: "NDJSON, one record per line" },
+  { format: "json", label: "JSON array" },
+];
 
 export const PAGE_SIZE_OPTIONS = [6, 10, 15, 25, 50, 100] as const;
 export type PageSize = (typeof PAGE_SIZE_OPTIONS)[number];
@@ -139,6 +154,38 @@ export function Export<T>({ data, name }: { data: T; name: string }) {
     </button>
   );
 }
+/** Exports the rows the page shows, after its filters, in a chosen format. */
+export function ExportRows<Row>({
+  rows,
+  name,
+  columns,
+}: {
+  rows: readonly Row[];
+  name: string;
+  columns: readonly Column<Row>[];
+}) {
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger className="button">
+        <IconArrowDown size={17} />
+        Export
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        <DropdownMenuLabel>
+          {plural(rows.length, "row")} in this view
+        </DropdownMenuLabel>
+        {ROW_FORMATS.map(({ format, label }) => (
+          <DropdownMenuItem
+            key={format}
+            onClick={() => downloadRows(name, format, rows, columns)}
+          >
+            {label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
 export function Pagination({
   page,
   count,
@@ -196,7 +243,7 @@ export function Pagination({
                 className="w-16.5"
                 aria-label="Rows per page"
               >
-                <SelectValue className={"capitalize"} />
+                <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {PAGE_SIZE_OPTIONS.map((opt) => (

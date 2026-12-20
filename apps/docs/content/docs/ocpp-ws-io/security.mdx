@@ -204,7 +204,7 @@ const server = new OCPPServer({
 
 `false` answers 404 and emits an `AUTH_FAILED` security event. A throw answers 500 and emits `UPGRADE_ERROR`, with the error logged on the server and kept out of the response. Under profile 1/2 a request without Basic Auth credentials gets 401 first, so it never reaches your database. Note that `ctx.reject()` without a code answers 401.
 
-**Identity format.** OCPP 2.0.1 and 2.1 define the identity as an identifierString (`a-z A-Z 0-9 * - _ = + | @ .`) without `:`, because it is also the Basic Auth username, of at most 48 characters (OCPP-J §3.1.1; the `:` rule is "SHALL NOT" in 2.1 and in the 2.0.1 errata 2023-12). OCPP 1.6J sets no rule. With `strictMode`, the server applies these rules for the negotiated version. `maxIdentityLength` sets your own limit instead: it applies with or without `strictMode` and replaces the 48. A violation is answered with HTTP 400.
+**Identity format.** OCPP 2.0.1 and 2.1 define the identity as an identifierString (`a-z A-Z 0-9 * - _ = + | @ .`) without `:`, because it is also the Basic Auth username, of at most 48 characters (OCPP-J §3.1.1; the `:` rule is "SHALL NOT" in 2.1 and in the 2.0.1 errata 2023-12). OCPP 1.6J sets no rule. With `strictMode`, the server applies these rules for the negotiated version. `maxIdentityLength` sets your own limit instead: it applies with or without `strictMode` and replaces the 48. A violation is answered with HTTP 400. The rules apply to the identity in the URL, before your `auth` callback runs. An identity your callback sets with `ctx.accept({ identity })`, such as `tenant-a:CP001`, is a name on your side only: the charger never sees it, so it is not checked against them.
 
 ```typescript
 const server = new OCPPServer({
@@ -219,22 +219,29 @@ const server = new OCPPServer({
 ## Payload Size Limit
 
 By default, the server closes the connection with code **1009** (Message Too
-Big) when a WebSocket frame is larger than **64KB**, before it is JSON-parsed.
+Big) when a WebSocket frame is larger than **1 MiB** (1048576 bytes), before it is JSON-parsed.
 No CALLERROR is sent, so the charger has to reconnect. This prevents a
 malicious client from sending a multi-gigabyte payload that would exhaust
-Node.js heap memory (OOM).
+Node.js heap memory (OOM). The server connection's `close` event reports
+1009 too.
 
 You can tune the limit with `maxPayloadBytes`:
 
 ```typescript
 const server = new OCPPServer({
-  maxPayloadBytes: 131072, // 128 KB
+  maxPayloadBytes: 256 * 1024, // 256 KB, for chargers you know send small messages
 });
 ```
 
-<Callout type="info">
-  64 KB is well above the maximum size of any valid OCPP message. Only raise
-  this limit if you have a documented need for larger payloads.
+<Callout type="warn">
+  OCPP sets no maximum message size, and valid messages pass 64 KB. A charger
+  with a large device model sends a `NotifyReport` of about 87 KB for 200
+  variables, and a 1.6 `GetConfiguration` answer with 400 keys is about 74 KB.
+  The server closes the connection on a frame over the limit, and the charger
+  sends it again after it reconnects, so a limit set too low loops. OCPP 2.0.1
+  bounds only what the CSMS sends (`DeviceDataCtrlr.BytesPerMessage`). Lower
+  `maxPayloadBytes` only for chargers you know, and raise it for very large
+  device models.
 </Callout>
 
 ## TLS Certificate Hot-Reload

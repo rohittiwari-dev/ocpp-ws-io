@@ -78,11 +78,66 @@ v16.route("/f/:id").handle("Heartbeat", () => ({ currentTime: "", /*full-router-
 v16.route("/fa/:id").handle("Heartbeat", async () => ({ currentTime: "", /*full-async-router-handle*/ }));
 browser.handle("Heartbeat", () => ({ currentTime: "", /*full-browser-handle*/ }));
 browser.handle("Heartbeat", async () => ({ currentTime: "", /*full-async-browser-handle*/ }));
+
+// UX1: several versions. Their requests and responses share few fields.
+const twoVersions = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protocols: ["ocpp1.6", "ocpp2.0.1"] });
+twoVersions.handle("BootNotification", (ctx) => {
+  void ctx.params./*mixed-params*/;
+  if (ctx.protocol === "ocpp2.0.1") void ctx.params./*mixed-params-narrowed*/;
+  if (ctx.protocol === "ocpp1.6") { const /*hover-narrowed*/p16 = ctx.params; void p16; }
+  const /*hover-unnarrowed*/both = ctx.params;
+  void both;
+  return { status: "Accepted", currentTime: "", interval: 1 };
+});
+twoVersions.handle("Reset", (ctx) => {
+  if (ctx.protocol === "ocpp1.6") { const /*hover-shared*/r16 = ctx.params; void r16; }
+  return { status: "Accepted" };
+});
+mixed.on("client", (client) => {
+  client.handle("BootNotification", (ctx) => {
+    void ctx.params./*mixed-connection-params*/;
+    return { status: "Accepted", currentTime: "", interval: 1 };
+  });
+});
+mixed.route("/m/:id").handle("BootNotification", (ctx) => {
+  void ctx.params./*mixed-route-params*/;
+  return { status: "Accepted", currentTime: "", interval: 1 };
+});
+void twoVersions.call("BootNotification", { chargePointVendor: "v", chargePointModel: "m" }).then((r) => r./*mixed-call-result*/);
+void mixed.sendToClient("CP1", "Reset", { type: "Hard" }).then((r) => r?./*mixed-send-to-client-result*/);
+
+// OP2: no protocol with types. OCPP names and fields are suggested; any name
+// and object are still accepted.
+const emptyList = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protocols: [] });
+const vendorOnly = new OCPPClient({ identity: "CP1", endpoint: "ws://x", protocols: ["vendor-x"] });
+const emptyServer = new OCPPServer({ protocols: [] });
+// Names are asked on their own calls: an editor that just completed a name
+// can answer the same call's handler from a stale check.
+emptyList.handle("Heartbeat", () => ({}));
+vendorOnly.handle("Heartbeat", () => ({}));
+emptyServer.route("/e/:id").handle("Heartbeat", () => ({}));
+void emptyList.call("Heartbeat", {});
+void vendorOnly.safeCall("Heartbeat", {});
+void emptyServer.sendToClient("CP1", "Heartbeat", {});
+emptyList.handle("BootNotification", (ctx) => { void ctx.params./*op2-params*/; return {}; });
+vendorOnly.handle("BootNotification", (ctx) => { void ctx.params./*op2-vendor-params*/; return {}; });
+emptyServer.route("/e/:id").handle("BootNotification", (ctx) => { void ctx.params./*op2-route-params*/; return {}; });
+void emptyList.call("BootNotification", { /*op2-call-params*/ });
+void vendorOnly.safeCall("BootNotification", { /*op2-vendor-call-params*/ });
+void emptyServer.sendToClient("CP1", "BootNotification", { /*op2-send-to-client-params*/ });
+void emptyList.call("VendorPing", { anything: 1 });
 `;
 
 const pkg = join(__dirname, "..");
 const file = join(pkg, "test", "__suggestions__.ts").replace(/\\/g, "/");
 let service: ts.LanguageService;
+
+/** The editor's hover text for the identifier right after a marker. */
+function hoverAt(marker: string): string {
+  const pos = source.indexOf(`/*${marker}*/`) + `/*${marker}*/`.length;
+  const info = service.getQuickInfoAtPosition(file, pos);
+  return ts.displayPartsToString(info?.displayParts ?? []);
+}
 
 /** Property names the editor suggests at a marker. */
 function suggestionsAt(marker: string): string[] {
@@ -201,6 +256,58 @@ describe("editor suggestions", () => {
     ["broadcast-params"],
   ])("suggests the request fields in %s", (marker) => {
     expect(suggestionsAt(marker)).toEqual(["connectorId", "type"]);
+  });
+
+  // UX1. An editor suggests only the fields every version has, and 1.6 and
+  // 2.0.1 share none in BootNotification, so the list was empty.
+  const bootBoth = ["chargePointVendor", "chargingStation", "reason"];
+  it.each([
+    ["mixed-params", bootBoth],
+    ["mixed-connection-params", bootBoth],
+    ["mixed-route-params", bootBoth],
+    ["mixed-params-narrowed", ["chargingStation", "reason"]],
+    ["mixed-call-result", ["currentTime", "statusInfo"]],
+    ["mixed-send-to-client-result", ["status", "statusInfo"]],
+  ])("suggests the fields of every version in %s", (marker, expected) => {
+    expect(suggestionsAt(marker)).toEqual(expect.arrayContaining(expected));
+  });
+
+  // UX1a. The other versions' fields are named as one type in hover text,
+  // not listed one by one as `?: never`.
+  it("names the other versions' fields as one type in hover text", () => {
+    expect(hoverAt("hover-narrowed")).toBe(
+      "const p16: OCPP16.BootNotificationRequest & NotInThisVersion<keyof OCPP201.BootNotificationRequest>",
+    );
+    expect(hoverAt("hover-unnarrowed")).not.toContain("?: never");
+    expect(hoverAt("hover-shared")).toMatch(
+      /^const r16: OCPP16\.ResetRequest & NotInThisVersion<("evseId" \| "customData"|"customData" \| "evseId")>$/,
+    );
+  });
+
+  // OP2. With `protocols: []` or only untyped protocols, any action name is
+  // accepted; the OCPP names and their fields are now suggested too.
+  it.each([
+    ['emptyList.handle("'],
+    ['vendorOnly.handle("'],
+    ['emptyServer.route("/e/:id").handle("'],
+    ['emptyList.call("'],
+    ['vendorOnly.safeCall("'],
+    ['emptyServer.sendToClient("CP1", "'],
+  ])("suggests the OCPP action names after %s", (prefix) => {
+    const pos = source.indexOf(prefix) + prefix.length;
+    const names = (service.getCompletionsAtPosition(file, pos, {})?.entries ?? []).map((e) => e.name);
+    expect(names).toEqual(expect.arrayContaining(["BootNotification", "TransactionEvent", "StartTransaction"]));
+  });
+
+  it.each([
+    ["op2-params"],
+    ["op2-vendor-params"],
+    ["op2-route-params"],
+    ["op2-call-params"],
+    ["op2-vendor-call-params"],
+    ["op2-send-to-client-params"],
+  ])("suggests the OCPP request fields in %s", (marker) => {
+    expect(suggestionsAt(marker)).toEqual(expect.arrayContaining(bootBoth));
   });
 
   it.each([

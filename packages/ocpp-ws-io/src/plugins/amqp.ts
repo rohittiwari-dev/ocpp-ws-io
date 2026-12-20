@@ -22,7 +22,7 @@ export interface AmqpChannelLike {
   close(): Promise<void> | void;
 }
 
-type AmqpEvent =
+export type AmqpEvent =
   | "connect"
   | "disconnect"
   | "message"
@@ -58,13 +58,15 @@ export interface AmqpPluginOptions {
    * Purely observational — it cannot retry, and the plugin's behaviour is
    * unchanged whether or not it is set.
    */
-  onError?: (error: Error, ctx: { event: string; routingKey: string }) => void;
+  onError?:
+    | ((error: Error, ctx: { event: string; routingKey: string }) => void)
+    | undefined;
 
   /**
    * Exchange to publish to.
    * @default "ocpp.events"
    */
-  exchange?: string;
+  exchange?: string | undefined;
 
   /**
    * Routing key pattern. `{event}` and `{identity}` are interpolated. The
@@ -72,36 +74,38 @@ export interface AmqpPluginOptions {
    * percent-encoded (`a.b` is `a%2Eb`): it stays one word.
    * @default "ocpp.{event}.{identity}"
    */
-  routingKey?: string;
+  routingKey?: string | undefined;
 
   /**
    * Which events to publish.
    * @default ["connect", "disconnect", "message", "security"]
    */
-  events?: AmqpEvent[];
+  events?: AmqpEvent[] | undefined;
 
   /**
    * AMQP publish options.
    */
-  publishOptions?: {
-    /** Mark messages as persistent (survives broker restart). @default true */
-    persistent?: boolean;
-    /** Message priority (0-9). */
-    priority?: number;
-    /** Content type header. @default "application/json" */
-    contentType?: string;
-  };
+  publishOptions?:
+    | {
+        /** Mark messages as persistent (survives broker restart). @default true */
+        persistent?: boolean | undefined;
+        /** Message priority (0-9). */
+        priority?: number | undefined;
+        /** Content type header. @default "application/json" */
+        contentType?: string | undefined;
+      }
+    | undefined;
 
   /**
    * Include full message payloads.
    * @default false
    */
-  includePayload?: boolean;
+  includePayload?: boolean | undefined;
 
   /**
    * Optional async worker for non-blocking publishes.
    */
-  worker?: AsyncWorkerPlugin;
+  worker?: AsyncWorkerPlugin | undefined;
 }
 
 /**

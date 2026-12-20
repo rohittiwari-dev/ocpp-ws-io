@@ -202,7 +202,7 @@ ocpp-ts validated every request it received against the 1.6 schemas, but not ans
 | | ocpp-ts | ocpp-ws-io | To keep ocpp-ts's |
 | --- | --- | --- | --- |
 | Keep-alive | No pings | Pings every 30 s, and drops a connection whose pong doesn't arrive in time | `pingIntervalMs: 0` |
-| Largest frame accepted | 100 MiB, the `ws` default | 64 KB. A larger frame closes the connection with 1009 | `maxPayloadBytes` |
+| Largest frame accepted | 100 MiB, the `ws` default | 1 MiB. A larger frame closes the connection with 1009 | `maxPayloadBytes` |
 | The same identity connects again | Both connections stay | The older connection is dropped | `duplicateConnection: "reject"` keeps the older one and refuses the newer with HTTP 409 |
 
 ## Types

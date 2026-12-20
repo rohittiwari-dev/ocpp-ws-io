@@ -2,15 +2,28 @@
   "passed": [
     "Authenticated desktop render at 1440px, prefixed assets/API/SSE, no document overflow",
     "Favorite toggle, favorite view, and persistence across reload",
-    "Station search, no-result state, pagination, and page reset",
+    "Charger search, no-result state, pagination, and page reset",
     "Real authenticated command from browser to core client; accepted response and audit history",
     "Malformed command JSON blocked before sending",
     "All 8 workspace sections render without runtime errors or document overflow",
-    "Message pause/resume and filtered JSON download",
-    "Station detail and cancelable destructive-action confirmation",
-    "Light theme, 390px station and command layouts, mobile navigation"
+    "Breadcrumb names secondary pages; adapter health shows Not reported, then Degraded with warnings; Workspace shows the store's real limits; filters show labels",
+    "Message pause/resume and filtered CSV export",
+    "Compare two frames as a JSON diff; open a sent CALL in the Command Center, prefilled",
+    "Command Center checks the payload against the charger's OCA schema, field by field, and fills the required fields",
+    "Meters tab: connector power and status, power chart, energy heatmap and sessions from a charger's stored messages",
+    "Station detail, cancelable destructive-action confirmation, and full retained CSV for one charger",
+    "Light theme, 390px station and command layouts, mobile navigation",
+    "Favicon, app icons, manifest and logo load from under the mount path; no asset 404s",
+    "Proxy sessions: per charger 1.6 to 2.x transaction pairs, last seqNo, state and translation errors from real proxy traffic",
+    "Batch: the emergency preset picks 2.0.1 and 2.1 chargers, the batch reaches Depot-21 on edge-2 through its node, and the display got an AlwaysFront message",
+    "Shared settings: an operator saves the name, timeout, UTC and a pinned charger for everyone; the sidebar, Chargers, Command Center and a viewer see them; viewers cannot edit",
+    "Replay queue: the Command Center lists the commands queued for offline chargers, newest outage first, and an operator discards one after confirming",
+    "Cluster graph: draws every node, its chargers, charger-node traffic and roster links; animates beams and renders static lines under reduced motion",
+    "Cluster: a charger on another node is listed with its node, shows the node note, its messages and meters from that node's board, takes a command and a Disconnect from this board, and Settings names the nodes",
+    "Viewer role: no command, disconnect or remove controls anywhere, read-only Command Center, 403 from the API; operator overview link names the charger",
+    "Alerts: an offline charger is listed with its rule and threshold, the nav shows the count, a webhook got the signed alert, and the test webhook answers"
   ],
   "pageErrors": [],
   "fixture": "Synthetic station records; real core RPC client and authenticated board HTTP adapter",
-  "timestamp": "2026-10-11T06:55:47.532Z"
+  "timestamp": "2026-12-20T12:47:45.096Z"
 }

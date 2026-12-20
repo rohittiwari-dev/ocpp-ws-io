@@ -84,12 +84,12 @@ export interface Ocpp16ChargingSchedulePeriod {
 
 /** Options for the OCPP 1.6 profile builder */
 export interface Ocpp16ProfileOptions {
-  profileId?: number;
-  stackLevel?: number;
-  purpose?: Ocpp16ChargingProfile["chargingProfilePurpose"];
+  profileId?: number | undefined;
+  stackLevel?: number | undefined;
+  purpose?: Ocpp16ChargingProfile["chargingProfilePurpose"] | undefined;
   /** Rate unit — defaults to 'W' */
-  rateUnit?: "W" | "A";
-  numberPhases?: 1 | 2 | 3;
+  rateUnit?: "W" | "A" | undefined;
+  numberPhases?: 1 | 2 | 3 | undefined;
   /**
    * Override with custom multi-period schedule.
    * If not provided, a single period is built from the sessionProfile's limit.
@@ -102,7 +102,7 @@ export interface Ocpp16ProfileOptions {
    *   { startPeriod: 3600, limit: 7000,  numberPhases: 3 },
    * ]
    */
-  periods?: ManualSchedulePeriod[];
+  periods?: ManualSchedulePeriod[] | undefined;
 }
 
 /**
@@ -216,11 +216,11 @@ export interface Ocpp201ChargingSchedulePeriod {
 
 /** Options for the OCPP 2.0.1 profile builder */
 export interface Ocpp201ProfileOptions {
-  profileId?: number;
-  stackLevel?: number;
-  purpose?: Ocpp201ChargingProfile["chargingProfilePurpose"];
-  rateUnit?: "W" | "A";
-  numberPhases?: 1 | 2 | 3;
+  profileId?: number | undefined;
+  stackLevel?: number | undefined;
+  purpose?: Ocpp201ChargingProfile["chargingProfilePurpose"] | undefined;
+  rateUnit?: "W" | "A" | undefined;
+  numberPhases?: 1 | 2 | 3 | undefined;
   /**
    * Override with custom multi-period schedule.
    * @example
@@ -230,7 +230,7 @@ export interface Ocpp201ProfileOptions {
    *   { startPeriod: 7200, limit: 11000, numberPhases: 3 },
    * ]
    */
-  periods?: ManualSchedulePeriod[];
+  periods?: ManualSchedulePeriod[] | undefined;
 }
 
 /**
@@ -332,12 +332,12 @@ export interface Ocpp21ProfileOptions extends Ocpp201ProfileOptions {
    * Only relevant for bidirectional / V2G-capable chargers.
    * @example 7400  // 7.4kW V2G discharge
    */
-  dischargeLimitW?: number;
+  dischargeLimitW?: number | undefined;
   /**
    * Manual periods; on 2.1 each may set its own `dischargeLimit`, which
    * `dischargeLimitW` then leaves as it is.
    */
-  periods?: (ManualSchedulePeriod & { dischargeLimit?: number })[];
+  periods?: (ManualSchedulePeriod & { dischargeLimit?: number })[] | undefined;
 }
 
 /**

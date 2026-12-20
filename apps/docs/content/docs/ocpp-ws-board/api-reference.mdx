@@ -39,11 +39,12 @@ Or for credentials mode:
 **Response:**
 ```json
 {
-  "sessionId": "abc123",
-  "user": { "name": "admin" },
-  "expiresAt": "2026-04-14T12:00:00Z"
+  "success": true,
+  "user": { "name": "admin", "role": "operator" }
 }
 ```
+
+The session comes back as the `board-session` cookie: `HttpOnly`, `SameSite=Lax`, and a day long. It is also `Secure` when the board is served over HTTPS, as `publicOrigin` says, or as the request arrived without one. Wrong credentials get 401, and a body that is not strings gets 400.
 
 ---
 
@@ -55,10 +56,12 @@ Get current session information.
 ```json
 {
   "authenticated": true,
-  "user": { "name": "admin" },
-  "expiresAt": "2026-04-14T12:00:00Z"
+  "user": { "name": "admin", "role": "operator" },
+  "authMode": "token"
 }
 ```
+
+`role` is `"operator"` or `"viewer"`. A viewer gets 403 on every request that changes something. See [Roles](/docs/ocpp-ws-board#roles).
 
 ---
 
@@ -104,11 +107,7 @@ Get dashboard overview statistics.
 
 ### GET `/api/connections`
 
-List all connections (active and historical).
-
-**Query Parameters:**
-- `status` (optional): Filter by status (`online`, `offline`, `all`)
-- `protocol` (optional): Filter by protocol version
+Every charger the board knows, online or not. With `cluster`, the list also holds the chargers online on other nodes.
 
 **Response:**
 ```json
@@ -118,19 +117,37 @@ List all connections (active and historical).
     "remoteAddress": "192.168.1.100",
     "protocol": "ocpp1.6",
     "connectedAt": "2026-04-13T10:00:00Z",
-    "disconnectedAt": null,
     "status": "online",
-    "messageCount": 1520,
-    "lastMessageAt": "2026-04-13T16:30:00Z"
+    "sessionData": {},
+    "securityProfile": 1,
+    "errorCount": 0,
+    "node": "core-1"
   }
 ]
 ```
+
+| Field | Meaning |
+| --- | --- |
+| `status` | `online`, `offline` or `evicted` |
+| `disconnectedAt` | When an offline or evicted charger left |
+| `securityProfile` | The OCPP security profile it connected with, 0 to 3 |
+| `errorCount` | Errors recorded for it |
+| `node` | With `cluster`: the node it is connected to, or last connected to |
+| `remote` | With `cluster`: `true` when it is connected to another node. That node's board holds its messages, meters and events. The detail and meters routes ask that board for them |
 
 ---
 
 ### GET `/api/connections/:identity`
 
-Get detailed information about a specific connection.
+One charger's record, as in the list above, with its newest 100 messages in `messages`. A charger the board does not know gets 404.
+
+With `cluster`, for a charger connected to another node, the board asks that node's board for the messages and the charger's `sessionData`, and adds `history`:
+
+| Field | Meaning |
+| --- | --- |
+| `history.node` | The node whose board was asked |
+| `history.status` | `"answered"`, or `"unanswered"` when that board did not answer within 3 seconds or its answer had the wrong shape. `messages` is then empty |
+| `history.total` | How many of the newest 100 messages that board holds. `messages` holds the newest of them that fit in 1 MB |
 
 **Response:**
 ```json
@@ -140,38 +157,110 @@ Get detailed information about a specific connection.
   "protocol": "ocpp1.6",
   "connectedAt": "2026-04-13T10:00:00Z",
   "status": "online",
-  "messageCount": 1520,
-  "lastMessageAt": "2026-04-13T16:30:00Z",
-  "recentMessages": [...]
+  "sessionData": {},
+  "securityProfile": 1,
+  "messages": [...]
 }
 ```
+
+---
+
+### GET `/api/connections/:identity/meters`
+
+Report a charger's connectors, power, energy and charging sessions. The board reads them from the messages it still stores for that charger and sends nothing to the charger. It reads these messages:
+
+- `MeterValues`, `StatusNotification` and `BootNotification`.
+- `StartTransaction` and `StopTransaction` in OCPP 1.6.
+- `TransactionEvent` in OCPP 2.0.1 and 2.1.
+
+**Query parameters:**
+
+| Parameter | Type | Default | Description |
+| --- | --- | --- | --- |
+| `offset` | integer | `0` | The viewer's UTC offset in minutes, from -840 to 840. It sets where the hours of `heatmap` start. In a browser, use `-new Date().getTimezoneOffset()` |
+
+**Response:**
+```json
+{
+  "identity": "CP-001",
+  "unit": "connector",
+  "station": { "vendor": "Acme", "model": "AC22", "serialNumber": null, "firmwareVersion": "1.2.3", "bootedAt": "2026-04-13T08:00:00.000Z" },
+  "connectors": [
+    {
+      "id": 1, "status": "Charging", "errorCode": null, "statusAt": "2026-04-13T10:00:00.000Z",
+      "powerKw": 7.2, "powerSource": "measured", "energyKwh": 31.1, "currentA": 10, "voltageV": 231,
+      "socPercent": 67, "readAt": "2026-04-13T11:50:00.000Z", "activeTransaction": "1002"
+    }
+  ],
+  "power": [{ "connector": 1, "points": [{ "t": "2026-04-13T11:45:00.000Z", "kw": 7.2 }] }],
+  "sessions": [
+    { "transactionId": "1002", "connector": 1, "startedAt": "2026-04-13T10:00:00.000Z", "endedAt": null, "energyKwh": 12.6, "stopReason": null, "idTag": "TAG-1002" }
+  ],
+  "heatmap": { "hours": ["2026-04-12T12:00:00.000Z", "..."], "rows": [{ "connector": 1, "kwh": [null, "...", 6.91] }] },
+  "coverage": { "messages": 54, "readings": 29, "from": "2026-04-13T04:00:00.000Z", "to": "2026-04-13T11:55:00.000Z" }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `unit` | `"connector"` for OCPP 1.6 and `"evse"` for 2.0.1 and 2.1. Id `0` is the main meter |
+| `station` | From the newest `BootNotification`, or `null` when none is stored |
+| `connectors` | Each connector's newest status and readings. `powerSource` is `"measured"` when the charger sent `Power.Active.Import`. It is `"derived"` when power comes from two energy register readings at most an hour apart |
+| `power` | Average kW per 5 minutes over the last 24 hours, one series per connector |
+| `sessions` | Transactions, newest first. `energyKwh` is the change in the energy register over the transaction, or up to its newest reading while it runs |
+| `heatmap` | `hours` holds the starts of the viewer's last 24 local hours, oldest first. `kwh[i]` is the energy delivered in hour `i`, and `null` when no readings cover that hour |
+| `coverage` | The stored messages and meter readings the report used, and the time they span |
+
+The board reads values as follows:
+
+- It applies `unitOfMeasure.multiplier` and converts Wh and W to kWh and kW.
+- A sample with no unit is read in Wh for energy, W for power, A for current, V for voltage, and percent for EV charge.
+- When a charger sends no total, the board combines the L1, L2 and L3 samples. It adds them for energy and power, takes the highest for current, and averages voltage. Neutral and line-to-line samples are left out.
+- `SignedData` samples are skipped.
+- Power, current, voltage and EV charge are `null` once the connector's newest reading is more than an hour old. `energyKwh` keeps the register's last value.
+- When the energy register goes backwards, for example after a meter reset, the board counts no energy between those two readings.
+
+With `cluster`, for a charger connected to another node, the board asks that node's board for the report and adds `node`, the name of that node. When that board does not answer within 3 seconds, or its answer has the wrong shape, the route answers 504 with an `error` naming the node.
+
+The report covers only the messages still in the board's store. The default store keeps the newest 10,000 messages across all chargers, so a busy fleet holds less history per charger. An `offset` outside -840 to 840, or one that is not a whole number, gets 400.
 
 ---
 
 ### POST `/api/connections/:identity/disconnect`
 
-Force disconnect a charging station.
+Close a station's connection on whichever node holds it. The station gets close code 1000 with the reason `Board operator disconnect`, and a station that does not answer the close frame is dropped after 5 seconds.
 
 **Response:**
 ```json
 {
   "success": true,
-  "message": "Connection terminated"
+  "disconnected": true
 }
 ```
 
+A station no node holds gets 409. When the node holding it does not answer, or cannot close it, the board answers 502 with that node's error. Closing a station on another node needs a cluster adapter and ocpp-ws-io 3.2.1 or later on every node; before 3.2.1 only a station on this node can be closed.
+
 ---
 
-### DELETE `/api/connections/:identity`
+### POST `/api/connections/:identity/reconnect`
 
-Remove connection record from history.
+Always answers 409. A station reconnects itself, and the board does not act as a station. Send `Reset` to an online station instead, if it supports it.
+
+---
+
+### POST `/api/connections/:identity/purge`, DELETE `/api/connections/:identity`
+
+Close the station's connection on this node, if it has one, then delete its record.
 
 **Response:**
 ```json
 {
-  "success": true
+  "success": true,
+  "disconnected": false
 }
 ```
+
+An unknown station gets 404. A station still online on another node gets 409; disconnect it there first.
 
 ---
 
@@ -182,12 +271,11 @@ Remove connection record from history.
 Query message history with filtering and pagination.
 
 **Query Parameters:**
-- `limit` (optional, default: 100): Number of messages to return
+- `limit` (optional, default: 100, at most 1000): Number of messages to return, newest first
 - `offset` (optional, default: 0): Pagination offset
 - `identity` (optional): Filter by station identity
-- `method` (optional): Filter by OCPP method
+- `method` (optional): Filter by OCPP action
 - `direction` (optional): Filter by direction (`IN`, `OUT`)
-- `type` (optional): Filter by message type (`CALL`, `CALLRESULT`, `CALLERROR`)
 
 **Response:**
 ```json
@@ -195,17 +283,40 @@ Query message history with filtering and pagination.
   {
     "id": "msg-123",
     "identity": "CP-001",
-    "method": "BootNotification",
     "direction": "IN",
     "type": "CALL",
+    "method": "BootNotification",
+    "messageId": "19223201",
+    "protocol": "ocpp1.6",
+    "source": "ocpp-ws-io",
     "timestamp": "2026-04-13T16:30:00Z",
-    "payload": {
+    "params": {
       "chargePointVendor": "Vendor",
       "chargePointModel": "Model"
-    },
-    "responseTime": 12
+    }
   }
 ]
+```
+
+`latencyMs` is set on a CALLRESULT or CALLERROR: the time from the CALL to its answer.
+
+---
+
+### GET `/api/messages/export`
+
+Downloads every retained message that matches the filters, as a file. The UI's export menu downloads only the rows a page has loaded; this route reads the whole store (up to 100,000 rows), so it can return more.
+
+**Query Parameters:**
+- `format` (optional, default: `ndjson`): `csv`, `ndjson` or `json`. Any other value returns 400.
+- `identity`, `method`, `direction` (optional): The same filters as `GET /api/messages`
+
+**Response:** `Content-Disposition: attachment; filename="messages-YYYY-MM-DD.csv"` (or `.ndjson`, `.json`), with `Content-Type` `text/csv; charset=utf-8`, `application/x-ndjson` or `application/json`.
+
+- **CSV** has a header row and CRLF line endings, and starts with a UTF-8 byte order mark so spreadsheets read it as UTF-8. The columns are `timestamp`, `identity`, `direction`, `type`, `action`, `messageId`, `protocol`, `latencyMs`, `source`, `params` and `payload`; the last two hold JSON. A text cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a spreadsheet does not run a charger-supplied value as a formula.
+- **NDJSON** has one message object per line, in the shape `GET /api/messages` returns.
+
+```bash
+curl -b "board-session=…" -OJ "https://ops.example.com/board/api/messages/export?format=csv&identity=CP-001"
 ```
 
 ---
@@ -274,21 +385,29 @@ es.addEventListener("telemetry", (event) => {
 
 ---
 
+### GET `/api/telemetry/history`
+
+Recent telemetry snapshots, oldest first. Each is a `/api/telemetry` snapshot with a `time` field.
+
+---
+
 ## Security Events
 
-### GET `/api/security`
+### GET `/api/security-events`
 
-Get security event history.
+Get security event history, newest first.
 
 **Query Parameters:**
-- `category` (optional): Filter by category
-- `severity` (optional): Filter by severity (`low`, `medium`, `high`, `critical`)
-- `limit` (optional, default: 100)
+- `category` (optional): `AUTH_FAILED`, `RATE_LIMIT`, `ANOMALY`, `PROTOCOL_VIOLATION` or `POLICY_REJECTION`
+- `identity` (optional): Filter by station identity
+- `limit` (optional, default: 100, at most 1000)
 - `offset` (optional, default: 0)
 
 **Response:**
 ```json
-[
+{
+  "totalCount": 1,
+  "events": [
   {
     "id": "evt-123",
     "category": "AUTH_FAILED",
@@ -301,12 +420,19 @@ Get security event history.
     },
     "timestamp": "2026-04-13T16:30:00Z"
   }
-]
+  ]
+}
 ```
 
 ---
 
-### GET `/api/security/stream`
+### GET `/api/security-events/export`
+
+Downloads every retained security event that matches the filters. It takes `format` like `GET /api/messages/export`, and the `category` and `identity` filters of `GET /api/security-events`. The CSV columns are `timestamp`, `identity`, `category`, `severity`, `message` and `details` (JSON).
+
+---
+
+### GET `/api/security-events/stream`
 
 Server-Sent Events stream for live security events.
 
@@ -314,25 +440,57 @@ Server-Sent Events stream for live security events.
 
 ---
 
+## Errors and System Events
+
+### GET `/api/errors`
+
+Errors seen on connections: bad frames, failed validation, handler errors.
+
+**Query Parameters:** `category` (`BAD_MESSAGE`, `VALIDATION_FAILURE`, `HANDLER_ERROR`, `PROTOCOL_ERROR`, `UNKNOWN`), `identity`, `limit` (default 100, at most 1000), `offset`.
+
+**Response:**
+```json
+{
+  "totalCount": 1,
+  "errors": [
+    {
+      "id": "err-1",
+      "category": "HANDLER_ERROR",
+      "identity": "CP-001",
+      "method": "StartTransaction",
+      "message": "Database unavailable",
+      "timestamp": "2026-04-13T16:30:00Z"
+    }
+  ]
+}
+```
+
+---
+
+### GET `/api/system-events`
+
+Server events: evictions, backpressure, pong timeouts, `reconfigure()`, shutdown and TLS updates.
+
+**Query Parameters:** `type` (`EVICTION`, `BACKPRESSURE`, `PONG_TIMEOUT`, `RECONFIGURE`, `SHUTDOWN`, `TLS_UPDATE`), `limit` (default 100, at most 1000), `offset`.
+
+**Response:** an array of `{ id, type, identity?, message, details?, timestamp }`.
+
+---
+
 ## Smart Charging
 
 ### GET `/api/smart-charge`
 
-Get smart charging session history.
+Get the smart charging engine's state, as the board last saw it.
 
 **Response:**
 ```json
-[
-  {
-    "sessionId": "sc-123",
-    "identity": "CP-001",
-    "strategy": "equal_share",
-    "allocatedKw": 22.5,
-    "status": "active",
-    "startedAt": "2026-04-13T10:00:00Z",
-    "updatedAt": "2026-04-13T16:30:00Z"
-  }
-]
+{
+  "connected": true,
+  "sessions": [],
+  "engineConfig": {},
+  "dispatchErrors": []
+}
 ```
 
 ---
@@ -341,21 +499,374 @@ Get smart charging session history.
 
 ### GET `/api/proxy`
 
-Get protocol proxy events.
+What the board recorded from an `OCPPProtocolProxy`. `board.proxyMiddleware` records each message the proxy translates. `board.connectProxy(proxy)` records translation and middleware errors. `connected` turns true when the first message passes through the middleware.
 
 **Response:**
 ```json
+{
+  "connected": true,
+  "events": [],
+  "totalTranslations": 11,
+  "translationErrors": 1,
+  "sessions": [
+    {
+      "identity": "Bridge-16",
+      "sourceProtocol": "ocpp1.6",
+      "targetProtocol": "ocpp2.1",
+      "translations": 11,
+      "errors": 1,
+      "lastSeen": "2026-12-16T11:16:04.112Z",
+      "transactions": [
+        {
+          "transactionId": "4f0c7f9e-3b2a-4d61-9a55-0d5c2e7b8a10",
+          "legacyId": 2,
+          "lastSeqNo": 1,
+          "eventType": "Updated",
+          "updatedAt": "2026-12-16T11:16:04.101Z"
+        }
+      ],
+      "recentErrors": [
+        {
+          "error": "No mapper for ocpp1.6:DataTransfer vendor Acme",
+          "timestamp": "2026-12-16T11:16:04.112Z"
+        }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Description |
+| --- | --- |
+| `events` | The retained proxy events, newest first. The store keeps `maxProxyEvents` of them (2000 by default) |
+| `totalTranslations` | The number of retained events, errors included |
+| `translationErrors` | The retained events that carry an `error` |
+| `sessions` | One entry per charger that talks through the proxy, the most recently seen first |
+| `sessions[].sourceProtocol`, `targetProtocol` | The charger's OCPP version, and the version the proxy speaks to the CSMS |
+| `sessions[].translations`, `errors` | The charger's share of `totalTranslations` and `translationErrors` |
+| `sessions[].transactions` | The charger's newest 20 transactions, newest first |
+| `transactions[].transactionId` | The 2.x `transactionId` |
+| `transactions[].legacyId` | The 1.6 `transactionId` it stands for. `null` until the board has seen both, and always when both sides speak 2.x |
+| `transactions[].lastSeqNo` | The highest `seqNo` among its TransactionEvents |
+| `transactions[].eventType` | Its newest TransactionEvent `eventType`: `Started`, `Updated` or `Ended` |
+| `sessions[].recentErrors` | The charger's newest 5 errors among the retained events |
+
+The board pairs the two IDs from what passes through `board.proxyMiddleware`: the TransactionEvent the proxy sends or receives, the 1.6 StartTransaction, MeterValues or StopTransaction on the other side, and the answer to StartTransaction, which carries the new 1.6 ID. It reads message payloads only. It keeps the pairs in memory, for at most 1000 chargers, and forgets them when the process restarts. Without `board.proxyMiddleware`, `transactions` stays empty and `sessions` lists only the chargers that `connectProxy` saw fail.
+
+---
+
+## Server and Commands
+
+### GET `/api/server`
+
+The attached server's state, as JSON: `attached`, `state`, `stats` (`server.stats()`), `adapterMetrics`, the `protocols` its stations use, `commandsEnabled`, `retention` and `cluster`. Without an attached server, `attached` is false and `state` is `"DETACHED"`.
+
+`cluster` is `null` without the `cluster` option. With it, `cluster` names this board's `node`, lists the other boards it hears from in `nodes`, each `{ node, chargers, lastSeen }`, sets `listening` while the board listens on a cluster adapter (false while the server it reads the adapter from has none), and sets `duplicateNodeName` while another board announces itself with this board's name.
+
+`retention` holds the history limits: `commands` (200) and `store`, the limits the store reports, or `null` for a store that reports none.
+
+```json
+"retention": {
+  "commands": 200,
+  "store": {
+    "messages": 10000,
+    "securityEvents": 1000,
+    "errors": 2000,
+    "systemEvents": 1000,
+    "proxyEvents": 2000,
+    "smartChargeHistory": 1000
+  }
+}
+```
+
+---
+
+### GET `/api/adapter-health`
+
+The cluster adapter's health, from its `metrics()`. The board reads the metrics every 10 seconds and keeps the last 10 minutes. A request that arrives when the newest reading is 10 seconds old reads the metrics first. The Integrations page shows this report on its Cluster & Event Adapter card.
+
+**Response:**
+- `available`: `false` when no server is attached, the adapter has no `metrics()`, or the read failed.
+- `latest`: the last `metrics()` result, every key as the adapter returned it, or `null`.
+- `samples`: up to 60 readings, oldest first, each `{ at, pendingMessages, pollErrors, streamOverruns }`. A counter the adapter does not report is `null`.
+- `warnings`: each `{ kind, message }`. `kind` is `pollErrors` (stream reads failed, so messages from other nodes are not arriving), `streamOverruns` (the node fell a whole stream behind, so messages may have been trimmed unread), `lastPollError`, or `streamLength` (the adapter could not read a stream's length).
+
+The counters are the ones `RedisAdapter.metrics()` reports. Another adapter's keys appear in `latest` only.
+
+```json
+{
+  "available": true,
+  "latest": { "pendingMessages": 12, "activeStreams": 2, "streamDetails": { "ocpp:node:a": 12 }, "pollErrors": 3, "lastPollError": "ECONNRESET", "streamOverruns": 0 },
+  "samples": [{ "at": "2026-12-16T10:00:00.000Z", "pendingMessages": 12, "pollErrors": 3, "streamOverruns": 0 }],
+  "warnings": [
+    { "kind": "pollErrors", "message": "3 stream read failures since the adapter started: messages from other nodes are not reaching this one." },
+    { "kind": "lastPollError", "message": "Last stream read error: ECONNRESET" }
+  ]
+}
+```
+
+---
+
+### GET `/api/cluster`
+
+Nodes, connected chargers, and message activity for the Cluster Graph page. Works in both single-node and clustered deployments.
+
+**Response:**
+- `clustered`: `true` when the `cluster` option is set, `false` otherwise.
+- `localNode`: this board's node name (`"local"` without `cluster`).
+- `windowMs`: the recent activity window in milliseconds (`60000`).
+- `nodes`: array of nodes (`{ node, local, listening, duplicateNodeName, lastSeen, recentMessages, rosterMessages, chargers }`). Each online charger carries `activity`: `{ recentMessages, inbound, outbound, errors, totalMessages, lastMessageAt }`. Peer boards share their chargers' activity in roster announcements.
+- `rosterLinks`: board-to-board links on `ocpp-ws-board:roster`, each `{ from, to, recentMessages, receivedTotal, sentTotal, lastSeen, lastType }`.
+- `offlineChargers`: number of offline or evicted chargers in this board's local store.
+
+---
+
+### GET `/api/commands`
+
+The last 200 commands sent from the board, newest first, with their status (`pending`, `succeeded` or `failed`), result or error, duration and operator.
+
+---
+
+### POST `/api/commands`
+
+Send a call to a station connected to this node, and wait for its answer.
+
+**Request Body:**
+```json
+{
+  "identity": "CP-001",
+  "protocol": "ocpp1.6",
+  "method": "Reset",
+  "params": { "type": "Soft" },
+  "timeoutMs": 30000
+}
+```
+
+`timeoutMs` is a whole number from 1000 to 120000. The response is the command record. The board answers 403 when `commandsEnabled` is false, 503 with no attached server, 400 for a bad body, 409 when the station is not connected (to this node, or with `cluster` to any node) or its protocol changed, and 429 with 20 commands pending.
+
+The board sends a payload that breaks its schema when asked to. A conformance test does that on purpose. Use the validate route below to check it first.
+
+---
+
+### POST `/api/commands/validate`
+
+Check a call's params against the built-in OCA schema for the protocol and action. Nothing is sent.
+
+**Request Body:**
+```json
+{ "protocol": "ocpp1.6", "method": "Reset", "params": { "type": "Now" } }
+```
+
+**Response:**
+```json
+{
+  "known": true,
+  "issues": [
+    {
+      "path": "/type",
+      "keyword": "enum",
+      "message": "must be one of \"Hard\", \"Soft\"",
+      "errorCode": "PropertyConstraintViolation"
+    }
+  ]
+}
+```
+
+`issues` is empty when the params match. `known` is false, with no issues, for a protocol or action with no built-in schema, such as a vendor action. The board answers 400 without a protocol, a valid action name and params.
+
+---
+
+### GET `/api/commands/template`
+
+The fields a call requires, with placeholder values: the first enum value, the minimum or 0, an empty string, the current time for a date-time, `https://example.com/` for a URI, and one item for an array. Query parameters `protocol` and `method`.
+
+```json
+{ "known": true, "template": { "type": "Hard" } }
+```
+
+`known` is false, with `{}`, when there is no built-in schema. Each template passes the schema it comes from.
+
+### POST `/api/commands/batch`
+
+Sends one command to many chargers, ten at a time, on every node. Operators only. It answers `202` with the batch as it starts, before any charger has answered.
+
+**Request:**
+```json
+{
+  "identities": ["CP-001", "CP-002"],
+  "method": "SetDisplayMessage",
+  "params": { "message": { "id": 9001, "priority": "AlwaysFront", "message": { "format": "UTF8", "content": "This charger is temporarily unavailable." } } },
+  "protocols": ["ocpp2.0.1", "ocpp2.1"],
+  "timeoutMs": 30000
+}
+```
+
+- `identities` holds 1 to 1000 identities. A repeated identity is sent once.
+- A charger that is not connected, or uses a protocol not in `protocols`, is skipped.
+- `timeoutMs` applies to each charger, from 1000 to 120000.
+- Answers `400` for a request that breaks these rules, `403` when commands are disabled, `409` while another batch runs, and `503` when the board is not attached to a server.
+
+### GET `/api/commands/batches`
+
+The newest 20 batches, newest first. Viewers can read it.
+
+```json
 [
   {
-    "id": "px-123",
-    "type": "translation",
-    "fromProtocol": "ocpp1.6",
-    "toProtocol": "ocpp2.0.1",
-    "method": "BootNotification",
-    "timestamp": "2026-04-13T16:30:00Z"
+    "id": "5b0e…",
+    "timestamp": "2026-12-16T10:00:00.000Z",
+    "operator": "Operator",
+    "method": "SetDisplayMessage",
+    "params": { "…": "…" },
+    "protocols": ["ocpp2.0.1", "ocpp2.1"],
+    "timeoutMs": 30000,
+    "status": "done",
+    "finishedAt": "2026-12-16T10:00:02.000Z",
+    "targets": [
+      { "identity": "CP-001", "protocol": "ocpp2.0.1", "status": "succeeded", "result": { "status": "Accepted" }, "durationMs": 41 },
+      { "identity": "CP-002", "protocol": "ocpp2.0.1", "node": "core-2", "status": "failed", "error": "…", "durationMs": 30000 },
+      { "identity": "CP-003", "protocol": "ocpp1.6", "status": "skipped", "error": "Uses ocpp1.6" }
+    ]
   }
 ]
 ```
+
+- `status` is `running`, `done` or `stopped`.
+- Each target's `status` is `queued`, `pending`, `succeeded`, `failed`, `skipped` or `stopped` (not sent because the batch was stopped).
+- `node` names the node holding a charger on another node.
+
+### POST `/api/commands/batches/:id/stop`
+
+Stops a running batch. Operators only. Chargers not yet sent to become `stopped`; calls already sent keep running until they answer or time out. Answers with the batch, or `404` for an unknown id.
+
+---
+
+## Workspace
+
+### GET `/api/workspace`
+
+The shared workspace settings. Viewers can read them.
+
+```json
+{
+  "name": "OCPP WS IO",
+  "commandTimeoutMs": 30000,
+  "timeZone": "local",
+  "pinnedChargers": []
+}
+```
+
+### PUT `/api/workspace`
+
+Replaces the shared settings. Operators only. Send all four fields.
+
+- `name` holds 1 to 60 characters after trimming.
+- `commandTimeoutMs` is a whole number from 1000 to 120000.
+- `timeZone` is `local` or `utc`.
+- `pinnedChargers` lists at most 50 identities. A repeated identity is kept once.
+
+It answers with the saved settings, `400` for settings that break these rules, and `500` when a custom store's `setWorkspace` fails. With `store.persist` the snapshot is saved before it answers.
+
+---
+
+## Replay queue
+
+### GET `/api/replay-queue`
+
+The commands `replayBufferPlugin` holds for the offline chargers this board knows. Viewers can read it. Without the `replayBuffer` option, `enabled` is `false` and the lists are empty.
+
+```json
+{
+  "enabled": true,
+  "checked": 3,
+  "limited": false,
+  "queues": [
+    {
+      "identity": "CP-001",
+      "status": "offline",
+      "commands": [
+        { "messageId": "m-7f2", "method": "UnlockConnector", "params": { "connectorId": 1 }, "attempts": 0, "queuedAt": "2026-04-13T10:00:00.000Z" }
+      ]
+    }
+  ]
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `checked` | Offline chargers read, at most 200, the most recently disconnected first |
+| `limited` | `true` when more chargers are offline than that |
+| `queues` | The chargers with queued commands. Each lists at most 100, oldest first |
+| `commands[].attempts` | How many replays of the command have failed |
+| `commands[].queuedAt` | When it was queued, or `null` for an entry queued before the plugin stamped the time |
+| `error` | Set when the board could not read Redis. The reason goes to `console.warn` |
+
+### DELETE `/api/replay-queue/:identity/:messageId`
+
+Removes one queued command, so it is never sent. Operators only.
+
+It answers `{ "removed": true }`. Other answers:
+
+- `404` when the command is no longer queued, or the board has no `replayBuffer`.
+- `403` with `commandsEnabled: false`.
+- `400` when an ID is longer than 255 characters.
+- `502` when Redis fails.
+
+---
+
+## Alerts
+
+### GET `/api/alerts`
+
+The alert rules and their state. Viewers can read it.
+
+**Response:**
+```json
+{
+  "configured": true,
+  "evaluateEveryMs": 30000,
+  "rules": [{ "rule": "offline", "threshold": 300000, "unit": "ms" }],
+  "webhooks": [{ "origin": "https://hooks.example.com", "events": ["alert.fired", "alert.resolved"] }],
+  "open": [
+    {
+      "id": "1d8f…",
+      "rule": "offline",
+      "subject": "CP-001",
+      "severity": "warning",
+      "message": "CP-001 has been offline for 6 min (alert after 5 min)",
+      "value": 360000,
+      "threshold": 300000,
+      "unit": "ms",
+      "firedAt": "2026-12-16T10:00:00.000Z"
+    }
+  ],
+  "resolved": []
+}
+```
+
+- `rule` is `offline`, `errorRate` or `authFailures`. `subject` is the charger's identity, or `node` for `authFailures`.
+- `value` is the latest measured value and `threshold` the value at which the rule fires, both in `unit`: `ms`, `percent` or `count`.
+- `open` is newest first. `resolved` holds the newest 200, each with `resolvedAt`.
+- `webhooks` lists origins only. Without the `alerts` option, `configured` is false and the lists are empty.
+
+### POST `/api/alerts/webhooks/test`
+
+Sends an `alert.test` to every webhook and answers with each result. Operators only.
+
+**Response:**
+```json
+{ "results": [{ "origin": "https://hooks.example.com", "ok": true, "status": 204 }] }
+```
+
+A failed webhook has `ok: false` and an `error`, such as `no answer within 5000 ms` or `answered 500`. Without the `alerts` option the route answers 404.
+
+### What a webhook receives
+
+```json
+{ "type": "alert.fired", "sentAt": "2026-12-16T10:00:00.000Z", "node": "core-1", "alert": { "rule": "offline", "subject": "CP-001", "…": "…" } }
+```
+
+`type` is `alert.fired`, `alert.resolved` or `alert.test` (whose `alert` is null). `node` is the board's cluster node name, or null without `cluster`. The headers are `Content-Type: application/json`, `User-Agent: ocpp-ws-board`, `X-Board-Event`, `X-Board-Timestamp` (milliseconds since 1970) and, with a `secret`, `X-Board-Signature`. See [Alerts and webhooks](/docs/ocpp-ws-board#alerts-and-webhooks) to check the signature.
 
 ---
 
@@ -364,18 +875,24 @@ Get protocol proxy events.
 All endpoints may return error responses:
 
 ### 401 Unauthorized
+
+No session, or the session expired. Sign in again.
+
 ```json
 {
-  "error": "Unauthorized"
+  "error": "Session expired. Sign in again."
 }
 ```
 
 ### 403 Forbidden
-```json
-{
-  "error": "Session expired"
-}
-```
+
+The request is not allowed for this user or this board:
+
+| `error` | When |
+| --- | --- |
+| `Viewers can only read. Sign in as an operator to do this.` | A viewer sends a command, or disconnects, reconnects or removes a charger |
+| `Commands are disabled for this board` | `commandsEnabled` is `false` |
+| `Cross-origin mutations are not allowed` | A non-`GET` request's `Origin` is not the board's origin |
 
 ### 404 Not Found
 ```json

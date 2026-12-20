@@ -5,6 +5,7 @@ import pc from "picocolors";
 import WebSocket from "ws";
 import * as ask from "../lib/prompt.js";
 import { generateReport } from "../lib/reporter.js";
+import { parseDuration, stopOn } from "../lib/stop-on.js";
 import type { CallFrame, OutgoingPayload } from "../types.js";
 
 export interface LoadTestOptions {
@@ -13,9 +14,14 @@ export interface LoadTestOptions {
   rampUp?: number | undefined; // seconds
   mode?: "heartbeat" | "authorize-spam" | undefined;
   protocol?: string | undefined;
+  /** Stop after this many seconds, writing the report. Runs until Ctrl+C when unset. */
+  duration?: number | undefined;
   report?: "json" | "md" | "txt" | undefined;
   reportDir?: string | undefined;
 }
+
+/** How long a dropped charger waits before it connects again. */
+const RECONNECT_DELAY_MS = 5000;
 
 export async function runLoadTest(
   options: LoadTestOptions = {},
@@ -108,6 +114,12 @@ export async function runLoadTest(
       // Update options so that generateReport uses it later
       options.report = reportFormat;
 
+      const duration = parseDuration(options.duration);
+      if ("error" in duration) {
+        p.log.error(duration.error);
+        return resolve();
+      }
+
       const mode = options.mode || "heartbeat";
       const protocol = options.protocol || "ocpp1.6";
 
@@ -124,6 +136,7 @@ export async function runLoadTest(
         connected: 0,
         failed: 0,
         dropped: 0,
+        reconnects: 0,
         booted: 0,
         heartbeats: 0,
         authorizes: 0,
@@ -150,8 +163,13 @@ ${
 }
   ${pc.red("●")} Failed:     ${pc.bold(state.failed)}
   ${pc.red("●")} Dropped:    ${pc.bold(state.dropped)}
+  ${pc.yellow("●")} Reconnects: ${pc.bold(state.reconnects)}
 
-${pc.dim("Press Ctrl+C to terminate the load test...")}
+${pc.dim(
+  duration.seconds === undefined
+    ? "Press Ctrl+C to stop the load test..."
+    : `Stops after ${duration.seconds}s, or press Ctrl+C...`,
+)}
 `;
         logUpdate(ui);
       };
@@ -180,9 +198,13 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
 
       every(renderDashboard, 100);
 
+      /** Each simulated charger's current socket, by its number. */
+      const clients = new Map<number, WebSocket>();
+      /** Chargers whose BootNotification was accepted at least once. */
+      const bootedIds = new Set<number>();
+
       // Minimal WS Client for overhead reduction
-      const spawnClient = (clientId: number) => {
-        state.pending--;
+      const spawnClient = (clientId: number): WebSocket => {
         state.connecting++;
 
         const identity = `LoadTester-${clientId}`;
@@ -190,6 +212,9 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
         const ws = new WebSocket(url, [protocol]);
         let actionTimer: NodeJS.Timeout | undefined;
         let dropTimer: NodeJS.Timeout | undefined;
+        // Only a socket that opened counts as connected or dropped; a refused
+        // one fires error and then close, and lowered "Connected" (C2).
+        let opened = false;
 
         // We don't use real promises here to avoid massive memory heap overhead
         const sendMessage = (action: string, payload: OutgoingPayload) => {
@@ -206,6 +231,7 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
         };
 
         ws.on("open", () => {
+          opened = true;
           state.connecting--;
           state.connected++;
 
@@ -248,7 +274,10 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
               ) {
                 // First accepted boot notification response
                 if (!actionTimer) {
-                  state.booted++;
+                  if (!bootedIds.has(clientId)) {
+                    bootedIds.add(clientId);
+                    state.booted++;
+                  }
 
                   if (mode === "heartbeat") {
                     actionTimer = every(() => {
@@ -285,24 +314,28 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
         });
 
         ws.on("close", () => {
-          state.connected--;
-          state.dropped++;
           stop(actionTimer);
           stop(dropTimer);
-
-          // Attempt reconnect if we simulate random drops
+          if (opened) {
+            state.connected--;
+            state.dropped++;
+          } else {
+            state.connecting--;
+          }
+          // A charger reconnects after it loses its connection, as real ones
+          // do; the reconnect was a comment, so "Connected" only fell (C2).
+          if (stopped) return;
           after(() => {
-            if (state.connected < numClients && state.connecting < numClients) {
-              // rudimentary pool logic
-              // clients.push(spawnClient(clientId)); (omitted endless loops)
-            }
-          }, 5000);
+            if (stopped) return;
+            state.reconnects++;
+            clients.set(clientId, spawnClient(clientId));
+          }, RECONNECT_DELAY_MS);
         });
 
         ws.on("error", () => {
-          // Errors usually mean connection refused, timeout, or DNS failure
-          state.failed++;
-          if (state.connecting > 0) state.connecting--;
+          // Connection refused, timeout or DNS failure before it opened; an
+          // error after that is followed by close, which counts the drop.
+          if (!opened) state.failed++;
         });
 
         return ws;
@@ -310,31 +343,42 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
 
       // Ramp-up logic
       const delayMs = (rampUpSeconds * 1000) / numClients;
-      const clients: WebSocket[] = [];
-
       for (let i = 1; i <= numClients; i++) {
         after(() => {
-          if (!stopped) clients.push(spawnClient(i));
+          if (stopped) return;
+          state.pending--;
+          clients.set(i, spawnClient(i));
         }, i * delayMs);
       }
 
-      // Handle sudden exit
-      const handleSigInt = async () => {
+      // One finish for Ctrl+C, SIGTERM and --duration (C1).
+      const finish = async () => {
         stopped = true;
         for (const timer of timers) clearTimeout(timer);
         timers.clear();
         logUpdate.clear();
+        const elapsedMs = Date.now() - startTime;
         console.log(
-          `\n${pc.bgRed(pc.white(" TEST TERMINATED "))} Shutting down ${
-            clients.length
-          } connections...`,
+          `\n${pc.bgRed(pc.white(" TEST STOPPED "))} after ${(elapsedMs / 1000).toFixed(1)}s, closing ${clients.size} connections...`,
+        );
+        p.log.info(
+          [
+            `Connected:   ${state.connected} of ${numClients}`,
+            `Booted:      ${state.booted}`,
+            mode === "heartbeat"
+              ? `Heartbeats:  ${state.heartbeats}`
+              : `Authorizes:  ${state.authorizes}`,
+            `Failed:      ${state.failed}`,
+            `Dropped:     ${state.dropped}`,
+            `Reconnects:  ${state.reconnects}`,
+          ].join("\n"),
         );
 
         if (options.report) {
           await generateReport(
             {
               command: "load-test",
-              elapsedMs: Date.now() - startTime,
+              elapsedMs,
               metrics: state,
               metadata: {
                 endpoint,
@@ -351,18 +395,17 @@ ${pc.dim("Press Ctrl+C to terminate the load test...")}
 
         clients.forEach((ws) => {
           ws.removeAllListeners();
+          ws.on("error", () => {});
           try {
             ws.close();
           } catch {}
         });
 
-        // Clean up our SIGINT listener
-        process.removeListener("SIGINT", handleSigInt);
         p.log.success("\nYielding back to interactive menu...\n");
         resolve();
       };
 
-      process.on("SIGINT", handleSigInt);
+      stopOn(finish, duration.seconds);
     })();
   });
 }

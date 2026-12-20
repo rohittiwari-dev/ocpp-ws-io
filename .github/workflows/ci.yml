@@ -50,6 +50,16 @@ jobs:
       - name: Build
         run: bun run build --filter='!docs'
 
+      # The published types promise TypeScript 5.4 and later (M1): compile the
+      # consumer checks against dist with 5.4. The ESM check is left out, as
+      # hono 5's own types need TypeScript 5.7.
+      - name: Type check the published types on TypeScript 5.4
+        if: matrix.node == '24'
+        working-directory: packages/ocpp-ws-io
+        run: |
+          npx --yes -p typescript@5.4.5 tsc -p test/types-published/tsconfig.json
+          npx --yes -p typescript@5.4.5 tsc -p test/types-published/browser/tsconfig.json
+
       - name: Test
         run: bun run test
 

@@ -98,13 +98,13 @@ export type WsServerOptions = Omit<
 
 export interface CompressionOptions {
   /** Minimum payload size in bytes to compress (default: 1024) */
-  threshold?: number;
+  threshold?: number | undefined;
   /** zlib compression level 1 (fastest) to 9 (smallest) (default: 6) */
-  level?: number;
+  level?: number | undefined;
   /** zlib memory level 1–9 (default: 8) */
-  memLevel?: number;
+  memLevel?: number | undefined;
   /** Server does not retain deflate context between messages (default: true — saves ~120KB/conn) */
-  serverNoContextTakeover?: boolean;
+  serverNoContextTakeover?: boolean | undefined;
   /** Client does not retain deflate context between messages (default: true) */
-  clientNoContextTakeover?: boolean;
+  clientNoContextTakeover?: boolean | undefined;
 }

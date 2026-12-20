@@ -3,13 +3,21 @@ import { fitCloseReason } from "../core/close-frame.js";
 import { UnexpectedHttpResponse } from "../core/errors.js";
 import { waitForAnswers } from "../core/handler-run.js";
 import { assertWholeNumber } from "../core/options.js";
-import { isValidStatusCode } from "../core/ws-util.js";
+import {
+  isValidStatusCode,
+  refusedFrameCloseCode,
+  reportedCloseCode,
+} from "../core/ws-util.js";
 import type { CloseOptions } from "../types/calls.js";
 import type { ClientOptions } from "../types/client.js";
 import { type AnyOCPPProtocol, ConnectionState } from "../types/protocol.js";
 import { stopBackpressureDrain } from "./backpressure.js";
 import type { ClientContext } from "./context.js";
-import { drainOfflineQueue, flushOfflineQueue } from "./outbound.js";
+import {
+  drainOfflineQueue,
+  flushOfflineQueue,
+  rejectBufferedCalls,
+} from "./outbound.js";
 import { INTOLERABLE_ERRORS, scheduleReconnect } from "./reconnect.js";
 
 const { CONNECTING, OPEN, CLOSING, CLOSED } = ConnectionState;
@@ -272,6 +280,14 @@ async function closeConnection(
       count: droppedFromQueue,
     });
   }
+  // Likewise the calls buffered while the client reconnects: their frames
+  // never left, so awaiting them below only waited out callTimeoutMs.
+  const droppedFromBuffer = rejectBufferedCalls(client);
+  if (droppedFromBuffer > 0) {
+    client.logger?.debug?.("Rejected buffered calls on close", {
+      count: droppedFromBuffer,
+    });
+  }
 
   let forced = force;
   if (!force && awaitPending) {
@@ -373,10 +389,13 @@ function cleanup(client: ClientContext): void {
 /** Route an open socket's events to the client. */
 export function attachWebsocket(client: ClientContext, ws: WebSocket): void {
   ws.on("message", (data: WebSocket.RawData) => client.onMessage(data));
+  // The close code ws sent for a frame it refused (testing-3-2 N4).
+  let refused: number | undefined;
   ws.on("close", (code: number, reason: Buffer) =>
-    client.onClose(code, reason),
+    client.onClose(reportedCloseCode(code, refused), reason),
   );
   ws.on("error", (err: Error) => {
+    refused = refusedFrameCloseCode(err) ?? refused;
     // Node throws when 'error' is emitted with no listener attached. The
     // connect-phase handlers already guard this; the post-open handler did
     // not, so any socket error after the connection opened crashed a process

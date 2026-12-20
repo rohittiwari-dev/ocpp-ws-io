@@ -337,14 +337,22 @@ cli
     "-r, --ramp-up <seconds>",
     "Time in seconds to ramp up connections (staggered connect). (default: 10)",
   )
+  .option(
+    "-d, --duration <seconds>",
+    "Stop after this many seconds and write the report. (default: until Ctrl+C)",
+  )
   .option("--report <format>", "Export load test statistics (json | md | txt)")
   .option("--report-dir <dir>", "Custom directory to save the report")
   .example("  ocpp load-test -e ws://localhost:5000/ocpp -c 1000 -r 20")
+  .example(
+    "  ocpp load-test -e ws://localhost:5000/ocpp -c 300 -d 120 --report json",
+  )
   .action(
     async (options: {
       endpoint?: string;
       clients?: number;
       rampUp?: number; // camelCase due to cac parsing `--ramp-up`
+      duration?: number;
       report?: "json" | "md" | "txt";
       reportDir?: string;
     }) => {
@@ -353,6 +361,7 @@ cli
         endpoint: options.endpoint,
         clients: options.clients,
         rampUp: options.rampUp,
+        duration: options.duration,
         report: options.report,
         reportDir: options.reportDir,
       });
@@ -420,14 +429,20 @@ cli
     "Number of concurrent fuzzing worker threads. (default: 5)",
   )
   .option("-f, --flood", "Enable Flood Mode (Blast anomalies with 0ms delay)")
+  .option(
+    "-d, --duration <seconds>",
+    "Stop after this many seconds and write the report. (default: until Ctrl+C)",
+  )
   .option("--report <format>", "Export chaos engine results (json | md | txt)")
   .option("--report-dir <dir>", "Custom directory to save the report")
   .example("  ocpp fuzz -e ws://localhost:5000/ocpp -w 10 --flood")
+  .example("  ocpp fuzz -e ws://localhost:5000/ocpp -d 60 --report json")
   .action(
     async (options: {
       endpoint?: string;
       workers?: number;
       flood?: boolean;
+      duration?: number;
       report?: "json" | "md" | "txt";
       reportDir?: string;
     }) => {
@@ -436,6 +451,7 @@ cli
         endpoint: options.endpoint,
         workers: options.workers,
         flood: options.flood,
+        duration: options.duration,
         report: options.report,
         reportDir: options.reportDir,
       });

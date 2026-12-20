@@ -1,0 +1,62 @@
+---
+title: Upgrading to 3.2.1
+description: What changes from ocpp-ws-io 3.2.0 to 3.2.1. broadcastBatch() results, close() and unsent calls, client listener errors, the replay buffer, close codes, and resent StopTransaction in the protocol proxy.
+---
+
+3.2.1 fixes bugs found by testing 3.2.0. It adds no options, and the requirements are those of 3.2: Node.js 22.12 or later, and TypeScript 5.4 or later to type-check against the package's types. The new exports and methods are listed in the CHANGELOG. Two areas change documented behaviour: `broadcastBatch()` no longer rejects when the adapter fails, and strict mode refuses what it cannot check, as ocpp-rpc does. The other changes below replace a buggy result with the right one, which code written against the bug can still notice.
+
+```bash
+npm install ocpp-ws-io@3.2.1
+```
+
+Coming from 3.1? Read [Upgrading to 3.2](/docs/ocpp-ws-io/upgrading-to-v3-2) first.
+
+## Server, clients and plugins
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **`maxPayloadBytes` defaults to 1 MiB** (it was 64 KB). Valid messages pass 64 KB: a 2.0.1 `NotifyReport` with 200 variables is about 87 KB, and the server closed such a frame with 1009, so the charger resent it after every reconnect. | You relied on the 64 KB default to bound memory per frame. | Set `maxPayloadBytes: 65536` to keep the old limit. See [Payload size limit](/docs/ocpp-ws-io/security#payload-size-limit). |
+| **`broadcastBatch()` resolves when the adapter fails.** When the adapter's presence lookup or publish fails, or does not settle within `timeoutMs`, the identities it was for are listed under `failed` with the adapter's error (the promise rejected with a `TimeoutError`, though the chargers on this node already had the call) | You catch that rejection to retry or alert, or you treat every `failed` entry as a charger on this node | Read `result.failed`. An entry for a charger on another node carries the adapter's error, and `getLocalClient()` does not find it |
+| **`close()` rejects calls that never reached the socket at once**, with "Client closed before the call was sent" (they waited out `callTimeoutMs`, then rejected with a `TimeoutError`). That is a call queued behind an outstanding one, or buffered while the client reconnects. On `OCPPClient` and the server's connections | You tell a `TimeoutError` apart from other errors on calls made around `close()` | Treat any rejection after `close()` as not sent. Nothing was sent, so nothing needs undoing |
+| **A `client` listener that throws closes the connection with 1011** "Internal error". The server logs the error with the charger's identity and emits `error` with a message that names it (the socket was dropped with 1006, and the server emitted `upgradeError`). Listeners on the server and on routes | You alert on `upgradeError` for this, or an `error` listener stops the process | Watch `error` instead, and make sure your `error` listener does not exit for it. Then fix the listener. The usual cause is one action handled twice for one connection |
+| **`replayBufferPlugin` refuses commands outside `replayable` while the charger is offline.** The call rejects with the usual offline error (it resolved `{ status: "Queued" }`, and the command was dropped when the charger came back). A `replayable` function is also asked with `ageMs` 0 when a command would be queued | You treat `Queued` as success for such commands, or your `replayable` function returns `false` for age 0 or counts its calls | Catch the rejection, or add the action to `replayable` |
+| **The close code for a refused frame is the one sent**: 1009 for a frame over `maxPayloadBytes`, 1007 for text that is not UTF-8, 1002 or 1008 for broken framing (the side that refused the frame reported 1006). It shows in the `close` and `disconnect` events and in pending calls' "Connection closed (code: )" error. On `OCPPClient` and the server's connections | Your dashboards count 1006 as network drops, or your code matches "1006" in error text | Count 1002, 1007, 1008 and 1009 as protocol errors. Reconnecting is unchanged: it does not depend on the code |
+
+## Strict mode
+
+Strict mode now refuses what it cannot check, as ocpp-rpc does. Without `strictMode`, nothing here changes.
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **An `OCPPClient` with `strictMode` and no `protocols` throws** `strictMode requires protocols to be specified`, as `OCPPServer` did. So does `reconfigure({ strictMode })` on a server or client without protocols (both were accepted, and validated nothing). | You set `strictMode` on a client without `protocols`, or turn it on later with `reconfigure()`. | Add `protocols`, or remove `strictMode`: it validated nothing. |
+| **An action with no schema is refused** on a protocol strict mode covers (it went through unchecked). A call you send rejects before it is sent; a call you receive is answered `NotImplemented` and its handler does not run. | You call or handle a vendor action, or one your custom validator has no schema for, on a strict protocol. | Add its schema in `strictModeValidators`, list the actions to validate in `strictModeMethods`, leave its protocol off a `strictMode` list, or set `strictMode: false` on its route. See [actions with no schema](/docs/ocpp-ws-io/type-safety#actions-with-no-schema). |
+| **A route's strict config is checked by `config()`**, and again by `server.reconfigure()` (a missing validator refused each connection with HTTP 500). A route with `protocols: []` on a strict server must set `strictMode: false`. | A route turns strict mode on for a protocol without a validator, or has `protocols: []` on a strict server. | Fix the route as the error says. For `protocols: []`, add `strictMode: false`. |
+
+## Types
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **`sendBatch()` resolves to one result per call, each typed by its own call** (it was an array of the union of every call's answer). | You annotated the results with a type narrower than `Array<… \| undefined>`, or read a key that only some of the calls' answers have. | Read each result as its own call's answer, such as `const [config, reset] = await server.sendBatch(…)`. An `Array<…>` annotation still compiles. |
+| **`reconfigure({ strictModeMethods })` takes only actions of the configured versions**, as the constructor does (it took any version's actions). | You reconfigure a server or client with an action its `protocols` do not have. | Remove the action, or add its version to `protocols`. No charger on those versions sends it, so the entry had no effect. |
+| **`BrowserOCPPClient` takes only the events it emits** (it took any name). | You listen on the browser client for a misspelled name, or emit your own event names on it. | Fix the spelling. For your own events, use a separate emitter, such as an `EventTarget`. |
+| **A framework context made from a typed server keeps its protocols.** `createOcppExpressContext()`, `createOcppFastifyContext()`, `createOcppHonoContext()`, `attachOcppExpress()` and `attachOcppHonoNode()` on a server with `protocols: ["ocpp1.6"]` accept only 1.6 actions (they took any version's). On `OcppService`, `sendToClient` and `safeSendToClient` are read-only properties. | You send another version's action through such a context, or a subclass of `OcppService` overrides `sendToClient` or `safeSendToClient`. | Add the version to the server's `protocols`, or wrap the action in `unchecked()`. Replace the override with a method of another name. To keep the checks in NestJS, inject `OcppService<"ocpp1.6">`. |
+
+## Protocol proxy
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **A resent StopTransaction reaches the CSMS as the same `TransactionEvent` `Ended`**, with the same transaction ID and `seqNo` (it got a new transaction ID and `seqNo` 0, for a transaction the CSMS never saw start). A stop with the same `transactionId`, `meterStop` and `timestamp` as the charger's last answered stop is a resend. The session store keeps that one stop per charger, until the session ends | Your CSMS acts on every `Ended` without checking `transactionId` and `seqNo`, such as billing on each | Deduplicate on `transactionId` and `seqNo`, as for a 2.x charger that resends an event (`MessageAttempts`) |
+
+## ocpp-ws-board
+
+The board is released on its own. Its next release has one change you may notice.
+
+| Change | Affects you if | What to do |
+| --- | --- | --- |
+| **The `board-session` cookie is `Secure` when the board is served over HTTPS**: `publicOrigin` is `https://`, or, without it, the request arrived over HTTPS. Browsers then send it only over HTTPS | The board's `publicOrigin` is `https://`, but people open it over plain HTTP at an address other than `localhost`. Their browser drops the cookie, and every page asks them to sign in again | Open the board at its HTTPS address. Behind a proxy that ends TLS, set `publicOrigin` so the cookie is `Secure` |
+
+## Unchanged, but worth checking
+
+- **`OCPPTranslator.translateCallResult()` needs the call it answers** when you drive the translator yourself. See [Using `OCPPTranslator` directly](/docs/protocol-proxy#using-ocpptranslator-directly). `OCPPProtocolProxy` already passes it.
+
+The full list is in the [CHANGELOG](https://github.com/rohittiwari-dev/ocpp-ws-io/blob/main/packages/ocpp-ws-io/CHANGELOG.md).

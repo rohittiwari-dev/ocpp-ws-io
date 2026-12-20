@@ -1,5 +1,9 @@
 import type { MiddlewareFunction } from "../core/middleware.js";
-import type { MiddlewareContext, OCPPPlugin } from "../types/index.js";
+import type {
+  MiddlewareContext,
+  OCPPPlugin,
+  PluginLogger,
+} from "../types/index.js";
 
 /**
  * A transformation rule for a specific OCPP method/action.
@@ -48,21 +52,18 @@ export interface SchemaVersioningOptions {
    *   a call this side makes, or the reply to one, fails with the error.
    * @default "passthrough"
    */
-  unmatchedBehavior?: "passthrough" | "reject";
+  unmatchedBehavior?: "passthrough" | "reject" | undefined;
 
   /**
    * Optional: Only apply transformations when client protocol matches this version.
    * If not set, applies to all clients.
    */
-  applyWhen?: string;
+  applyWhen?: string | undefined;
 
   /**
    * Optional logger.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    debug?: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 /**
@@ -183,7 +184,7 @@ export function schemaVersioningPlugin(
           } catch (err) {
             log?.warn?.(
               `[schema-versioning] Transform UP failed for ${method}:`,
-              err,
+              err instanceof Error ? err : new Error(String(err)),
             );
             // Don't block — forward original payload
           }
@@ -201,7 +202,7 @@ export function schemaVersioningPlugin(
           } catch (err) {
             log?.warn?.(
               `[schema-versioning] Transform DOWN failed for ${method}:`,
-              err,
+              err instanceof Error ? err : new Error(String(err)),
             );
           }
         } else if (ctx.type === "outgoing_result") {
@@ -215,7 +216,7 @@ export function schemaVersioningPlugin(
           } catch (err) {
             log?.warn?.(
               `[schema-versioning] Transform DOWN (result) failed for ${method}:`,
-              err,
+              err instanceof Error ? err : new Error(String(err)),
             );
           }
         }

@@ -43,6 +43,14 @@ import Image from "next/image";
     description="Track all connected charging stations with real-time status and metadata."
   />
   <Card
+    title="⚡ Meters & Energy"
+    description="Each charger's connector status, live power, energy per hour and charging sessions, read from its MeterValues and transaction messages."
+  />
+  <Card
+    title="🔀 Protocol Proxy"
+    description="Each charger behind an OCPPProtocolProxy, with every 1.6 transaction ID paired to its 2.x ID, the last seqNo and recent translation errors."
+  />
+  <Card
     title="📋 Server Logs Viewer"
     description="Terminal-style logs with auto-scroll, pause/resume, search, and export."
   />
@@ -78,7 +86,7 @@ High-level statistics, recent messages, and quick connection status.
 
 ### Message Inspector
 
-Real-time OCPP message stream with filtering by method, direction, and type.
+Real-time OCPP message stream with filtering by charger, action, direction, type, protocol and latency. Pick two frames to see a diff of their payloads. Open a CALL the server sent in the Command Center, with its parameters filled in, to send it again or edit it first. Export the rows in view as CSV, NDJSON or JSON.
 
 <Image
   src="/images/board-ui/message-view.png"
@@ -99,6 +107,40 @@ View all connected charging stations with details and control options.
   height={1080}
   className="rounded-lg border shadow-lg"
 />
+
+### Meters & Energy
+
+Open a charger and pick **Meters & Energy**. The board reads the charger's stored MeterValues, StatusNotification, BootNotification and transaction messages and shows:
+
+- Each connector's status, power, energy register, current, voltage and EV charge, with the time of its newest reading.
+- Power over the last 24 hours, one line per connector. Hover to read every connector at that time, or open the table view.
+- Energy per hour over the last 24 hours as a heatmap, in your local time. Hours with no readings are hatched, so they never pass for 0 kWh.
+- Charging sessions with their start, end, duration, energy, stop reason and ID tag.
+
+It works for OCPP 1.6, 2.0.1 and 2.1. It sends nothing to the charger, and it covers only the messages still in the board's store. The API behind it is [GET `/api/connections/:identity/meters`](/docs/ocpp-ws-board/api-reference#get-apiconnectionsidentitymeters).
+
+### Protocol Proxy
+
+To watch an `OCPPProtocolProxy`, add `board.proxyMiddleware` to its middlewares and pass the proxy to `board.connectProxy`:
+
+```typescript
+import { OCPPProtocolProxy, presets } from "ocpp-ws-io/proxy";
+
+const proxy = new OCPPProtocolProxy({
+  upstreamEndpoint: "wss://csms.example.com/ocpp",
+  upstreamProtocol: "ocpp2.1",
+  middlewares: [board.proxyMiddleware],
+});
+proxy.translate(presets.ocpp16_to_ocpp21);
+board.connectProxy(proxy);
+```
+
+**Integrations** then shows the proxy's translation and error counts, and a table of the chargers that talk through it. Open a charger's row to see:
+
+- Each transaction's 2.x ID next to the 1.6 ID it stands for, its last `seqNo` and its state (`Started`, `Updated` or `Ended`).
+- The charger's newest translation and middleware errors.
+
+The middleware never changes a message. The board keeps the transaction pairs in memory, so a restart clears them. The API behind it is [GET `/api/proxy`](/docs/ocpp-ws-board/api-reference#get-apiproxy).
 
 ### Telemetry & Metrics
 
@@ -222,14 +264,34 @@ Monitor authentication failures, rate limiting, and policy violations.
       auth: {
         mode: "custom",
         validate: async (creds) => {
-          // Your custom validation
-          return { name: "admin" };
+          const user = await users.verify(creds.username, creds.password);
+          if (!user) return false;
+          return { id: user.id, name: user.name, role: user.canOperate ? "operator" : "viewer" };
         },
       },
     });
     ```
   </Tab>
 </Tabs>
+
+The board compares the token, username and password in constant time, and checks both credentials on every attempt, so the response time does not reveal how close a guess was. It refuses to start with an empty `token` or `password`: `createBoard` throws `auth.token must be a non-empty string`, so an unset environment variable cannot leave the board open to an empty sign-in. In `custom` mode, `validate` compares secrets itself; use `crypto.timingSafeEqual` there too.
+
+### Roles
+
+Every signed-in user has a role. An **operator** can do everything. A **viewer** reads every page and export but changes nothing.
+
+| Request | Operator | Viewer |
+| --- | --- | --- |
+| Pages, live streams, exports, `GET` routes | Yes | Yes |
+| `POST /api/commands/validate` (checks a payload, sends nothing) | Yes | Yes |
+| Send a command (`POST /api/commands`) | Yes | 403 |
+| Disconnect, reconnect or remove a charger | Yes | 403 |
+
+- Return `role` from `validate` in `custom` mode. Without `role`, the user is an operator, so a `validate` written before roles keeps full access.
+- A value other than `"operator"` or `"viewer"` signs the user in as a viewer.
+- `token` and `credentials` modes sign in operators.
+- The board hides the controls a viewer cannot use: the Command Center composer, Send command links, and the disconnect and remove actions. The server refuses the requests whatever the page shows.
+- `commandsEnabled: false` turns commands off for everyone, operators included.
 
 <Callout type="warning">
   For development only: `auth: { mode: "none" }` — never use in production!
@@ -252,6 +314,185 @@ const board = createBoard({
   },
 });
 ```
+
+### Keep state across restarts
+
+By default the store lives in memory, so a restart empties every page. Add `persist` to keep a snapshot. `fileSnapshot(path)` keeps it in a file:
+
+```typescript
+import { createBoard, fileSnapshot } from "ocpp-ws-board";
+
+const board = createBoard({
+  store: {
+    persist: {
+      ...fileSnapshot("./data/board.snapshot"),
+      intervalMs: 60_000, // the default; at least 1000
+    },
+  },
+});
+await board.ready; // optional: settles once the snapshot is loaded
+
+process.on("SIGTERM", async () => {
+  await board.cleanup(); // saves one last time
+  process.exit(0);
+});
+```
+
+The board loads the snapshot at start, saves one every `intervalMs`, and saves again in `cleanup()`.
+
+| Saved | Not saved |
+| --- | --- |
+| Chargers, messages, security events, errors, system events, proxy events, smart charging history | Sign-in sessions, so a restart signs everyone out |
+| The command history | Telemetry counters and charts, which describe the current run |
+| | Proxy transaction pairs and the adapter backlog trend |
+
+- **Chargers come back offline.** Their sockets did not survive the restart, so each restored charger is offline from the time of the snapshot until it reconnects.
+- **Live data wins.** A charger that connects before the snapshot finishes loading keeps its live record. Saved messages stay older than the ones recorded since start.
+- **A command still waiting for its answer comes back failed**, with "The board restarted before the charger answered."
+- **The board never overwrites a snapshot it could not read.** If the snapshot is unreadable, comes from a newer board, or `load` throws, `onError` gets the reason (`console.warn` by default) and the board does not save until it restarts. Move or delete the snapshot to start a new one.
+- **The file holds charger messages, ID tags included.** `fileSnapshot` creates it readable by its owner only, and writes a temporary file first so a crash mid-save leaves the previous snapshot whole. Keep it in a folder only the board's user can read.
+- **One snapshot per board.** Two boards that share a snapshot overwrite each other.
+
+To keep the snapshot somewhere else, such as a database or object storage, pass your own `load` and `save`. The snapshot is a gzipped JSON document, as bytes:
+
+```typescript
+const board = createBoard({
+  store: {
+    persist: {
+      load: async () => (await db.get("board-snapshot")) ?? null, // Uint8Array or null
+      save: async (snapshot) => db.put("board-snapshot", snapshot),
+      onError: (error) => logger.warn(error.message),
+    },
+  },
+});
+```
+
+`persist` works with the default store. A custom `BoardStorageAdapter` keeps its own data.
+
+### See every node of a cluster
+
+In a cluster, each process holds its own chargers, and a board lists only the chargers of the process it runs in. Set `cluster`, and every board lists the chargers of every node. The board talks over the server's own adapter, `server.adapter` (ocpp-ws-io 3.2.1 or later), and follows it when `setAdapter()` replaces it:
+
+```typescript
+import { OCPPServer } from "ocpp-ws-io";
+import { RedisAdapter } from "ocpp-ws-io/adapters/redis";
+import { createBoard } from "ocpp-ws-board";
+
+const adapter = new RedisAdapter({ pubClient: pub, subClient: sub, blockingClient: blocking });
+await server.setAdapter(adapter);
+
+const board = createBoard({
+  cluster: {
+    nodeName: process.env.HOSTNAME, // the Node column; default `${hostname}:${pid}`
+  },
+});
+server.plugin(board.plugin);
+```
+
+Pass `cluster.adapter` to talk over another adapter, or with ocpp-ws-io before 3.2.1, which has no `server.adapter`. Without either, the board reports it once through `cluster.onError`. Settings shows "Waiting for the server's cluster adapter" while the server has none.
+
+Each board announces its online chargers on the adapter's `ocpp-ws-board:roster` channel every `heartbeatMs` (15000 by default, at least 1000), and each connect and disconnect as it happens.
+
+- **The chargers page gains a Node column.** A charger on another node is listed online, with that node's name.
+- **Cluster Graph shows the topology live.** Open **Cluster** in the sidebar to see every node, the chargers connected to it, message activity between each charger and its node, and roster traffic between boards (`GET /api/cluster`). Traffic links animate when motion is enabled and render as static lines under `prefers-reduced-motion: reduce`.
+- **Commands reach chargers on any node.** The Command Center sends through `server.sendToClient`, which routes the call to the node that holds the charger and returns its answer. This needs the server to use the same adapter.
+- **Disconnect reaches chargers on any node.** It goes through `server.disconnectClient` (ocpp-ws-io 3.2.1 or later). The node that holds the charger closes the connection with code 1000 and the reason "Board operator disconnect".
+- **Remove stays on the charger's own node,** where its records are. The board hides it for a charger on another node.
+- **Each board keeps its own history, and asks for the rest.** Messages, meters, events and commands stay with the board that recorded them. A charger on another node shows a note naming its node. Its page asks that node's board for its newest 100 messages and its meters over the roster channel, and shows what comes back:
+  - An answer holds at most 1 MB. When the newest 100 messages are larger, the page shows the newest that fit and says how many it holds.
+  - A board waits 3 seconds for an answer. With none, the note says so, the Messages tab is empty and the Meters tab shows an error.
+  - Each board answers at most 4 asks at a time and checks the shape of every answer it gets.
+  - Events and command history are not asked for. Open that node's board for them.
+- **A node that stops announcing is dropped** after three missed announcements, and at once when its board's `cleanup()` runs.
+- **Give each board its own `nodeName`.** Two boards with one name do not list each other's chargers. Each reports the clash once through `cluster.onError` (`console.warn` by default), and its Settings page shows it.
+- **Several boards in one process can share one adapter.** They share one subscription, which ends when the last of them runs `cleanup()`.
+- **Settings shows the cluster.** The runtime section names this board's node and the nodes it hears from.
+
+### Alerts and webhooks
+
+Set `alerts` and the server checks the rules on a timer, whether or not anyone has the board open. Each alert that fires or resolves is sent to your webhooks. The Alerts page lists open and resolved alerts, and the nav shows the open count.
+
+```typescript
+const board = createBoard({
+  alerts: {
+    offline: { afterMs: 5 * 60_000 }, // a charger offline for 5 minutes
+    errorRate: { percent: 20 }, // 20% of a charger's answers are errors, over 5 minutes
+    authFailures: { count: 10 }, // 10 charger authentication failures in 5 minutes
+    webhooks: [{ url: process.env.ALERT_WEBHOOK_URL, secret: process.env.ALERT_WEBHOOK_SECRET }],
+  },
+});
+```
+
+- **One alert per rule and charger.** It fires once, stays open while the rule holds, and resolves when it no longer does. `authFailures` counts the whole node, so its alert names the node.
+- **The rules are checked every `evaluateEveryMs`** (30000 by default, at least 1000). `errorRate` counts CALLERROR and CALLRESULTERROR answers in both directions, once a charger has `minAnswers` answers (20 by default).
+- **Webhooks get a JSON POST** for `alert.fired` and `alert.resolved`, or the events each one lists, with a 5-second timeout (`timeoutMs`, at most 60000). A delivery is tried once and never follows a redirect. A failure goes to `alerts.onError` (`console.warn` by default), which names only the webhook's origin.
+- **Sign the requests with `secret`.** Each request carries `X-Board-Timestamp` and `X-Board-Signature: sha256=<hex>`, an HMAC-SHA256 of `<timestamp>.<body>`. Check it before you trust the body:
+
+```typescript
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+function fromBoard(body: string, timestamp: string, signature: string, secret: string) {
+  const expected = `sha256=${createHmac("sha256", secret).update(`${timestamp}.${body}`).digest("hex")}`;
+  const fresh = Math.abs(Date.now() - Number(timestamp)) < 5 * 60_000;
+  return fresh && signature.length === expected.length && timingSafeEqual(Buffer.from(signature), Buffer.from(expected));
+}
+```
+
+- **Webhook URLs come from config only.** The page and the API show each webhook's origin, never its path or secret. An operator can send an `alert.test` from the Alerts page.
+- **Open alerts survive a restart** with `store.persist`. A restored alert is not sent again, and a counted rule waits one whole window after a restart before it resolves one.
+- **A process that has stopped cannot alert.** Watch it from outside, for example with `GET /api/server` or the ocpp-ws-io health endpoint.
+- **In a cluster, each board alerts only for the chargers on its own node.** A charger that is online on another node is not reported offline.
+
+### Send a command to many chargers
+
+The Command Center's **Send to many chargers** panel sends one command to every charger you tick, on this node and on the other nodes of a cluster. Use it for a message on every display, or a heartbeat check across the fleet.
+
+- **Pick the protocols the payload fits.** Every online charger on those protocols is ticked, including one that comes online before you send. Untick the ones to leave out.
+- **The emergency message preset** sends `SetDisplayMessage` with priority `AlwaysFront` and message id `9001` to OCPP 2.0.1 and 2.1 chargers. A charger keeps the message, across restarts, until it is cleared or replaced. Sending the preset again replaces it, and **Clear emergency message** sends `ClearDisplayMessage` for id `9001`. OCPP 1.6 has no display messages, so 1.6 chargers are not ticked.
+- **Ten chargers at a time.** Each charger gets its own timeout. A charger on another node gets the command through its node, over the server's cluster adapter.
+- **One batch at a time.** **Stop** skips the chargers not yet sent to. The ones already sent still get their answer.
+- **Skipped chargers are listed with the reason:** `Not connected`, or `Uses <protocol>` for a charger on a protocol you did not pick.
+- **The newest 20 batches are kept,** with each charger's outcome and answer, and with `store.persist` they survive a restart. A call still open at a restart is listed as failed.
+- **Operators send and stop batches.** Viewers see them.
+
+### Commands waiting to replay
+
+With [`replayBufferPlugin`](/docs/ocpp-ws-io/plugins#replaybufferpluginoptions), a command for an offline charger waits in Redis until the charger reconnects. Give the board the same client and prefix, and the Command Center lists those commands under **Waiting to replay**:
+
+```typescript
+import { replayBufferPlugin } from "ocpp-ws-io/plugins";
+
+server.plugin(replayBufferPlugin({ redis, prefix: "ocpp:replay:" }));
+const board = createBoard({ replayBuffer: { redis, prefix: "ocpp:replay:" } });
+```
+
+- **Each offline charger with queued commands gets a table.** It lists each command's action, when it was queued, its failed replays and its payload, oldest first, which is the order they will be sent in.
+- **An operator can discard a command,** after confirming, so it is never sent. Viewers see the list only. A board with `commandsEnabled: false` refuses to discard.
+- **The board reads the queues of the chargers it knows are offline:** at most 200, the most recently disconnected first, and at most 100 commands each. A charger's queue is sent when it connects, so online chargers are not read. A queue for an identity the board has never seen is not listed.
+- **The client needs `lrange` and `lrem`.** ioredis and node-redis have both. When Redis fails, the panel says so and the reason goes to `console.warn`.
+
+The board reads and removes through `readReplayQueue()` and `removeReplayCommand()` from `ocpp-ws-io/plugins` (3.2.1 or later), so it follows the plugin's own format.
+
+### Shared workspace settings
+
+The Workspace page has a **Shared settings** section. An operator saves these for everyone who uses the board, and viewers see them read-only:
+
+- **Workspace name**, shown at the top of the sidebar.
+- **Default command timeout**, the timeout the Command Center starts with.
+- **Show times in** each browser's time zone or in UTC. In UTC, full timestamps end with `UTC`.
+- **Pinned chargers**, at most 50. An operator pins a charger from its row on the Chargers page or from the Workspace page, and the Chargers page's **Pinned** view lists them. Stars stay personal: they live in each browser.
+
+The settings are kept on the server. With `store.persist` they are saved in the snapshot as soon as they change, so they survive a restart. A custom store keeps them when it has both optional methods:
+
+```typescript
+const store: BoardStorageAdapter = {
+  // ...the store's other methods
+  getWorkspace: async () => (await db.get("board-workspace")) ?? null,
+  setWorkspace: async (settings) => db.put("board-workspace", settings),
+};
+```
+
+If `getWorkspace` fails, the board starts with the defaults and logs the reason with `console.warn`. If `setWorkspace` fails, the change is refused and the settings stay as they were. Theme and the collapsed sidebar stay per browser.
 
 ---
 

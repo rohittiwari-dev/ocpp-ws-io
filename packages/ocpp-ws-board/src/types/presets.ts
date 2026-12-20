@@ -103,3 +103,45 @@ export const COMMAND_PRESETS: CommandPreset[] = [
     description: "Request installed charging profiles.",
   },
 ];
+
+/**
+ * The display message id the emergency preset uses. A new emergency message
+ * with this id replaces the old one, and the clear preset removes it.
+ */
+export const EMERGENCY_MESSAGE_ID = 9001;
+const displays = ["ocpp2.0.1", "ocpp2.1"];
+
+/** Starting points for a command sent to many chargers. */
+export const BATCH_PRESETS: CommandPreset[] = [
+  {
+    name: "Emergency message",
+    method: "SetDisplayMessage",
+    protocols: displays,
+    params: {
+      message: {
+        id: EMERGENCY_MESSAGE_ID,
+        priority: "AlwaysFront",
+        message: {
+          format: "UTF8",
+          content: "This charger is temporarily unavailable.",
+        },
+      },
+    },
+    description:
+      "Shows the message in front of everything else on each display until it is cleared. Sending it again replaces it.",
+  },
+  {
+    name: "Clear emergency message",
+    method: "ClearDisplayMessage",
+    protocols: displays,
+    params: { id: EMERGENCY_MESSAGE_ID },
+    description: "Removes the emergency message from each display.",
+  },
+  {
+    name: "Request heartbeat",
+    method: "TriggerMessage",
+    protocols: all,
+    params: { requestedMessage: "Heartbeat" },
+    description: "Asks each charger to send a heartbeat.",
+  },
+];

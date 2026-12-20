@@ -1,8 +1,10 @@
 import type { IncomingMessage } from "node:http";
 
 export interface UpgradeOptions {
-  upgradeFilter?: (pathname: string, req: IncomingMessage) => boolean;
-  upgradePathPrefix?: string | string[];
+  upgradeFilter?:
+    | ((pathname: string, req: IncomingMessage) => boolean)
+    | undefined;
+  upgradePathPrefix?: string | string[] | undefined;
 }
 
 export function shouldHandleUpgrade(

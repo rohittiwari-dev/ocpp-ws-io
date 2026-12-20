@@ -82,7 +82,7 @@ function parseSendToClientArgs(args: SendToClientArgs): {
  * the shipped Redis adapter can take ~1s per direction. Overridable via
  * ServerOptions.remoteCallGraceMs.
  */
-const REMOTE_RESPONSE_GRACE_MS = 2000;
+export const REMOTE_RESPONSE_GRACE_MS = 2000;
 
 /** The call timeout when the server has none set: ServerOptions.callTimeoutMs. */
 const DEFAULT_CALL_TIMEOUT_MS = 30_000;
@@ -401,24 +401,33 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
   const adapter = ctx.adapter;
   if (remoteIdentities.length > 0 && adapter) {
     const deadlineMs = adapterDeadlineMs(ctx.callTimeoutMs, options);
-    // 2a. Fetch presence in batch
+    // 2a. Fetch presence in batch. An adapter that fails or hangs fails the
+    // identities it was asked about, in the result: rejecting the whole call
+    // hid that the chargers on this node already have it (testing-3-2 B4).
     let presences: (string | null)[] = [];
     const { getPresenceBatch, getPresence } = adapter;
-    if (getPresenceBatch) {
-      presences = await adapterCallWithin(
-        () => getPresenceBatch.call(adapter, remoteIdentities),
-        deadlineMs,
-        "getPresenceBatch",
-      );
-    } else if (getPresence) {
-      presences = await adapterCallWithin(
-        () =>
-          Promise.all(
-            remoteIdentities.map((id) => getPresence.call(adapter, id)),
-          ),
-        deadlineMs,
-        "getPresence",
-      );
+    try {
+      if (getPresenceBatch) {
+        presences = await adapterCallWithin(
+          () => getPresenceBatch.call(adapter, remoteIdentities),
+          deadlineMs,
+          "getPresenceBatch",
+        );
+      } else if (getPresence) {
+        presences = await adapterCallWithin(
+          () =>
+            Promise.all(
+              remoteIdentities.map((id) => getPresence.call(adapter, id)),
+            ),
+          deadlineMs,
+          "getPresence",
+        );
+      }
+    } catch (err: unknown) {
+      const error = err instanceof Error ? err.message : String(err);
+      result.failed.push(...adapterFailures(remoteIdentities, error));
+      await Promise.all(localPromises);
+      return result;
     }
 
     // 2b. Prepare batch messages payload
@@ -444,23 +453,30 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
       }
     }
 
-    // 2c. Publish in batch via adapter
+    // 2c. Publish in batch via adapter. What it failed to publish is failed.
     if (batchMessages.length > 0) {
       const { publishBatch } = adapter;
-      if (publishBatch) {
-        await adapterCallWithin(
-          () => publishBatch.call(adapter, batchMessages),
-          deadlineMs,
-          "publishBatch",
-        );
-      } else {
-        await adapterCallWithin(
-          () =>
-            Promise.all(
-              batchMessages.map((bm) => adapter.publish(bm.channel, bm.data)),
-            ),
-          deadlineMs,
-          "publish",
+      try {
+        if (publishBatch) {
+          await adapterCallWithin(
+            () => publishBatch.call(adapter, batchMessages),
+            deadlineMs,
+            "publishBatch",
+          );
+        } else {
+          await adapterCallWithin(
+            () =>
+              Promise.all(
+                batchMessages.map((bm) => adapter.publish(bm.channel, bm.data)),
+              ),
+            deadlineMs,
+            "publish",
+          );
+        }
+      } catch (err: unknown) {
+        const error = err instanceof Error ? err.message : String(err);
+        result.failed.push(
+          ...adapterFailures(result.published.splice(0), error),
         );
       }
     }
@@ -470,6 +486,14 @@ export async function broadcastToIdentities<P extends AnyOCPPProtocol>(
 
   await Promise.all(localPromises);
   return result;
+}
+
+/** The identities an adapter step failed for, each with its error. */
+function adapterFailures(
+  identities: string[],
+  error: string,
+): BroadcastBatchResult["failed"] {
+  return identities.map((identity) => ({ identity, error }));
 }
 
 /** A broadcast published by another node: delivered to every local client. */
@@ -658,7 +682,7 @@ export function handleUnicastMessage<P extends AnyOCPPProtocol>(
  * that error at once; otherwise its timer would reject with nobody listening.
  * Never rejects.
  */
-async function publishRemoteCall<P extends AnyOCPPProtocol>(
+export async function publishRemoteCall<P extends AnyOCPPProtocol>(
   ctx: MessagingContext<P>,
   nodeId: string,
   correlationId: string,

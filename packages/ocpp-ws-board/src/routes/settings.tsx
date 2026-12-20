@@ -10,6 +10,7 @@ import {
   IconUser,
 } from "@tabler/icons-react";
 import { useState } from "react";
+import { SharedSettings } from "@/components/shared-settings";
 import { useTheme } from "@/components/theme-provider";
 import {
   Export,
@@ -19,12 +20,79 @@ import {
   Status,
 } from "@/components/workspace";
 import { useResource } from "@/hooks/use-resource";
-import { useAuth } from "@/lib/auth";
+import { useAuth, useCanOperate } from "@/lib/auth";
+import { plural } from "@/lib/utils";
 import type { ServerInfo } from "@/types/operations";
+
+/** What the cluster card says about the other boards. */
+function clusterPeers(cluster: NonNullable<ServerInfo["cluster"]>) {
+  if (!cluster.listening) return "Waiting for the server's cluster adapter";
+  if (!cluster.nodes.length) return "No other boards heard yet";
+  const peers = cluster.nodes.map(
+    (peer) => `${peer.node} (${plural(peer.chargers, "charger")})`,
+  );
+  return `Hears from ${peers.join(", ")}`;
+}
+
+interface RetentionRow {
+  name: string;
+  description: string;
+  limit: number | null;
+  unit: string;
+}
+
+/** Rows for the retention list, from the limits the server reports. */
+function retentionRows(retention: ServerInfo["retention"] | undefined) {
+  const store = retention?.store ?? null;
+  const rows: RetentionRow[] = [
+    {
+      name: "Messages",
+      description:
+        "OCPP CALL, CALLRESULT and CALLERROR frames, both directions.",
+      limit: store?.messages ?? null,
+      unit: "frames",
+    },
+    {
+      name: "Command history",
+      description:
+        "Commands sent from this board, with timing and responses. Pending commands are never dropped.",
+      limit: retention?.commands ?? null,
+      unit: "commands",
+    },
+    {
+      name: "Security events",
+      description:
+        "Authentication failures, rate limits, anomalies, protocol violations and policy rejections.",
+      limit: store?.securityEvents ?? null,
+      unit: "events",
+    },
+    {
+      name: "Errors",
+      description: "Validation failures, bad frames and handler exceptions.",
+      limit: store?.errors ?? null,
+      unit: "records",
+    },
+    {
+      name: "Server lifecycle events",
+      description:
+        "Evictions, backpressure, pong timeouts, reconfigures, shutdown and TLS updates.",
+      limit: store?.systemEvents ?? null,
+      unit: "events",
+    },
+    {
+      name: "Proxy translations",
+      description: "Frames translated by a connected protocol proxy.",
+      limit: store?.proxyEvents ?? null,
+      unit: "events",
+    },
+  ];
+  return rows;
+}
 
 export default function SettingsPage() {
   const { theme, setTheme } = useTheme();
   const { session } = useAuth();
+  const canOperate = useCanOperate();
   const server = useResource<ServerInfo>("/server", 10000);
 
   const [confirmClearCache, setConfirmClearCache] = useState(false);
@@ -75,7 +143,7 @@ export default function SettingsPage() {
     <>
       <PageHeading
         title="Workspace Preferences"
-        description="Visual appearance, operator session status, host runtime environment, and in-memory retention policies."
+        description="Appearance, your session, the server runtime and how long data is kept."
       >
         <Refresh onClick={() => server.refresh()} />
         <Export
@@ -90,6 +158,8 @@ export default function SettingsPage() {
           }}
         />
       </PageHeading>
+
+      <SharedSettings canOperate={canOperate} />
 
       {/* ── Section 1: Visual Theme Studio ───────────────────────── */}
       <section className="settings-section">
@@ -154,7 +224,7 @@ export default function SettingsPage() {
       <section className="settings-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconUser size={20} className="text-lavender" />
+            <IconUser size={20} />
             <h2>Current Operator Session</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -172,7 +242,7 @@ export default function SettingsPage() {
                 {session?.user?.name ?? "Operator"}
               </strong>
               <p className="text-xs text-muted-foreground">
-                Active operator session context
+                {canOperate ? "Operator session" : "Viewer session, read only"}
               </p>
             </div>
             <div className="ml-auto">
@@ -188,15 +258,19 @@ export default function SettingsPage() {
               </strong>
             </div>
             <div className="session-field-item">
-              <span className="field-label">Operator Privileges</span>
-              <strong className="field-val text-mint">
-                Administrative & Diagnostic
+              <span className="field-label">Role</span>
+              <strong className="field-val">
+                {canOperate
+                  ? "Operator: sends commands, disconnects and removes chargers"
+                  : "Viewer: reads pages and exports, changes nothing"}
               </strong>
             </div>
             <div className="session-field-item">
               <span className="field-label">RPC Command Execution</span>
               <strong className="field-val">
-                {server.data?.commandsEnabled ? "Allowed" : "Read-only"}
+                {canOperate && server.data?.commandsEnabled
+                  ? "Allowed"
+                  : "Read-only"}
               </strong>
             </div>
             <div className="session-field-item">
@@ -213,7 +287,7 @@ export default function SettingsPage() {
       <section className="settings-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconServer size={20} className="text-blue" />
+            <IconServer size={20} />
             <h2>Host Runtime & Environment</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -239,20 +313,18 @@ export default function SettingsPage() {
           <div className="workspace-env-card">
             <span className="env-label">Negotiated Protocols</span>
             <strong className="env-val">
-              {server.data?.protocols && server.data.protocols.length > 0
+              {server.data?.protocols.length
                 ? server.data.protocols.join(", ")
-                : "ocpp1.6, ocpp2.0.1"}
+                : "None yet"}
             </strong>
             <span className="env-sub text-muted-foreground">
-              Dual-protocol compatibility active
+              Versions in use by connected chargers
             </span>
           </div>
 
           <div className="workspace-env-card">
             <span className="env-label">Command Dispatch Engine</span>
-            <strong
-              className={`env-val ${server.data?.commandsEnabled ? "text-mint" : "text-yellow"}`}
-            >
+            <strong className="env-val">
               {server.data?.commandsEnabled
                 ? "Enabled"
                 : "Disabled (Read-only)"}
@@ -265,14 +337,36 @@ export default function SettingsPage() {
           </div>
 
           <div className="workspace-env-card">
-            <span className="env-label">Live Connection Nodes</span>
-            <strong className="env-val text-teal">
-              {server.data?.stats?.connectedClients ?? 0} Chargers
+            <span className="env-label">Connected to this server</span>
+            <strong className="env-val">
+              {plural(server.data?.stats?.connectedClients ?? 0, "charger")}
             </strong>
             <span className="env-sub text-muted-foreground">
-              {server.data?.stats?.activeSessions ?? 0} active charging sessions
+              {plural(
+                server.data?.stats?.activeSessions ?? 0,
+                "session record",
+              )}{" "}
+              kept by the server across reconnects
             </span>
           </div>
+
+          {server.data?.cluster && (
+            <div className="workspace-env-card">
+              <span className="env-label">Cluster node</span>
+              <strong className="env-val node-label">
+                {server.data.cluster.node}
+              </strong>
+              <span className="env-sub text-muted-foreground">
+                {clusterPeers(server.data.cluster)}
+              </span>
+              {server.data.cluster.duplicateNodeName && (
+                <span className="env-sub text-rose" role="alert">
+                  Another board uses this node name, so neither lists the
+                  other's chargers. Give each board its own cluster.nodeName.
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </section>
 
@@ -280,7 +374,7 @@ export default function SettingsPage() {
       <section className="settings-section">
         <div className="section-heading">
           <div className="flex items-center gap-2">
-            <IconDatabase size={20} className="text-mint" />
+            <IconDatabase size={20} />
             <h2>In-Memory Retention & Storage Policies</h2>
           </div>
           <span className="text-xs text-muted-foreground">
@@ -290,44 +384,21 @@ export default function SettingsPage() {
 
         <div className="workspace-retention-panel">
           <div className="retention-policies-list">
-            <div className="retention-item">
-              <div className="retention-item-info">
-                <strong>Live Messages Buffer</strong>
-                <p>
-                  Stores recent inbound and outbound OCPP CALL, CALLRESULT, and
-                  CALLERROR frames.
-                </p>
+            {retentionRows(server.data?.retention).map((row) => (
+              <div className="retention-item" key={row.name}>
+                <div className="retention-item-info">
+                  <strong>{row.name}</strong>
+                  <p>{row.description}</p>
+                </div>
+                <div className="retention-badge">
+                  <span className="font-mono text-xs">
+                    {row.limit === null
+                      ? "Not reported"
+                      : `${row.limit.toLocaleString()} ${row.unit}`}
+                  </span>
+                </div>
               </div>
-              <div className="retention-badge">
-                <span className="font-mono text-xs">1,000 frames</span>
-              </div>
-            </div>
-
-            <div className="retention-item">
-              <div className="retention-item-info">
-                <strong>RPC Command Execution Audit Log</strong>
-                <p>
-                  Records operator-dispatched commands with latency and response
-                  payloads.
-                </p>
-              </div>
-              <div className="retention-badge">
-                <span className="font-mono text-xs">200 executions</span>
-              </div>
-            </div>
-
-            <div className="retention-item">
-              <div className="retention-item-info">
-                <strong>Security & Diagnostic Ring Buffer</strong>
-                <p>
-                  Logs authentication challenges, protocol errors, and lifecycle
-                  events.
-                </p>
-              </div>
-              <div className="retention-badge">
-                <span className="font-mono text-xs">500 events</span>
-              </div>
-            </div>
+            ))}
           </div>
 
           <div className="retention-cache-footer">
@@ -372,7 +443,7 @@ export default function SettingsPage() {
           </div>
 
           {cacheCleared && (
-            <div className="notice mt-3 text-mint flex items-center gap-1.5 text-xs">
+            <div className="notice mt-3 flex items-center gap-1.5 text-xs">
               <IconCheck size={14} /> Local workspace preferences reset
               successfully.
             </div>

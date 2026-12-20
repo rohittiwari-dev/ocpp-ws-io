@@ -86,7 +86,8 @@ csms.handle(
 const authorize: RouteHandlerOf<Csms, "Authorize"> = (ctx) => {
   expectTypeOf(ctx.client).toEqualTypeOf<OCPPServerClient<Csms>>();
   if (ctx.protocol === "ocpp1.6") {
-    expectTypeOf(ctx.params).toEqualTypeOf<OCPP16.AuthorizeRequest>();
+    expectTypeOf(ctx.params).toExtend<OCPP16.AuthorizeRequest>();
+    expectTypeOf<OCPP16.AuthorizeRequest>().toExtend<typeof ctx.params>();
     return { idTagInfo: { status: "Accepted" } };
   }
   expectTypeOf(ctx.protocol).toEqualTypeOf<"ocpp2.0.1" | "ocpp2.1">();

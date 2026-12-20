@@ -285,3 +285,102 @@ describe("createValidator custom schemas (M8)", () => {
     expect(getStandardValidators()[0]).toBe(getStandardValidators()[0]);
   });
 });
+
+describe("check() lists every schema problem with its field; schemaFor() returns the schema", () => {
+  const v16 = new Validator("ocpp1.6", testSchemas);
+
+  test("a valid payload and an unknown schema both give no issues", () => {
+    expect(v16.check("urn:Authorize.req", { idTag: "TAG" })).toEqual([]);
+    expect(v16.check("urn:NoSuchAction.req", { anything: true })).toEqual([]);
+    expect(v16.hasSchema("urn:NoSuchAction.req")).toBe(false);
+  });
+
+  test("every problem is reported, each at its own field, with the 1.6 spelling", () => {
+    expect(
+      v16.check("urn:StatusNotification.req", {
+        status: "Broken",
+        connectorId: 99,
+      }),
+    ).toEqual([
+      {
+        path: "/status",
+        keyword: "enum",
+        message: 'must be one of "Available", "Occupied", "Faulted"',
+        errorCode: "PropertyConstraintViolation",
+      },
+      {
+        path: "/connectorId",
+        keyword: "maximum",
+        message: "must be <= 10",
+        errorCode: "FormationViolation",
+      },
+    ]);
+  });
+
+  test("a missing required field and a field the schema forbids are named by their own path", () => {
+    expect(v16.check("urn:Authorize.req", {})).toEqual([
+      {
+        path: "/idTag",
+        keyword: "required",
+        message: "must have required property 'idTag'",
+        errorCode: "OccurenceConstraintViolation",
+      },
+    ]);
+    expect(v16.check("urn:Heartbeat.req", { extra: 1 })).toMatchObject([
+      { path: "/extra", keyword: "additionalProperties" },
+    ]);
+  });
+
+  test("a long enum names its first six values and how many more", () => {
+    const v = new Validator("ocpp2.0.1", [
+      {
+        $id: "urn:Many.req",
+        type: "object",
+        properties: { unit: { enum: ["a", "b", "c", "d", "e", "f", "g", "h"] } },
+      },
+    ]);
+    expect(v.check("urn:Many.req", { unit: "z" })[0]?.message).toBe(
+      'must be one of "a", "b", "c", "d", "e", "f" and 2 more',
+    );
+  });
+
+  test("a key with / or ~ is escaped as a JSON Pointer segment", () => {
+    const v = new Validator("ocpp2.0.1", [
+      { $id: "urn:Odd.req", type: "object", required: ["a/b", "c~d"] },
+    ]);
+    expect(v.check("urn:Odd.req", {}).map((issue) => issue.path)).toEqual([
+      "/a~1b",
+      "/c~0d",
+    ]);
+  });
+
+  test("the standard 2.0.1 validator uses the 2.0.1 spelling, and validate() still throws", () => {
+    const v201 = getStandardValidators().find(
+      (validator) => validator.subprotocol === "ocpp2.0.1",
+    )!;
+    expect(v201.check("urn:Reset.req", {})).toEqual([
+      {
+        path: "/type",
+        keyword: "required",
+        message: "must have required property 'type'",
+        errorCode: "OccurrenceConstraintViolation",
+      },
+    ]);
+    expect(() => v201.validate("urn:Reset.req", {})).toThrow();
+  });
+
+  test("schemaFor() returns a copy named as check() names it, with its definitions", () => {
+    const v21 = getStandardValidators().find(
+      (validator) => validator.subprotocol === "ocpp2.1",
+    )!;
+    const schema = v21.schemaFor("urn:Reset.req");
+    expect(schema?.$id).toBe("urn:Reset.req");
+    expect(schema?.required).toEqual(["type"]);
+    expect(schema?.definitions).toBeTypeOf("object");
+    expect(v21.schemaFor("urn:NoSuchAction.req")).toBeUndefined();
+
+    // Changing the copy does not change what check() enforces.
+    (schema!.required as string[]).length = 0;
+    expect(v21.check("urn:Reset.req", {})).toHaveLength(1);
+  });
+});

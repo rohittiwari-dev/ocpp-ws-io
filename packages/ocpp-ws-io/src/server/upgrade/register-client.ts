@@ -42,6 +42,8 @@ export interface RegistrationContext<P extends AnyOCPPProtocol> {
   emitClient(client: OCPPServerClient<P>): void;
   /** Emit the server's "message" event. */
   emitMessage(payload: MessageEventPayload, client: OCPPServerClient<P>): void;
+  /** Emit the server's "error" event, when anything listens for it. */
+  emitError(error: Error): void;
 }
 
 /** A connection that has passed auth, with its socket upgraded. */
@@ -64,6 +66,23 @@ export interface AcceptedConnection {
   readonly storedSession: PersistedSession | null;
   /** The store failed or timed out, so its copy must not be overwritten. */
   readonly storedSessionUnavailable: boolean;
+}
+
+/** RFC 6455 1011: the server hit a condition it could not handle. */
+const LISTENER_ERROR_CLOSE_CODE = 1011;
+
+/** Close a connection whose "client" listener threw; it is not usable. */
+async function closeAfterListenerError<P extends AnyOCPPProtocol>(
+  client: OCPPServerClient<P>,
+): Promise<void> {
+  try {
+    await client.close({
+      code: LISTENER_ERROR_CLOSE_CODE,
+      reason: "Internal error",
+    });
+  } catch {
+    // The socket is already going; its close handler cleans up.
+  }
 }
 
 /**
@@ -92,6 +111,7 @@ export function registerClient<P extends AnyOCPPProtocol>(
     identity,
     matchedRouterConfig,
     server.options,
+    selectedProtocol as P | undefined,
   );
 
   // An auth callback may namespace the identity (multi-tenant servers where
@@ -248,10 +268,32 @@ export function registerClient<P extends AnyOCPPProtocol>(
 
   attachClientPlugins(client, server.plugins, () => server.logger);
 
-  // Dispatch route-specific "client" events
-  server.emitClient(client);
-  for (const router of matchedRouters) {
-    router._emitClient(client);
+  // Dispatch the "client" events, the server's and then each route's. A
+  // listener that throws (a handler registered twice, a slip in setup code)
+  // must not reach the upgrade's catch, which cuts the open socket (1006)
+  // and logs no identity (testing-3-2 B2b). The connection closes with 1011,
+  // and the error names the charger.
+  try {
+    server.emitClient(client);
+    matchedRouters.forEach((router) => {
+      router._emitClient(client);
+    });
+  } catch (err: unknown) {
+    const cause = err instanceof Error ? err : new Error(String(err));
+    server.logger?.error?.(
+      "A 'client' listener threw; closing the connection",
+      {
+        identity,
+        error: cause.message,
+      },
+    );
+    server.emitError(
+      new Error(`A 'client' listener threw for ${identity}: ${cause.message}`, {
+        cause,
+      }),
+    );
+    void closeAfterListenerError(client);
+    return;
   }
 
   client.on("message", (payload) => {

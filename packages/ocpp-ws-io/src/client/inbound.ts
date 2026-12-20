@@ -1,4 +1,4 @@
-import type WebSocket from "ws";
+import type { RawData, WebSocket } from "ws";
 import {
   type RPCError,
   RPCFormatViolationError,
@@ -50,7 +50,7 @@ const { OPEN } = ConnectionState;
  */
 export function handleMessage(
   client: InboundContext,
-  rawData: WebSocket.RawData,
+  rawData: RawData,
   preParsed?: unknown,
 ): void {
   client.recordActivity();
@@ -275,7 +275,12 @@ async function handleIncomingSend(
 
       if (client.strictMode && client.protocol) {
         try {
-          client.validateInbound(ctxvals.method, ctxvals.params, "send");
+          client.validateInbound({
+            messageId: ctxvals.messageId,
+            method: ctxvals.method,
+            params: ctxvals.params,
+            kind: "send",
+          });
         } catch {
           // strictValidationFailure was emitted; there is nobody to tell.
           return;
@@ -430,6 +435,10 @@ async function handleIncomingCall(
       // Only the call that registered the ID may clear it: a duplicate that
       // is refused must leave the first call's marker in place.
       let registered = false;
+      // Whether the handler ran: handlerError reports a handler that threw,
+      // timed out or answered wrongly, not a call refused before it (an
+      // unknown action, a strict-mode refusal, a duplicate ID) (H1).
+      let handlerRan = false;
       try {
         if (client.pendingResponses.has(ctxvals.messageId)) {
           // 1.6J Table 7 has no RpcFrameworkError; GenericError covers
@@ -465,9 +474,15 @@ async function handleIncomingCall(
         }
 
         if (client.strictMode && client.protocol) {
-          client.validateInbound(ctxvals.method, ctxvals.params, "req");
+          client.validateInbound({
+            messageId: ctxvals.messageId,
+            method: ctxvals.method,
+            params: ctxvals.params,
+            kind: "req",
+          });
         }
 
+        handlerRan = true;
         const returned: unknown = await runHandler(
           client.runningHandlers,
           client.handlerTimeoutMs,
@@ -502,7 +517,13 @@ async function handleIncomingCall(
 
         if (client.strictMode && client.protocol) {
           try {
-            client.validateOutbound(ctxvals.method, result, "conf");
+            client.validateOutbound({
+              messageId: ctxvals.messageId,
+              method: ctxvals.method,
+              params: ctxvals.params,
+              result,
+              kind: "conf",
+            });
           } catch (validationError) {
             // OCPP-J's error codes describe the payload received: a schema
             // code here would tell the peer its request was malformed. Not an
@@ -658,10 +679,12 @@ async function handleIncomingCall(
 
         if (connectionGone(client, ws)) {
           logDroppedAnswer(client, ctxvals.method, ctxvals.messageId);
-          client.emitter.emit("handlerError", {
-            method: ctxvals.method,
-            error: err as Error,
-          });
+          if (handlerRan) {
+            client.emitter.emit("handlerError", {
+              method: ctxvals.method,
+              error: err as Error,
+            });
+          }
           throw err;
         }
         client.safeSend(ws, JSON.stringify(errorResponse));
@@ -676,11 +699,12 @@ async function handleIncomingCall(
           errorDescription,
         });
         client.emitter.emit("callError", errorResponse);
-        // Emit handler error event for plugin observability
-        client.emitter.emit("handlerError", {
-          method: ctxvals.method,
-          error: err as Error,
-        });
+        if (handlerRan) {
+          client.emitter.emit("handlerError", {
+            method: ctxvals.method,
+            error: err as Error,
+          });
+        }
 
         throw err;
       }
@@ -804,7 +828,13 @@ async function runIncomingResult(
     // method's .conf schema (report M6).
     if (client.strictMode && client.protocol) {
       try {
-        client.validateInbound(pendingCtx.method, ctxvals.payload, "conf");
+        client.validateInbound({
+          messageId: ctxvals.messageId,
+          method: pendingCtx.method,
+          params: pendingCtx.params,
+          result: ctxvals.payload,
+          kind: "conf",
+        });
       } catch (err) {
         clearTimeout(pendingCtx.timeoutHandle);
         pendingCtx.removeAbortListener?.();

@@ -8,32 +8,25 @@ import {
   Optional,
 } from "@nestjs/common";
 import { HttpAdapterHost } from "@nestjs/core";
-import type {
-  AllMethodNames,
-  OCPPResponseType,
-} from "../../generated/index.js";
 import type { OCPPServer } from "../../server/server.js";
 import type { OCPPServerClient } from "../../server/server-client.js";
-import type { CallOptions, CloseOptions } from "../../types/calls.js";
-import type { CheckedAction } from "../../types/exact-keys.js";
-import type {
-  SendsToClientByArgs,
-  SendToClientArgs,
-} from "../../types/handlers.js";
-import type { JsonObject } from "../../types/json.js";
-import type {
-  AnyOCPPProtocol,
-  OCPPProtocol,
-  RequestOf,
-  UncheckedAction,
-} from "../../types/protocol.js";
+import type { CloseOptions } from "../../types/calls.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import type { OCPPServerStats } from "../../types/server.js";
 import { matchesPrefix } from "../base/utils.js";
 import { OCPP_SERVER_INSTANCE, OCPP_SERVER_OPTIONS } from "./constants.js";
 import type { OcppModuleOptions } from "./interfaces.js";
 
 @Injectable()
-export class OcppService implements OnModuleInit, OnModuleDestroy {
+/**
+ * The OCPP server, injected. Type it with your server's protocols, such as
+ * `OcppService<"ocpp1.6">`, and `sendToClient` takes those protocols'
+ * actions only (FW1). Dependency injection cannot check that the module's
+ * server has them; the default is every protocol.
+ */
+export class OcppService<P extends AnyOCPPProtocol = AnyOCPPProtocol>
+  implements OnModuleInit, OnModuleDestroy
+{
   private attachedHttpServer?: HttpServer | undefined;
   private readonly gatewayPatterns = new Set<string | RegExp>();
   private acceptAllUpgrades = false;
@@ -44,14 +37,22 @@ export class OcppService implements OnModuleInit, OnModuleDestroy {
   ) => this.handleUpgrade(req, socket, head);
 
   constructor(
-    @Inject(OCPP_SERVER_INSTANCE) private readonly ocppServer: OCPPServer,
+    @Inject(OCPP_SERVER_INSTANCE) private readonly ocppServer: OCPPServer<P>,
     @Optional()
     @Inject(OCPP_SERVER_OPTIONS)
     private readonly options: OcppModuleOptions = {},
     @Optional()
     @Inject(HttpAdapterHost)
     private readonly httpAdapterHost?: HttpAdapterHost,
-  ) {}
+  ) {
+    this.sendToClient = ocppServer.sendToClient.bind(ocppServer);
+    this.safeSendToClient = ocppServer.safeSendToClient.bind(ocppServer);
+  }
+
+  /** As the server's `sendToClient()`, typed for its protocols. */
+  readonly sendToClient: OCPPServer<P>["sendToClient"];
+  /** As the server's `safeSendToClient()`, typed for its protocols. */
+  readonly safeSendToClient: OCPPServer<P>["safeSendToClient"];
 
   onModuleInit() {
     if (this.options.autoAttach === false) return;
@@ -72,11 +73,11 @@ export class OcppService implements OnModuleInit, OnModuleDestroy {
     await this.ocppServer.close();
   }
 
-  get server(): OCPPServer {
+  get server(): OCPPServer<P> {
     return this.ocppServer;
   }
 
-  get clients(): ReadonlySet<OCPPServerClient> {
+  get clients(): ReadonlySet<OCPPServerClient<P>> {
     return this.ocppServer.clients;
   }
 
@@ -84,11 +85,11 @@ export class OcppService implements OnModuleInit, OnModuleDestroy {
     return this.ocppServer.stats();
   }
 
-  getClient(identity: string): OCPPServerClient | undefined {
+  getClient(identity: string): OCPPServerClient<P> | undefined {
     return this.ocppServer.getLocalClient(identity);
   }
 
-  getLocalClient(identity: string): OCPPServerClient | undefined {
+  getLocalClient(identity: string): OCPPServerClient<P> | undefined {
     return this.ocppServer.getLocalClient(identity);
   }
 
@@ -98,99 +99,6 @@ export class OcppService implements OnModuleInit, OnModuleDestroy {
 
   hasClient(identity: string): Promise<boolean> {
     return this.ocppServer.isClientConnected(identity);
-  }
-
-  // The plain server's overloads: known actions of every declared protocol
-  // with exact params, or unchecked(). Kept identical to OCPPServer's
-  // (test/types/framework-bindings.test-d.ts checks).
-  sendToClient<
-    M extends AllMethodNames<OCPPProtocol>,
-    T extends RequestOf<OCPPProtocol, M>,
-  >(
-    identity: string,
-    method: CheckedAction<M, RequestOf<OCPPProtocol, M>, T>,
-    params: T,
-  ): Promise<OCPPResponseType<OCPPProtocol, M> | undefined>;
-  sendToClient<
-    V extends OCPPProtocol,
-    M extends AllMethodNames<V>,
-    T extends RequestOf<V, M>,
-  >(
-    identity: string,
-    version: V,
-    method: CheckedAction<M, RequestOf<V, M>, T>,
-    params: T,
-    options?: CallOptions,
-  ): Promise<OCPPResponseType<V, M> | undefined>;
-  sendToClient<
-    M extends AllMethodNames<OCPPProtocol>,
-    T extends RequestOf<OCPPProtocol, M>,
-  >(
-    identity: string,
-    method: CheckedAction<M, RequestOf<OCPPProtocol, M>, T>,
-    params: T,
-    options: CallOptions,
-  ): Promise<OCPPResponseType<OCPPProtocol, M> | undefined>;
-  sendToClient<TResult = JsonObject>(
-    identity: string,
-    method: UncheckedAction,
-    params?: object,
-    options?: CallOptions,
-  ): Promise<TResult | undefined>;
-  sendToClient<TResult = JsonObject>(
-    identity: string,
-    version: AnyOCPPProtocol,
-    method: UncheckedAction,
-    params?: object,
-    options?: CallOptions,
-  ): Promise<TResult | undefined>;
-  async sendToClient(...args: SendToClientArgs): Promise<unknown> {
-    return (this.ocppServer as SendsToClientByArgs).sendToClient(...args);
-  }
-
-  safeSendToClient<
-    M extends AllMethodNames<OCPPProtocol>,
-    T extends RequestOf<OCPPProtocol, M>,
-  >(
-    identity: string,
-    method: CheckedAction<M, RequestOf<OCPPProtocol, M>, T>,
-    params: T,
-  ): Promise<OCPPResponseType<OCPPProtocol, M> | undefined>;
-  safeSendToClient<
-    V extends OCPPProtocol,
-    M extends AllMethodNames<V>,
-    T extends RequestOf<V, M>,
-  >(
-    identity: string,
-    version: V,
-    method: CheckedAction<M, RequestOf<V, M>, T>,
-    params: T,
-    options?: CallOptions,
-  ): Promise<OCPPResponseType<V, M> | undefined>;
-  safeSendToClient<
-    M extends AllMethodNames<OCPPProtocol>,
-    T extends RequestOf<OCPPProtocol, M>,
-  >(
-    identity: string,
-    method: CheckedAction<M, RequestOf<OCPPProtocol, M>, T>,
-    params: T,
-    options: CallOptions,
-  ): Promise<OCPPResponseType<OCPPProtocol, M> | undefined>;
-  safeSendToClient<TResult = JsonObject>(
-    identity: string,
-    method: UncheckedAction,
-    params?: object,
-    options?: CallOptions,
-  ): Promise<TResult | undefined>;
-  safeSendToClient<TResult = JsonObject>(
-    identity: string,
-    version: AnyOCPPProtocol,
-    method: UncheckedAction,
-    params?: object,
-    options?: CallOptions,
-  ): Promise<TResult | undefined>;
-  async safeSendToClient(...args: SendToClientArgs): Promise<unknown> {
-    return (this.ocppServer as SendsToClientByArgs).safeSendToClient(...args);
   }
 
   close(options?: CloseOptions): Promise<void> {

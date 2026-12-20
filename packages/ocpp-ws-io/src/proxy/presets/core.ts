@@ -21,6 +21,8 @@ let txIdCounter = Math.floor((Date.now() - Date.UTC(2020, 0, 1)) / 1000);
 
 /** Session key: the 1.6 ids of transactions started on this connection and not yet stopped. */
 const OPEN_TRANSACTIONS = "openTransactions";
+/** The charger's last answered StopTransaction, kept to recognise its resend. */
+const LAST_STOP = "lastStop";
 
 /**
  * The 2.x connectorId of a 1.6 connector. A 1.6 connector is a 2.x EVSE with
@@ -127,10 +129,24 @@ export const corePreset: Partial<TranslationMap> = {
     },
     "ocpp1.6:StopTransaction": async (params, ctx) => {
       const numericId = params.transactionId;
-      const uuid = await ctx.session.get<string>(
+      const open = await ctx.session.get<string>(
         ctx.identity,
         `txId_int2uuid_${numericId}`,
       );
+      // A charger resends a stop whose answer it lost, after the answer closed
+      // the transaction here. The resend goes out as the same event, with the
+      // same id and seqNo, as a 2.x charger resubmits a TransactionEvent
+      // (MessageAttempts), so the CSMS sees one transaction (testing-3-2 B5).
+      const last = open
+        ? undefined
+        : await ctx.session.get<StopRecord>(ctx.identity, LAST_STOP);
+      const resent =
+        last?.transactionId === numericId &&
+        last.meterStop === params.meterStop &&
+        last.timestamp === params.timestamp
+          ? last
+          : undefined;
+      const uuid = open ?? resent?.uuid;
       // 1.6 leaves the reason out only when it is Local (1.6 §6.48).
       const reason = stopReasons[params.reason ?? "Local"];
 
@@ -140,7 +156,7 @@ export const corePreset: Partial<TranslationMap> = {
           eventType: "Ended",
           timestamp: params.timestamp || new Date().toISOString(),
           triggerReason: reason.trigger,
-          seqNo: uuid ? await nextSeqNo(ctx, numericId) : 0,
+          seqNo: open ? await nextSeqNo(ctx, numericId) : (resent?.seqNo ?? 0),
           transactionInfo: {
             transactionId: uuid || randomUUID(),
             stoppedReason: reason.stopped,
@@ -323,6 +339,23 @@ export const corePreset: Partial<TranslationMap> = {
         // The transaction is over, so its keys go: the session holds only
         // what a reconnecting charger still needs (X6).
         const uuid = ctx.call && transactionIdOf(ctx.call.translated.payload);
+        const stop = ctx.call?.original.payload;
+        const seqNo = ctx.call?.translated.payload.seqNo;
+        if (
+          uuid &&
+          typeof numericId === "number" &&
+          typeof seqNo === "number" &&
+          typeof stop?.meterStop === "number" &&
+          typeof stop.timestamp === "string"
+        ) {
+          await ctx.session.set(ctx.identity, LAST_STOP, {
+            transactionId: numericId,
+            meterStop: stop.meterStop,
+            timestamp: stop.timestamp,
+            uuid,
+            seqNo,
+          } satisfies StopRecord);
+        }
         await ctx.session.delete(ctx.identity, `txId_int2uuid_${numericId}`);
         await ctx.session.delete(ctx.identity, `txId_uuid2int_${uuid}`);
         await ctx.session.delete(ctx.identity, `txSeqNo_${numericId}`);
@@ -452,6 +485,15 @@ type StartRecord = {
   meterStart: number;
   timestamp: string;
   uuid: string;
+};
+
+/** The last answered StopTransaction, and the 2.x event it went out as. */
+type StopRecord = {
+  transactionId: number;
+  meterStop: number;
+  timestamp: string;
+  uuid: string;
+  seqNo: number;
 };
 
 /** The transaction id a TransactionEvent the proxy built carries. */

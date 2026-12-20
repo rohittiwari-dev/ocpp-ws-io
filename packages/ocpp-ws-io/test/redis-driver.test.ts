@@ -3,7 +3,11 @@ import {
   createDriver,
   IoRedisDriver,
   NodeRedisDriver,
+  type RedisLikeClient,
 } from "../src/adapters/redis/helpers.js";
+
+/** A mock with only the commands detection reads, typed as a client. */
+const asClient = <T extends object>(mock: T) => mock as T & RedisLikeClient;
 
 describe("Redis Driver Factory", () => {
   it("should detect Node Redis v4 client", () => {
@@ -15,7 +19,7 @@ describe("Redis Driver Factory", () => {
       disconnect: vi.fn(),
     };
 
-    const driver = createDriver(mockNodeRedis, mockNodeRedis);
+    const driver = createDriver(asClient(mockNodeRedis), asClient(mockNodeRedis));
     expect(driver).toBeInstanceOf(NodeRedisDriver);
   });
 
@@ -29,7 +33,7 @@ describe("Redis Driver Factory", () => {
       quit: vi.fn(),
     };
 
-    const driver = createDriver(mockIoRedis, mockIoRedis);
+    const driver = createDriver(asClient(mockIoRedis), asClient(mockIoRedis));
     expect(driver).toBeInstanceOf(IoRedisDriver);
   });
 

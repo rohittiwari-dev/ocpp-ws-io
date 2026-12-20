@@ -14,6 +14,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import { RedisAdapter } from "../src/adapters/redis/index.js";
 import {
   createDriver,
+  type NodeRedisClient,
   type RedisPubSubDriver,
   type StreamEntry,
 } from "../src/adapters/redis/helpers.js";
@@ -1001,7 +1002,7 @@ describe("H2: each driver reads where a stream ends", () => {
       unsubscribe: vi.fn(),
       disconnect: vi.fn(),
       xRevRange,
-    };
+    } as Partial<NodeRedisClient> as NodeRedisClient; // only the commands this test reaches
     const driver = createDriver(client, client);
     expect(await driver.xlastId?.("h2:s")).toBe("7-0");
     expect(await driver.xlastId?.("h2:empty")).toBeNull();
@@ -1951,7 +1952,14 @@ describe("M1-M4: an adapter that breaks its contract cannot crash or freeze the 
       status: "fulfilled",
       value: { remotePublished: false },
     });
-    expect(outcomes[1]).toMatchObject({ status: "rejected", reason: { name: "TimeoutError" } });
+    // broadcastBatch() reports the hung publish per identity (testing-3-2 B4).
+    expect(outcomes[1]).toMatchObject({
+      status: "fulfilled",
+      value: {
+        published: [],
+        failed: [{ identity: "CP-ELSEWHERE", error: expect.stringContaining("did not settle") }],
+      },
+    });
     expect(outcomes[2]).toMatchObject({ status: "rejected", reason: { name: "TimeoutError" } });
   });
 

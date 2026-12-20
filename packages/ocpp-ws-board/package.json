@@ -1,6 +1,6 @@
 {
   "name": "ocpp-ws-board",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "description": "Monitoring UI and backend integration for ocpp-ws-io. Type-safe TypeScript toolkit for EV charging, CSMS backends, Redis scaling, and protocol validation.",
   "repository": {
     "type": "git",
@@ -65,10 +65,11 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.external.json",
     "test": "npm run build:ui && npm run build:server && tsc --noEmit -p tsconfig.test.json && node --test test/*.test.mjs",
-    "test:browser": "node test/browser-check.mjs"
+    "test:browser": "node test/browser-check.mjs",
+    "icons": "node scripts/generate-icons.mjs"
   },
   "peerDependencies": {
-    "ocpp-ws-io": "^3.0.0 || ^3.1.0-beta.0"
+    "ocpp-ws-io": "^3.2.1"
   },
   "peerDependenciesMeta": {
     "ocpp-ws-io": {
@@ -82,7 +83,6 @@
     "@babel/core": "^8.1.8",
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/nunito-sans": "^5.3.1",
-    "@fontsource-variable/raleway": "^5.3.1",
     "@rolldown/plugin-babel": "^0.3.2",
     "@tabler/icons-react": "^3.59.0",
     "@tailwindcss/vite": "^4.3.5",

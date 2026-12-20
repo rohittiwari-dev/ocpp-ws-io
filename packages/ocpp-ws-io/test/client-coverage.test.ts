@@ -53,7 +53,7 @@ class TestClient extends OCPPClient {
   }
   // @ts-ignore
   public validateOutbound(m: string, p: any, s: any) {
-    return (this as any)._validateOutbound(m, p, s);
+    return (this as any)._validateOutbound({ messageId: "m1", method: m, params: p, kind: s });
   }
   public setProtocol(p: string) {
     this._protocol = p;
@@ -153,6 +153,7 @@ describe("OCPPClient Coverage", () => {
     const c = new TestClient({
       identity: "test",
       endpoint: "ws://test",
+      protocols: ["ocpp1.6"],
       strictMode: true,
     });
     c.setProtocol("ocpp1.6");

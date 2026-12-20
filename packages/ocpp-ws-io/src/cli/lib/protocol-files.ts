@@ -4,6 +4,7 @@ import {
   generateVersionFile,
   type MethodSchemas,
   type SchemaEntry,
+  typeIdentifier,
   type VersionConfig,
 } from "../../codegen/generator.js";
 
@@ -37,8 +38,10 @@ export function generateProtocolFiles(
     .replace(/[^a-zA-Z0-9]/g, "_")
     .replace(/^_+|_+$/g, "")
     .replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
-  const typeName = safeName.charAt(0).toUpperCase() + safeName.slice(1);
-  const valueName = safeName.charAt(0).toLowerCase() + safeName.slice(1);
+  // A protocol name that starts with a digit gets `_` in front of it.
+  const identifier = typeIdentifier(safeName);
+  const typeName = identifier.charAt(0).toUpperCase() + identifier.slice(1);
+  const valueName = identifier.charAt(0).toLowerCase() + identifier.slice(1);
 
   const version: VersionConfig = {
     key: safeName.toLowerCase(),

@@ -2,7 +2,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { Queue } from "../core/queue.js";
 import type { OCPPPlugin } from "../types/index.js";
 
-type WebhookEvent =
+export type WebhookEvent =
   | "init"
   | "connect"
   | "disconnect"
@@ -29,9 +29,9 @@ export interface WebhookPluginOptions {
    * rate, and set `maxConcurrent` — at any real fleet size this is one HTTP
    * request per Heartbeat and per MeterValues.
    */
-  events?: WebhookEvent[];
+  events?: WebhookEvent[] | undefined;
   /** Custom HTTP headers to include (e.g. Authorization). */
-  headers?: Record<string, string>;
+  headers?: Record<string, string> | undefined;
   /**
    * HMAC-SHA256 secret for signing payloads.
    *
@@ -47,11 +47,11 @@ export interface WebhookPluginOptions {
    * // then compare with timingSafeEqual, and reject a stale timestamp
    * ```
    */
-  secret?: string;
+  secret?: string | undefined;
   /** Fetch timeout in ms (default: 5000). */
-  timeout?: number;
+  timeout?: number | undefined;
   /** Number of retries on failure (default: 1). */
-  retries?: number;
+  retries?: number | undefined;
   /**
    * Maximum webhook requests in flight at once.
    *
@@ -65,7 +65,7 @@ export interface WebhookPluginOptions {
    * Requests beyond the bound queue in memory rather than being dropped, so
    * this trades latency and ordering for delivery, not the reverse.
    */
-  maxConcurrent?: number;
+  maxConcurrent?: number | undefined;
   /**
    * Include the full OCPP message in `"message"` webhooks. (default: false)
    *
@@ -73,7 +73,7 @@ export interface WebhookPluginOptions {
    * `piiRedactorPlugin` covers inbound messages but **not** the responses this
    * server sends, which never enter the middleware chain.
    */
-  includePayload?: boolean;
+  includePayload?: boolean | undefined;
 }
 
 interface WebhookPayload {

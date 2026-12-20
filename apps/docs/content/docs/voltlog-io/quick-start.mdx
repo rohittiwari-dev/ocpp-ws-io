@@ -95,6 +95,46 @@ logger.info("Database connected", { db: "main", latency: 5 });
 logger.error("Connection failed", new Error("Timeout"));
 ```
 
+## Redaction, Alerts and Exchange Logs
+
+`createLogger` builds three middlewares from its options. They run after your own `middleware`, in this order:
+
+| Option | Effect |
+| --- | --- |
+| `redact` | Replaces the listed keys in `meta` and `context` with `[REDACTED]`, at any depth and in any case. Same as `redactionMiddleware({ paths })` |
+| `alerts` | Calls each rule's `onAlert` once its `threshold` is met within `windowMs`. Same as `alertMiddleware(rules)`. Alerts see the redacted entry |
+| `exchangeLog` | Unset or `true` passes every entry. `'only'` passes only OCPP exchange entries (meta with `action` and `messageType`). `false` drops them |
+
+```ts
+import { createLogger, consoleTransport } from "ocpp-ws-io/logger";
+
+const logger = createLogger({
+  redact: ["password", "idToken"],
+  alerts: [
+    {
+      name: "error-spike",
+      when: (entry) => entry.levelName === "ERROR",
+      threshold: 5,
+      windowMs: 60_000,
+      onAlert: (entries) => console.warn(`${entries.length} errors in a minute`),
+    },
+  ],
+  transports: [consoleTransport()],
+});
+
+logger.info("login", { user: "u1", password: "hunter2" });
+// meta reaches the console as { user: "u1", password: "[REDACTED]" }
+```
+
+> [!NOTE]
+> Before voltlog-io 1.0.10, `redact`, `alerts` and `exchangeLog` were accepted but ignored. On older versions, add `redactionMiddleware` and `alertMiddleware` to `middleware` yourself.
+
+Every option accepts `undefined`, which keeps its default. Code such as `level: env.LOG_LEVEL ? "DEBUG" : undefined` compiles under `exactOptionalPropertyTypes`.
+
+### Typed Meta
+
+`createLogger<MyMeta>()` checks the `meta` you pass to each call. A `Logger<MyMeta>` does not fit a plain `Logger` variable. A plain logger accepts middleware that can pass an entry on without your fields. Keep the typed variable, or create the logger without a type argument.
+
 ## Next Steps
 
 - Explore [Middlewares](/docs/voltlog-io/middlewares) to redact secrets or sample logs.

@@ -1,15 +1,16 @@
 import type { Server as HttpServer, IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import type { OCPPServer } from "../../server/server.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import { shouldHandleUpgrade } from "../base/utils.js";
 import { createOcppExpressContext } from "./context.js";
 import type { AttachOcppExpressOptions, OcppExpressBinding } from "./types.js";
 
-export function attachOcppExpress(
+export function attachOcppExpress<P extends AnyOCPPProtocol = AnyOCPPProtocol>(
   httpServer: HttpServer,
-  server: OCPPServer,
+  server: OCPPServer<P>,
   options: AttachOcppExpressOptions = {},
-): OcppExpressBinding {
+): OcppExpressBinding<P> {
   const context = createOcppExpressContext(server);
   let disposed = false;
 

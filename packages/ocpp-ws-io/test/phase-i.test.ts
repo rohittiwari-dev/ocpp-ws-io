@@ -97,10 +97,10 @@ describe("Phase I — Payload Size Limits (maxPayloadBytes)", () => {
     await client.close({ force: true });
   });
 
-  it("should default to 65536 (64KB) when maxPayloadBytes is not set", () => {
+  it("should default to 1048576 (1 MiB) when maxPayloadBytes is not set (R1)", () => {
     server = new OCPPServer();
     // @ts-expect-error — accessing private field for test coverage
-    expect(server._wss.options.maxPayload).toBe(65536);
+    expect(server._wss.options.maxPayload).toBe(1024 * 1024);
   });
 
   it("should use a custom maxPayloadBytes value when provided", () => {

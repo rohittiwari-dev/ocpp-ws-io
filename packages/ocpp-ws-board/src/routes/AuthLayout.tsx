@@ -1,6 +1,7 @@
 import {
   IconActivity,
   IconAlertCircle,
+  IconBell,
   IconChevronRight,
   IconCommand,
   IconHelpCircle,
@@ -17,10 +18,12 @@ import {
   IconShieldCheck,
   IconSun,
   IconTerminal2,
+  IconTopologyStar3,
   IconX,
 } from "@tabler/icons-react";
 import { useCallback, useEffect, useState } from "react";
 import { Navigate, NavLink, Outlet, useLocation } from "react-router-dom";
+import logoUrl from "@/assets/logo.svg";
 import { useTheme } from "@/components/theme-provider";
 import {
   AlertDialog,
@@ -33,20 +36,40 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useResource } from "@/hooks/use-resource";
+import { useWorkspace } from "@/hooks/use-workspace";
 import { useAuth } from "@/lib/auth";
+import { setTimeDisplay } from "@/lib/export";
 import { useSSELatest } from "@/lib/sse";
 import { cn } from "@/lib/utils";
 import type { ConnectionRecord, TelemetrySnapshot } from "@/types";
+import type { AlertsInfo } from "@/types/operations";
 
 const navigation = [
   { to: "/overview", icon: IconLayoutDashboard, label: "Overview" },
   { to: "/connections", icon: IconPlug, label: "Chargers" },
+  { to: "/cluster", icon: IconTopologyStar3, label: "Cluster" },
   { to: "/messages", icon: IconMessage, label: "Messages" },
   { to: "/commands", icon: IconTerminal2, label: "Commands" },
   { to: "/telemetry", icon: IconActivity, label: "Telemetry" },
   { to: "/security", icon: IconShieldCheck, label: "Security" },
+  { to: "/alerts", icon: IconBell, label: "Alerts" },
   { to: "/diagnostics", icon: IconRoute, label: "Diagnostics" },
 ];
+
+const secondaryNavigation = [
+  { to: "/integrations", icon: IconCommand, label: "Integrations" },
+  { to: "/settings", icon: IconSettings, label: "Workspace" },
+];
+
+const routeLabels = [
+  ...navigation,
+  ...secondaryNavigation,
+  { to: "/connection/", label: "Chargers" },
+  { to: "/help", label: "Help & shortcuts" },
+];
+
+const ALERTS_POLL_MS = 30_000;
+const BADGE_MAX = 99;
 
 export default function AuthLayout() {
   const { session, isLoading, logout } = useAuth();
@@ -55,7 +78,13 @@ export default function AuthLayout() {
       <div className="loading-state full-height">Opening your workspace...</div>
     );
   if (!session?.authenticated) return <Navigate to="/login" replace />;
-  return <Workspace user={session.user?.name ?? "Operator"} logout={logout} />;
+  const name = session.user?.name ?? "Operator";
+  return (
+    <Workspace
+      user={session.user?.role === "viewer" ? `${name} (viewer)` : name}
+      logout={logout}
+    />
+  );
 }
 
 function Workspace({
@@ -78,6 +107,14 @@ function Workspace({
   const [showLogoutDialog, setShowLogoutDialog] = useState(false);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const stations = useResource<ConnectionRecord[]>("/connections", 10000);
+  const alerts = useResource<AlertsInfo>("/alerts", ALERTS_POLL_MS);
+  const shared = useWorkspace();
+  const workspace = shared.settings;
+  // Pages read this while they render. They render once the settings are
+  // known, so their first render already uses the workspace time zone.
+  setTimeDisplay(workspace.timeZone);
+  const settled = shared.loaded || shared.error !== "";
+  const openAlerts = alerts.data?.open.length ?? 0;
   const stream = useSSELatest<TelemetrySnapshot>("/telemetry/stream");
 
   const handleConfirmLogout = () => {
@@ -116,8 +153,8 @@ function Workspace({
   }, [toggleCollapsed]);
 
   const active =
-    navigation.find((item) => location.pathname.startsWith(item.to))?.label ??
-    (location.pathname.startsWith("/connection/") ? "Chargers" : "Workspace");
+    routeLabels.find((item) => location.pathname.startsWith(item.to))?.label ??
+    "Workspace";
 
   const closeMenu = () => setMenuOpen(false);
   const isIconRail = collapsed && !menuOpen;
@@ -136,17 +173,10 @@ function Workspace({
         >
           <span
             aria-hidden="true"
-            style={{
-              width: 28,
-              height: 28,
-              display: "inline-block",
-              backgroundImage: "url('/logo.svg')",
-              backgroundPosition: "center",
-              backgroundRepeat: "no-repeat",
-              backgroundSize: "contain",
-            }}
+            className="brand-logo"
+            style={{ backgroundImage: `url("${logoUrl}")` }}
           />
-          OCPP WS IO
+          {workspace.name}
         </NavLink>
         <button
           type="button"
@@ -201,21 +231,16 @@ function Workspace({
             to="/connections"
             className="brand flex items-center gap-2 justify-center"
             onClick={closeMenu}
-            title="OCPP WS IO"
+            title={workspace.name}
           >
             <span
               aria-hidden="true"
-              style={{
-                width: 28,
-                height: 28,
-                display: "inline-block",
-                backgroundImage: "url('/logo.svg')",
-                backgroundPosition: "center",
-                backgroundRepeat: "no-repeat",
-                backgroundSize: "contain",
-              }}
+              className="brand-logo"
+              style={{ backgroundImage: `url("${logoUrl}")` }}
             />
-            {!isIconRail && <span className="brand-text">OCPP WS IO</span>}
+            {!isIconRail && (
+              <span className="brand-text">{workspace.name}</span>
+            )}
           </NavLink>
         </div>
 
@@ -243,6 +268,18 @@ function Workspace({
                 ) : (
                   <span className="count-badge">{stations.data.length}</span>
                 ))}
+              {item.to === "/alerts" &&
+                openAlerts > 0 &&
+                (isIconRail ? (
+                  <span
+                    className="count-dot alert-count"
+                    title={`${openAlerts} open alerts`}
+                  >
+                    {openAlerts > BADGE_MAX ? `${BADGE_MAX}+` : openAlerts}
+                  </span>
+                ) : (
+                  <span className="count-badge alert-count">{openAlerts}</span>
+                ))}
             </NavLink>
           ))}
         </nav>
@@ -251,24 +288,18 @@ function Workspace({
 
         {/* Secondary Links */}
         <nav aria-label="Secondary">
-          <NavLink
-            to="/integrations"
-            onClick={closeMenu}
-            title={isIconRail ? "Integrations" : undefined}
-            className={({ isActive }) => cn("nav-item", isActive && "active")}
-          >
-            <IconCommand size={20} className="nav-icon" />
-            {!isIconRail && <span>Integrations</span>}
-          </NavLink>
-          <NavLink
-            to="/settings"
-            onClick={closeMenu}
-            title={isIconRail ? "Workspace" : undefined}
-            className={({ isActive }) => cn("nav-item", isActive && "active")}
-          >
-            <IconSettings size={20} className="nav-icon" />
-            {!isIconRail && <span>Workspace</span>}
-          </NavLink>
+          {secondaryNavigation.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              onClick={closeMenu}
+              title={isIconRail ? item.label : undefined}
+              className={({ isActive }) => cn("nav-item", isActive && "active")}
+            >
+              <item.icon size={20} className="nav-icon" />
+              {!isIconRail && <span>{item.label}</span>}
+            </NavLink>
+          ))}
           {/* <NavLink
             to="/help"
             onClick={closeMenu}
@@ -422,7 +453,11 @@ function Workspace({
           </span>
         </header>
         <div className="page-content">
-          <Outlet />
+          {settled ? (
+            <Outlet />
+          ) : (
+            <div className="loading-state">Opening your workspace...</div>
+          )}
         </div>
       </main>
 
@@ -445,7 +480,7 @@ function Workspace({
               <div>
                 <AlertDialogTitle>Sign out of workspace?</AlertDialogTitle>
                 <span className="text-xs text-muted-foreground font-mono">
-                  Operator: {user}
+                  Signed in as {user}
                 </span>
               </div>
             </div>
@@ -458,7 +493,7 @@ function Workspace({
 
           {logoutError && (
             <div
-              className="notice text-xs text-rose flex items-center gap-1.5 p-2 rounded-lg bg-rose/10 border border-rose/20"
+              className="notice text-xs text-rose flex items-center gap-1.5 p-2 rounded-lg border"
               role="alert"
             >
               <IconAlertCircle size={14} />

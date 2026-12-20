@@ -217,7 +217,11 @@ ${pc.dim("Benchmark will auto-stop. Press Ctrl+C to abort early.")}
           const ws = new WebSocket(url, [protocol]);
           activeClients.push(ws);
 
-          let heartbeatTimer: NodeJS.Timeout | null = null;
+          // Closed loop (C3): the next Heartbeat goes out when the answer to
+          // the last one arrives, one call outstanding as OCPP-J expects. A
+          // 10 ms timer capped each client at the platform's timer rate
+          // (about 64/s on Windows), so the result measured the timer.
+          let booted = false;
 
           const sendHeartbeat = () => {
             if (ws.readyState !== WebSocket.OPEN || benchDone) return;
@@ -282,29 +286,19 @@ ${pc.dim("Benchmark will auto-stop. Press Ctrl+C to abort early.")}
                   state.received++;
                 }
 
-                // If BootNotification accepted, start heartbeat loop
-                const payload = parsed[2];
-                if (
-                  payload?.status === "Accepted" &&
-                  !heartbeatTimer &&
-                  !benchDone
-                ) {
-                  state.booted++;
-                  // Tight heartbeat loop — send as fast as the server replies
+                if (booted) {
                   sendHeartbeat();
-                  heartbeatTimer = setInterval(() => {
-                    if (benchDone) {
-                      if (heartbeatTimer) clearInterval(heartbeatTimer);
-                      return;
-                    }
-                    sendHeartbeat();
-                  }, 10); // ~100 msg/s per client
+                } else if (parsed[2]?.status === "Accepted") {
+                  booted = true;
+                  state.booted++;
+                  sendHeartbeat();
                 }
               } else if (parsed[0] === 4) {
                 // CallError
                 const msgId = parsed[1] as string;
                 pendingCalls.delete(msgId);
                 state.errors++;
+                if (booted) sendHeartbeat();
               }
             } catch {
               state.errors++;
@@ -319,7 +313,6 @@ ${pc.dim("Benchmark will auto-stop. Press Ctrl+C to abort early.")}
 
           ws.on("close", () => {
             if (state.connected > 0) state.connected--;
-            if (heartbeatTimer) clearInterval(heartbeatTimer);
             clientResolve();
           });
         });

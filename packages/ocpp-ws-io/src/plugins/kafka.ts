@@ -19,7 +19,7 @@ export interface KafkaProducerLike {
   }): Promise<unknown>;
 }
 
-type KafkaEvent =
+export type KafkaEvent =
   | "connect"
   | "disconnect"
   | "message"
@@ -42,32 +42,32 @@ export interface KafkaPluginOptions {
    * If `topicRouting` is true, this is a prefix.
    * @default "ocpp.events"
    */
-  topic?: string;
+  topic?: string | undefined;
 
   /**
    * If true, route events to specific topics instead of all to `topic`.
    * e.g., `ocpp.events.message`, `ocpp.events.security`
    * @default false
    */
-  topicRouting?: boolean;
+  topicRouting?: boolean | undefined;
 
   /**
    * Which events to publish.
    * @default ["connect", "disconnect", "message", "security"]
    */
-  events?: KafkaEvent[];
+  events?: KafkaEvent[] | undefined;
 
   /**
    * Include full message payloads for message events.
    * @default false
    */
-  includePayload?: boolean;
+  includePayload?: boolean | undefined;
 
   /**
    * Optional async worker for non-blocking publishes.
    * Highly recommended for Kafka.
    */
-  worker?: AsyncWorkerPlugin;
+  worker?: AsyncWorkerPlugin | undefined;
 }
 
 /**

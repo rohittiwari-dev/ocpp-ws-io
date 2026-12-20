@@ -10,30 +10,30 @@ export interface AnomalyPluginOptions {
    * within the sliding window before triggering an anomaly.
    * @default 5
    */
-  reconnectThreshold?: number;
+  reconnectThreshold?: number | undefined;
   /**
    * Sliding window duration in milliseconds.
    * @default 60_000 (1 minute)
    */
-  windowMs?: number;
+  windowMs?: number | undefined;
   /**
    * Maximum auth failures from the same IP within the window
    * before triggering a brute-force anomaly.
    * @default 5
    */
-  authFailureThreshold?: number;
+  authFailureThreshold?: number | undefined;
   /**
    * Maximum bad messages from the same identity within the window
    * before triggering a fuzzing anomaly.
    * @default 10
    */
-  badMessageThreshold?: number;
+  badMessageThreshold?: number | undefined;
   /**
    * Maximum evictions for the same identity within the window
    * before triggering an identity-collision anomaly.
    * @default 3
    */
-  evictionThreshold?: number;
+  evictionThreshold?: number | undefined;
 }
 
 /**

@@ -355,7 +355,7 @@ setInterval(() => {
 
 ### Data Protection
 
-- **In-memory only:** No data persisted to disk
+- **In memory by default:** nothing reaches disk unless `store.persist` is set. A snapshot holds charger messages but never sign-in sessions. See [Keep state across restarts](/docs/ocpp-ws-board#keep-state-across-restarts)
 - **Session expiry:** Automatic cleanup of expired sessions
 - **Input validation:** All API inputs sanitized
 - **Rate limiting:** Built-in protection against abuse

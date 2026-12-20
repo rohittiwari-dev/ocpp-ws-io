@@ -3,17 +3,18 @@ import type { Duplex } from "node:stream";
 import type { FastifyPluginAsync, FastifyRequest } from "fastify";
 import fp from "fastify-plugin";
 import type { OCPPServer } from "../../server/server.js";
+import type { AnyOCPPProtocol } from "../../types/protocol.js";
 import { BaseOcppContext } from "../base/context.js";
 import { shouldHandleUpgrade } from "../base/utils.js";
 import type { OcppFastifyContext, OcppFastifyPluginOptions } from "./types.js";
 
-class DefaultOcppFastifyContext
-  extends BaseOcppContext
-  implements OcppFastifyContext {}
+class DefaultOcppFastifyContext<P extends AnyOCPPProtocol>
+  extends BaseOcppContext<P>
+  implements OcppFastifyContext<P> {}
 
-export function createOcppFastifyContext(
-  server: OCPPServer,
-): OcppFastifyContext {
+export function createOcppFastifyContext<
+  P extends AnyOCPPProtocol = AnyOCPPProtocol,
+>(server: OCPPServer<P>): OcppFastifyContext<P> {
   return new DefaultOcppFastifyContext(server);
 }
 

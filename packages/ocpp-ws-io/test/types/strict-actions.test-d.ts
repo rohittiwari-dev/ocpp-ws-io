@@ -94,10 +94,13 @@ export async function versionsMustBeConfigured() {
   mixed.handle("vendor-x", unchecked("Ping"), () => ({}));
   // @ts-expect-error "ocpp16" (a typo) is not one of its protocols
   await mixed.call("ocpp16", unchecked("Ping"), {});
-  // @ts-expect-error an action the types do not know needs unchecked()
+  // OP1: "vendor-x" has no types, so its actions go by name, as in ocpp-rpc.
   await mixed.call("vendor-x", "Ping", {});
-  // @ts-expect-error same for handlers
   mixed.handle("vendor-x", "Ping", () => ({}));
+  // @ts-expect-error "ocpp1.6" has types: an action it does not know needs unchecked()
+  await mixed.call("ocpp1.6", "Ping", {});
+  // @ts-expect-error same for handlers
+  mixed.handle("ocpp1.6", "Ping", () => ({}));
 
   // A client without protocols takes any version name, as before.
   const plain = new OCPPClient({ identity: "CP1", endpoint });

@@ -5,7 +5,7 @@
 export const config = {
   port: Number(process.env.PORT ?? 3000),
   /** The password every charger sends (security profile 1, Basic Auth). */
-  chargerPassword: process.env.CHARGER_PASSWORD ?? "demo-password",
+  chargerPassword: process.env.CHARGER_PASSWORD ?? "",
   /** Bearer token for /health and /metrics. */
   metricsToken: process.env.METRICS_TOKEN ?? "demo-metrics-token",
   /** Token for the board at /board. */

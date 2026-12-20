@@ -19,6 +19,7 @@ import {
   type OCPPSend,
 } from "../types/protocol.js";
 import type { ClientContext, PendingCall } from "./context.js";
+import { outgoingMessageIdError } from "./frames.js";
 
 const { CONNECTING, OPEN, CLOSED } = ConnectionState;
 
@@ -111,7 +112,7 @@ export async function queueCall(
     return await client.middleware.execute(
       {
         type: "outgoing_call",
-        messageId: options.idempotencyKey ?? newMessageId(client),
+        messageId: outgoingMessageId(client, options.idempotencyKey),
         method,
         params,
         options,
@@ -153,7 +154,7 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
     throw new Error(`Cannot send: client is in state ${client.state}`);
   }
 
-  const messageId = newMessageId(client);
+  const messageId = outgoingMessageId(client, undefined);
   const ctx: MiddlewareContext = {
     type: "outgoing_call",
     messageId,
@@ -167,7 +168,12 @@ export async function sendMessage<P extends AnyOCPPProtocol>(
   await client.middleware.execute(ctx, async (c) => {
     const ctxvals = c as Extract<MiddlewareContext, { type: "outgoing_call" }>;
     if (client.options.strictMode && client.protocol) {
-      client.validateOutbound(ctxvals.method, ctxvals.params, "send");
+      client.validateOutbound({
+        messageId: ctxvals.messageId,
+        method: ctxvals.method,
+        params: ctxvals.params,
+        kind: "send",
+      });
     }
 
     const wrapped = wrapOutgoing(ctxvals);
@@ -215,7 +221,7 @@ export async function sendCall(
   params: JsonObject,
   options: CallOptions | NoReplyCallOptions,
 ): Promise<unknown> {
-  const msgId = options.idempotencyKey ?? newMessageId(client);
+  const msgId = outgoingMessageId(client, options.idempotencyKey);
   const timeoutMs = options.timeoutMs ?? client.options.callTimeoutMs;
 
   const ctx: MiddlewareContext = {
@@ -238,7 +244,12 @@ export async function sendCall(
 
     // Strict mode: validate outbound call
     if (client.options.strictMode && client.protocol) {
-      client.validateOutbound(ctxvals.method, ctxvals.params, "req");
+      client.validateOutbound({
+        messageId: ctxvals.messageId,
+        method: ctxvals.method,
+        params: ctxvals.params,
+        kind: "req",
+      });
     }
 
     const wrapped = wrapOutgoing(ctxvals);
@@ -325,6 +336,7 @@ export async function sendCall(
           );
         }, timeoutMs),
         method: ctxvals.method,
+        params: ctxvals.params,
         sentAt: Date.now(),
       };
 
@@ -411,18 +423,49 @@ export function bufferOutbound(
     });
     // Its caller would otherwise wait out the whole timeout for a frame that
     // will never be sent.
-    const pending =
-      droppedId === undefined ? undefined : client.pendingCalls.get(droppedId);
-    if (droppedId !== undefined && pending) {
-      clearTimeout(pending.timeoutHandle);
-      pending.removeAbortListener?.();
-      client.pendingCalls.delete(droppedId);
-      pending.reject(
+    if (droppedId !== undefined) {
+      rejectUnsentCall(
+        client,
+        droppedId,
         new Error("Outbound buffer full — call dropped before it was sent"),
       );
     }
   }
   client.outboundBuffer.push({ data: message, callId });
+}
+
+/**
+ * Empty the outbound buffer on close() and reject the calls in it: none was
+ * sent, so there is no answer to wait for (testing-3-2 B1). Returns how many
+ * callers were told.
+ */
+export function rejectBufferedCalls(client: ClientContext): number {
+  return client.outboundBuffer
+    .splice(0)
+    .filter(
+      ({ callId }) =>
+        callId !== undefined &&
+        rejectUnsentCall(
+          client,
+          callId,
+          new Error("Client closed before the call was sent"),
+        ),
+    ).length;
+}
+
+/** Settle the caller of a call whose frame never left the buffer. */
+function rejectUnsentCall(
+  client: ClientContext,
+  callId: string,
+  error: Error,
+): boolean {
+  const pending = client.pendingCalls.get(callId);
+  if (!pending) return false;
+  clearTimeout(pending.timeoutHandle);
+  pending.removeAbortListener?.();
+  client.pendingCalls.delete(callId);
+  pending.reject(error);
+  return true;
 }
 
 /**
@@ -435,7 +478,21 @@ function unbuffer(client: ClientContext, callId: string): void {
   if (i !== -1) client.outboundBuffer.splice(i, 1);
 }
 
-/** The ID of an outgoing CALL or SEND: idGenerator when set, else a UUID. */
+/**
+ * The ID of an outgoing CALL or SEND: the idempotency key when given, else
+ * one from idGenerator or a UUID. Strict mode refuses one over 36 characters.
+ */
+function outgoingMessageId(
+  client: ClientContext,
+  idempotencyKey: string | undefined,
+): string {
+  const id = idempotencyKey ?? newMessageId(client);
+  const error = outgoingMessageIdError(client, id);
+  if (error) throw new TypeError(error);
+  return id;
+}
+
+/** A new message ID: idGenerator when set, else a UUID. */
 function newMessageId(client: ClientContext): string {
   const generate = client.options.idGenerator;
   if (!generate) return createId();

@@ -30,10 +30,12 @@ import type {
   SessionData,
   StrictModeMethodsFor,
   TypedEventEmitter,
-  UncheckedAction,
   UncheckedHandler,
+  UncheckedName,
+  VersionActionName,
   WithUniqueProtocols,
 } from "../types/index.js";
+import type { FreeActionName, UntypedRequest } from "../types/protocol.js";
 import { EventEmitterBase } from "./emitter-base.js";
 import type { AnyOCPPServerClient, OCPPServerClient } from "./server-client.js";
 
@@ -203,9 +205,10 @@ export class OCPPRouter<
 
   /**
    * @internal Set by OCPPServer when the router is registered, so a route
-   * configured after registration is checked against the server's protocols.
+   * configured after registration is checked against the server's protocols
+   * and strict-mode options.
    */
-  _onConfig?: (protocols: readonly string[] | undefined) => void;
+  _onConfig?: (config: RouterConfig) => void;
 
   /**
    * The handle() calls, applied in order by one `client` listener, so a
@@ -274,7 +277,7 @@ export class OCPPRouter<
   // The same router; only its type narrows to the route's protocols.
   config(options: RouterConfig<P>): object {
     assertUniqueProtocols(options.protocols);
-    this._onConfig?.(options.protocols);
+    this._onConfig?.(options);
     this._routeConfig = options;
     return this;
   }
@@ -366,13 +369,23 @@ export class OCPPRouter<
   ): this;
 
   /**
+   * Register a handler by name where no protocol has types (`protocols: []`,
+   * or only names such as `"vendor-x"`). For an OCPP action, `ctx.params`
+   * offers the request's fields; any JSON object is still accepted.
+   */
+  handle<M extends FreeActionName<P>>(
+    method: M,
+    handler: UncheckedHandler<RouterHandlerContext<UntypedRequest<M>, P>>,
+  ): this;
+
+  /**
    * Binds a handler for an action the types do not check, such as an
    * undeclared vendor action — `handle(unchecked("VendorPing"), handler)`.
    *
    * @throws {Error} AT RUNTIME when a client connects, if a handler for this method is already registered for that client.
    */
   handle(
-    method: UncheckedAction,
+    method: UncheckedName<P>,
     handler: UncheckedHandler<RouterHandlerContext<JsonObject, P>>,
   ): this;
 
@@ -382,9 +395,9 @@ export class OCPPRouter<
    *
    * @throws {Error} AT RUNTIME when a client connects, if a handler for this version and method is already registered for that client.
    */
-  handle(
-    version: P,
-    method: UncheckedAction,
+  handle<V extends P = P>(
+    version: V,
+    method: VersionActionName<P, V>,
     handler: UncheckedHandler<RouterHandlerContext<JsonObject, P>>,
   ): this;
 

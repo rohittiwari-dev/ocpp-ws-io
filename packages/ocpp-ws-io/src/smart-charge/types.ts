@@ -292,7 +292,7 @@ export interface SmartChargingEngineConfig {
    * `1` = single-phase, `2` = split-phase, `3` = three-phase.
    * Used as the default for sessions and for per-phase amperage calculations.
    */
-  phases?: 1 | 2 | 3;
+  phases?: 1 | 2 | 3 | undefined;
 
   /**
    * The allocation strategy. Defaults to "EQUAL_SHARE".
@@ -301,14 +301,14 @@ export interface SmartChargingEngineConfig {
    * Pass one of the built-in `Strategy` names, or a custom `StrategyFn` to
    * implement your own allocation logic.
    */
-  algorithm?: Strategy | StrategyFn;
+  algorithm?: Strategy | StrategyFn | undefined;
 
   /**
    * Percentage of grid capacity to hold in reserve as a safety margin.
    * Prevents the site from running at 100% capacity continuously.
    * @default 5  (5%)
    */
-  safetyMarginPct?: number;
+  safetyMarginPct?: number | undefined;
 
   /**
    * Per-phase (per-leg) voltage used for the amps calculation
@@ -316,12 +316,12 @@ export interface SmartChargingEngineConfig {
    * For US split-phase sites use `voltageV: 120` with `phases: 2`.
    * @default 230  (European standard, also common in India)
    */
-  voltageV?: number;
+  voltageV?: number | undefined;
 
   /**
    * Time-of-Use windows. Only applies when `algorithm === "TIME_OF_USE"`.
    */
-  timeOfUseWindows?: TimeOfUseWindow[];
+  timeOfUseWindows?: TimeOfUseWindow[] | undefined;
 
   /**
    * IANA timezone (e.g. "America/New_York") used to evaluate Time-of-Use peak
@@ -329,7 +329,7 @@ export interface SmartChargingEngineConfig {
    * is in a different timezone than the server running the engine.
    * @example "Europe/Berlin"
    */
-  timeOfUseTimezone?: string;
+  timeOfUseTimezone?: string | undefined;
 
   /**
    * The dispatcher function — the ONLY integration point with your OCPP library.
@@ -347,20 +347,20 @@ export interface SmartChargingEngineConfig {
    *
    * If not provided, `clearDispatch()` / `autoClearOnRemove` are no-ops.
    */
-  clearDispatcher?: ClearProfileDispatcher;
+  clearDispatcher?: ClearProfileDispatcher | undefined;
 
   /**
    * If `true` AND `clearDispatcher` is provided, automatically calls
    * `ClearChargingProfile` on the charger when `removeSession()` is called.
    * @default false
    */
-  autoClearOnRemove?: boolean;
+  autoClearOnRemove?: boolean | undefined;
 
   /**
    * Enable verbose console debug logging.
    * @default false
    */
-  debug?: boolean;
+  debug?: boolean | undefined;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

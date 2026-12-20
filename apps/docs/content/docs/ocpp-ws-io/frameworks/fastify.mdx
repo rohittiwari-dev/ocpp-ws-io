@@ -63,6 +63,8 @@ start();
 
 The `ocppFastifyPlugin` plugin uses Fastify's decorator API. We use TypeScript module augmentation so that `req.ocpp` is fully typed across your entire Fastify application without needing to cast types.
 
+That declaration is the same for every app, so `req.ocpp` accepts the actions of every OCPP version. To keep your server's protocols, create the context yourself: `createOcppFastifyContext(ocppServer)` on a server with `protocols: ["ocpp1.6"]` returns a context whose `sendToClient` accepts only 1.6 actions and payloads.
+
 ## Handling Upgrades Manually
 
 If you prefer not to use the automated plugin (for example, if you want to handle the `upgrade` event yourself), you can still generate the context manually:

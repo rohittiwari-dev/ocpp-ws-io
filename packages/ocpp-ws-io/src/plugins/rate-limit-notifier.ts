@@ -1,5 +1,9 @@
 import { LRUMap } from "../core/lru-map.js";
-import type { OCPPPlugin, SecurityEvent } from "../types/index.js";
+import type {
+  OCPPPlugin,
+  PluginLogger,
+  SecurityEvent,
+} from "../types/index.js";
 
 /**
  * Destination for rate-limit alerts.
@@ -50,39 +54,36 @@ export interface RateLimitNotifierOptions {
    * Prevents alert storms.
    * @default 60000 (1 minute)
    */
-  cooldownMs?: number;
+  cooldownMs?: number | undefined;
 
   /**
    * Number of rate-limit events before an alert is sent.
    * @default 1
    */
-  threshold?: number;
+  threshold?: number | undefined;
 
   /**
    * Sliding window in ms to count rate limit events.
    * @default 300000 (5 minutes)
    */
-  windowMs?: number;
+  windowMs?: number | undefined;
 
   /**
    * Maximum number of distinct identities/IPs to track alert state for.
    * Bounds memory under identity/IP churn (LRU eviction of the oldest keys).
    * @default 10000
    */
-  maxTrackedKeys?: number;
+  maxTrackedKeys?: number | undefined;
 
   /**
    * Custom HTTP headers for webhook sink.
    */
-  headers?: Record<string, string>;
+  headers?: Record<string, string> | undefined;
 
   /**
    * Optional logger.
    */
-  logger?: {
-    warn: (...args: unknown[]) => void;
-    error: (...args: unknown[]) => void;
-  };
+  logger?: PluginLogger | undefined;
 }
 
 /**

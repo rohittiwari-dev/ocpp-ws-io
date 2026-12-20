@@ -1,7 +1,7 @@
 {
   "extends": "../../tsconfig.test.json",
   // A consumer that emits declarations: every type the package infers must be nameable.
-  "compilerOptions": { "declaration": true },
+  "compilerOptions": { "declaration": true, "exactOptionalPropertyTypes": true },
   "include": ["."],
-  "exclude": ["browser"]
+  "exclude": ["browser", "esm"]
 }

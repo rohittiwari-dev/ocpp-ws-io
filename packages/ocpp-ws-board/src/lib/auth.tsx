@@ -5,13 +5,8 @@ import {
   useEffect,
   useState,
 } from "react";
+import type { SessionResponse as SessionData } from "@/types";
 import { api } from "./api";
-
-interface SessionData {
-  authenticated: boolean;
-  user?: { id?: string; name: string };
-  authMode?: string;
-}
 
 interface AuthContextType {
   session: SessionData | null;
@@ -70,4 +65,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   return useContext(AuthContext);
+}
+
+/** Whether the signed-in user may send commands and disconnect or remove chargers. */
+export function useCanOperate(): boolean {
+  return useAuth().session?.user?.role === "operator";
 }
