@@ -101,7 +101,7 @@ With `protocols` written out like this, TypeScript knows each action's request a
 | `callTimeoutMs` (30000), `pingIntervalMs` (30000), `deferPingsOnActivity`, `respondWithDetailedErrors`, `callConcurrency` (1) | Same names and defaults |
 | `strictMode`, `strictModeValidators` | Same. `createValidator(subprotocol, schemas)` takes the same arguments |
 | `maxBadMessages` (`Infinity`) | Same name. The default is **50** |
-| `wssOptions` | Same name. It doesn't take the options the server sets itself; those are dropped with a logged warning. The frame size limit is `maxPayloadBytes` (default 64 KB), and compression is `compression` |
+| `wssOptions` | Same name. It doesn't take the options the server sets itself; those are dropped with a logged warning. The frame size limit is `maxPayloadBytes` (default 1 MiB), and compression is `compression` |
 
 The other options are in the [API reference](/docs/ocpp-ws-io/api-reference).
 
@@ -267,6 +267,7 @@ const boot = await client.call(
 
 | ocpp-rpc | ocpp-ws-io |
 | --- | --- |
+| `on()`, `once()` and `off()` return the server or client, so calls chain | They return it at runtime, but the type is the emitter: `server.on(…).listen()` is TS2339. Call `listen()` separately |
 | `open` `{ response }`; `close` and `disconnect` `{ code, reason }`; `closing` | Same |
 | `connecting` | Same, with `{ url }` |
 | `message` `{ message, outbound }`, where `message` is the text or Buffer | `{ message, direction, ctx }`. `message` is the parsed frame (`[2, id, action, params]`, …), `direction` is `"IN"` or `"OUT"`, and `ctx` has the action, a timestamp, and `latencyMs` on answers |
@@ -288,7 +289,7 @@ What the peer receives:
 | --- | --- | --- |
 | A handler throws an RPC error (`createRPCError(…)`) | Its code, message and details. On 1.6, `FormatViolation` goes out as `FormationViolation`, and `OccurenceConstraintViolation` as `OccurrenceConstraintViolation` | Its code, message and details. On 1.6, `FormatViolation` goes out as `FormationViolation`, as in ocpp-rpc. `OccurenceConstraintViolation` keeps 1.6's spelling, as the 1.6-J errata (§5.1) keep it |
 | A handler throws any other error | `GenericError`, with the error's message | `InternalError`, with the code's standard text. The error itself goes to the `handlerError` event. To send a message, throw `createRPCError("GenericError", message)` |
-| OCPP 1.6, strict mode: a request breaks an occurrence rule, such as a missing field | `OccurrenceConstraintViolation`, with the schema errors as details | `OccurenceConstraintViolation`, as 1.6 Part 4 spells it and the 1.6-J errata (§5.1) keep it, with empty details |
+| OCPP 1.6, strict mode: a request breaks an occurrence rule, such as a missing field | `OccurrenceConstraintViolation`, with the schema errors as details | `OccurenceConstraintViolation`, as 1.6 Part 4 spells it and the 1.6-J errata (§5.1) keep it. Details list the first 10 problems as `{ errors: [{ path, keyword, message }] }`, with `more` counting the rest. The payload is not echoed (ocpp-rpc sends it as `data`) |
 | No handler for the action | `NotImplemented`, "Unable to handle 'X' calls" | `NotImplemented`, `Method "X" not implemented` |
 | OCPP 1.6: the message ID is not a string | `RpcFrameworkError` | `GenericError`. 1.6's error codes have no `RpcFrameworkError` |
 | Strict mode: an action the protocol has no schema for, such as a vendor action | `ProtocolError`, "Schema 'urn:X.req' is missing from subprotocol schema 'ocpp1.6'" | `NotImplemented`, "No schema for X (urn:X.req) in ocpp1.6; strict mode refuses it". OCPP-J defines `NotImplemented` as an action the receiver does not know, and `ProtocolError` as an incomplete payload. See [actions with no schema](/docs/ocpp-ws-io/type-safety#actions-with-no-schema) |
@@ -303,7 +304,7 @@ On the calling side, `call()` rejects with the class of the error received (`RPC
 
 | | ocpp-rpc | ocpp-ws-io | To keep ocpp-rpc's |
 | --- | --- | --- | --- |
-| Largest frame accepted | 100 MiB, the `ws` default | 64 KB. A larger frame closes the connection with 1009 | `maxPayloadBytes` |
+| Largest frame accepted | 100 MiB, the `ws` default | 1 MiB. A larger frame closes the connection with 1009 | `maxPayloadBytes` |
 | Bad messages in a row before the connection closes (1002) | No limit | 50 | `maxBadMessages: Infinity` |
 | A charging station's call timeout | 60 s | 30 s | `callTimeoutMs: 60000` |
 | Longest reconnect wait | 10 s | 30 s | `backoffMax: 10000` |

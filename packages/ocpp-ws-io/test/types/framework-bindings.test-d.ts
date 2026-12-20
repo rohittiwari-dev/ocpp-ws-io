@@ -16,9 +16,9 @@ import type { AcrossVersions } from "../../src/types/protocol.js";
 /**
  * T5d (D13): the framework bindings send as a plain OCPPServer does: known
  * actions of the declared protocols with exact payloads, unchecked() for the
- * rest. The base context (Fastify, Hono) and the NestJS service copy the
- * server's overloads, so each form is checked on them; the Express context
- * takes the server's own method types. Compiled by `typecheck`; never run.
+ * rest. Every context and the NestJS service take the server's own method
+ * types, so each form is checked on them. FW1: a context made from a typed
+ * server keeps its protocols. Compiled by `typecheck`; never run.
  */
 type Reset16 = OCPPResponseType<"ocpp1.6", "Reset"> | undefined;
 type ResetAny = AcrossVersions<

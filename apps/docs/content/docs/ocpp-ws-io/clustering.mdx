@@ -92,7 +92,7 @@ Furthermore, if the Redis connection itself experiences a temporary blackout, th
 
 ### Configuration Options
 
-The clients are ioredis `Redis` instances (v5 or v6) or node-redis clients (v4 or v5) on the default RESP2 protocol. For Redis Cluster, use [`ClusterDriver`](#redis-cluster-mode). `RedisLikeClient` lists the commands the adapter sends, so a client object you build yourself, such as a wrapper or a test double, must have them all: `set`, `get`, `del`, `expire`, `eval`, the stream commands and `pipeline()` (ioredis) or `multi()` (node-redis). `IoRedisClient` and `NodeRedisCommands` name the two shapes.
+The clients are ioredis `Redis` instances (v5 or v6) or node-redis clients (v4 or v5) on the default RESP2 protocol. A node-redis client created with `RESP: 3` is not supported: node-redis 5 returns stream replies such as `XREAD` unparsed under RESP3, and the adapter reads the RESP2 shapes. For Redis Cluster, use [`ClusterDriver`](#redis-cluster-mode). `RedisLikeClient` lists the commands the adapter sends, so a client object you build yourself, such as a wrapper or a test double, must have them all: `set`, `get`, `del`, `expire`, `eval`, the stream commands and `pipeline()` (ioredis) or `multi()` (node-redis). `IoRedisClient` and `NodeRedisCommands` name the two shapes.
 
 | Option               | Type       | Description                                                        |
 | :------------------- | :--------- | :----------------------------------------------------------------- |

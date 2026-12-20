@@ -4,6 +4,7 @@ import { RPCGenericError, RPCInternalError } from "../core/errors.js";
 import { withoutUndefined } from "../core/options.js";
 import { unchecked } from "../core/unchecked.js";
 import { getStandardValidator } from "../core/validation/standard-validators.js";
+import type { TypedEventEmitter } from "../types/events.js";
 import type { OCPPProtocol } from "../types/protocol.js";
 import { callErrorMessage, ProxiedCallError } from "./core/errors.js";
 import type { ISessionStore } from "./core/session.js";
@@ -16,6 +17,7 @@ import {
   type MiddlewareDirection,
   type MiddlewarePhase,
   type OCPPMessage,
+  type ProxyEvents,
   type ProxyMiddleware,
   type ProxyUpstreamCharger,
   type ProxyUpstreamOptions,
@@ -70,7 +72,11 @@ export interface OCPPProtocolProxyOptions {
     | undefined;
 }
 
-export class OCPPProtocolProxy extends EventEmitter {
+/** A thrown value as an Error, for listeners that read `message`. */
+const asError = (err: unknown): Error =>
+  err instanceof Error ? err : new Error(String(err));
+
+export class OCPPProtocolProxy extends (EventEmitter as new () => TypedEventEmitter<ProxyEvents>) {
   private translator: OCPPTranslator;
   private clients: Map<string, OCPPClient> = new Map();
   private sessionStore: ISessionStore;
@@ -128,7 +134,7 @@ export class OCPPProtocolProxy extends EventEmitter {
           currentMsg = result;
         }
       } catch (err) {
-        this.emit("middlewareError", err, currentMsg, context);
+        this.emit("middlewareError", asError(err), currentMsg, context);
       }
     }
     return currentMsg;
@@ -149,8 +155,7 @@ export class OCPPProtocolProxy extends EventEmitter {
     };
     const upstreamFailed = (err: unknown) => {
       if (this.closing) return;
-      const error = err instanceof Error ? err : new Error(String(err));
-      this.emit("upstreamError", error, identity);
+      this.emit("upstreamError", asError(err), identity);
       closeCharger();
     };
 
@@ -320,7 +325,8 @@ export class OCPPProtocolProxy extends EventEmitter {
           );
           this.checkTranslation(reply, sourceProtocol, msg.action, context);
           return reply;
-        } catch (err) {
+        } catch (thrown) {
+          const err = asError(thrown);
           const errMessage: Extract<
             OCPPMessage,
             { type: MessageType.CALLERROR }
@@ -331,7 +337,7 @@ export class OCPPProtocolProxy extends EventEmitter {
               err instanceof RPCGenericError
                 ? err.rpcErrorCode
                 : "InternalError",
-            errorDescription: (err as Error).message,
+            errorDescription: err.message,
             errorDetails: {},
           };
 
@@ -468,7 +474,7 @@ export class OCPPProtocolProxy extends EventEmitter {
           return (postResMsg as ResultMessage).payload;
         }
       } catch (err) {
-        this.emit("translationError", err, downstreamCall, context);
+        this.emit("translationError", asError(err), downstreamCall, context);
         throw err;
       }
       if (chargerError) {
@@ -533,7 +539,7 @@ export class OCPPProtocolProxy extends EventEmitter {
       validator.validate(`urn:${action}.${kind}`, message.payload);
     } catch (err) {
       const error = new RPCInternalError(
-        `Translated ${action} ${kind === "req" ? "call" : "answer"} does not match the ${protocol} schema: ${(err as Error).message}`,
+        `Translated ${action} ${kind === "req" ? "call" : "answer"} does not match the ${protocol} schema: ${asError(err).message}`,
       );
       this.emit("invalidTranslation", error, message, context);
       if (mode === "refuse") throw error;

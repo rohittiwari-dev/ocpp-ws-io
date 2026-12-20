@@ -20,7 +20,7 @@ description: Use when a change in ocpp-ws-io touches authentication, credentials
 | Credentials | Basic Auth parsed per security profile with `requireBasicAuth`. The password is handed over as bytes. The auth callback decides | `src/core/ws-util.ts` (parsing), `src/server/server.ts` `_handleUpgrade` (the check), `src/server/upgrade/auth.ts` (the callback) |
 | Client config | `assertSecurityProfile` refuses profile 2 or 3 without `wss://`, profile 1 or 2 without a password, and profile 3 without a certificate | `src/client/ws-options.ts` |
 | TLS | Profile 3 sets `requestCert`, with `rejectUnauthorized` on by default | `src/server/tls.ts` |
-| Frames | `maxPayloadBytes` (64 KB, closes with 1009). Unparseable frames get a CALLERROR, never a throw. `maxBadMessages` within `badMessageWindowMs`. `rateLimit` per connection | `src/client/inbound.ts`, `src/client/client.ts`, `src/server/server-client.ts`, `src/server/wss-options.ts` |
+| Frames | `maxPayloadBytes` (1 MiB, closes with 1009). Unparseable frames get a CALLERROR, never a throw. `maxBadMessages` within `badMessageWindowMs`. `rateLimit` per connection | `src/client/inbound.ts`, `src/client/client.ts`, `src/server/server-client.ts`, `src/server/wss-options.ts` |
 | Payloads | `strictMode` validates both directions against the OCA schemas with Ajv | `src/core/validation/` |
 | Memory | Bounded outbound buffer, offline queue (`offlineQueueMaxSize`), backpressure queue, LRU maps, swept buckets and sessions | See `resource-leaks` |
 | Visibility | `securityEvent` (such as `AUTH_FAILED`), and the PII redactor plugin | `src/server/server.ts`, `src/plugins/pii-redactor.ts` |

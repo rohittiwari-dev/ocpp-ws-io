@@ -59,6 +59,38 @@ export interface TranslationContext {
   call?: AnsweredCall | undefined;
 }
 
+/**
+ * The events `OCPPProtocolProxy` emits, with the arguments each listener
+ * gets. A value thrown by a mapper or middleware that is not an `Error`
+ * arrives wrapped in one.
+ */
+export interface ProxyEvents {
+  /** A charger connected. Its upstream connection is opening. */
+  connection: [identity: string, sourceProtocol: string];
+  /** A charger's connection closed; its upstream connection is closed too. */
+  disconnect: [identity: string];
+  /** The upstream connection for a charger could not be created or opened. The charger is disconnected. */
+  upstreamError: [error: Error, identity: string];
+  /** A mapper threw. The call it belonged to is answered with a CALLERROR. */
+  translationError: [
+    error: Error,
+    message: OCPPMessage,
+    context: TranslationContext,
+  ];
+  /** A middleware threw. The message goes on as it was. */
+  middlewareError: [
+    error: Error,
+    message: OCPPMessage,
+    context: TranslationContext,
+  ];
+  /** A translated message failed the target version's schema (`validateTranslations`). */
+  invalidTranslation: [
+    error: Error,
+    message: OCPPMessage,
+    context: TranslationContext,
+  ];
+}
+
 /** The call an answer replies to, before and after translation. */
 export interface AnsweredCall {
   /** The call as its sender sent it: `StartTransaction` from a 1.6 charger. */

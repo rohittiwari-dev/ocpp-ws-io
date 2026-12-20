@@ -69,6 +69,8 @@ The middleware utilizes Hono's `ContextVariableMap` via TypeScript module augmen
 
 You don't need to pass generics to your `Hono` constructor!
 
+That declaration is the same for every app, so `c.get('ocpp')` accepts the actions of every OCPP version. To keep your server's protocols, use `createOcppHonoContext(ocppServer)` or the `context` that `attachOcppHonoNode` returns. On a server with `protocols: ["ocpp1.6"]`, their `sendToClient` accepts only 1.6 actions and payloads.
+
 ## Advanced Routing
 
 You can use Hono's router to build REST APIs that interact with your connected charge points:

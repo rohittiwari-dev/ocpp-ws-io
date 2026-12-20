@@ -484,3 +484,51 @@ describe("SM-5b: strict mode refuses to send a message ID over 36 characters", (
     expect(received).toEqual([LONG_ID]);
   });
 });
+
+/** A value the CALLERROR must never echo back. */
+const SECRET = "SECRET-VALUE-7731";
+/** How many issues a CALLERROR lists before it counts the rest. */
+const LISTED_ISSUES = 10;
+/** Extra keys in one Heartbeat: under 30 KB of JSON, one issue each. */
+const MANY_ISSUES = 3000;
+
+describe("SM-4: a schema failure lists each problem in the CALLERROR details", () => {
+  it("names the path, keyword and message, and leaves the payload out", async () => {
+    const { client } = await pair("ocpp1.6", { server: true, client: false }, NOW);
+    const err = await client
+      .call(unchecked("Heartbeat"), { extra: SECRET })
+      .then(() => undefined, (e: Error & { details?: JsonObject }) => e);
+    expect(err).toMatchObject({
+      rpcErrorCode: "OccurenceConstraintViolation",
+      details: {
+        errors: [
+          {
+            path: "/extra",
+            keyword: "additionalProperties",
+            message: "must NOT have additional properties",
+          },
+        ],
+      },
+    });
+    expect(JSON.stringify(err?.details)).not.toContain(SECRET);
+  });
+});
+
+describe("SM-9: a CALLERROR for many schema problems stays small", () => {
+  it("lists the first problems, counts the rest and shortens long field names", async () => {
+    const { client } = await pair("ocpp1.6", { server: true, client: false }, NOW);
+    const params: JsonObject = { ["x".repeat(5000)]: 0 };
+    Array.from({ length: MANY_ISSUES }, (_, i) => {
+      params[`k${i}`] = 0;
+    });
+    const err = await client
+      .call(unchecked("Heartbeat"), params)
+      .then(() => undefined, (e: Error & { details?: JsonObject }) => e);
+    expect(err).toMatchObject({ rpcErrorCode: "OccurenceConstraintViolation" });
+    const errors = err?.details?.errors;
+    expect(Array.isArray(errors) && errors.length).toBe(LISTED_ISSUES);
+    expect(err?.details?.more).toBe(MANY_ISSUES + 1 - LISTED_ISSUES);
+    // The reply is far smaller than the request (about 30 KB).
+    expect(JSON.stringify({ m: err?.message, d: err?.details }).length).toBeLessThan(4096);
+  });
+});

@@ -392,7 +392,8 @@ interface ServerOptionsBase<P extends AnyOCPPProtocol> {
    * Maximum WebSocket payload size in bytes. Messages exceeding this limit
    * are rejected at the transport layer before JSON parsing, preventing OOM
    * from oversized or malicious payloads.
-   * (default: 65536 / 64KB — sufficient for any standard OCPP message)
+   * A frame over it closes the connection with 1009. Default: 1048576 (1 MiB).
+   * OCPP sets no maximum: a 2.0.1 NotifyReport with 200 variables is 87 KB.
    */
   maxPayloadBytes?: number | undefined;
   /**

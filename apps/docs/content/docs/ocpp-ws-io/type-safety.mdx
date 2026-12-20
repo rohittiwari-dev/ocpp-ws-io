@@ -7,7 +7,7 @@ description: How the types follow your configuration — typed calls and handler
 
 The sample backend types every handler this way: [`handlers`](https://github.com/rohittiwari-dev/ocpp-ws-io/tree/main/apps/backend/src/csms/handlers). See [Runnable examples](/docs/ocpp-ws-io/examples) to start it.
 
-**Requirements:** TypeScript 5.4 or later, with `"strict": true` recommended. JavaScript projects work the same, without the checks.
+**Requirements:** TypeScript 5.4 or later, with `"strict": true` recommended. JavaScript projects work the same, without the checks. CI compiles the published types with TypeScript 5.4 on every change. `ocpp-ws-io/hono` with hono 5 needs TypeScript 5.7 or later, because hono 5's own types use the generic `Uint8Array` that 5.7 introduced.
 
 ## Types follow your `protocols`
 
@@ -661,6 +661,8 @@ A protocol without SEND messages needs no `OCPPSendMethodMap` entry. The validat
 
 Strict mode validates every message, both ways, against the JSON schemas. A failure throws an `RPCError` with the OCPP error code and emits `strictValidationFailure`.
 
+The CALLERROR for an incoming message that fails names the problems in `errorDetails` as `{ errors: [{ path, keyword, message }] }`, such as `{ path: "/connectorId", keyword: "type", message: "must be integer" }`. It lists the first 10 problems, and `more` counts the rest. The description names the same problems, cut to 1024 characters. Neither echoes the payload, so the answer stays smaller than the call.
+
 Strict mode is off by default. Set `strictMode: true`, or a list of protocols, to turn it on. It needs `protocols`: the `OCPPClient` and `OCPPServer` constructors and `reconfigure()` throw `strictMode requires protocols to be specified` without them. The browser client has no strict mode.
 
 ```typescript
@@ -779,6 +781,8 @@ await client.call('ocpp1.6', unchecked('VendorPing'), {});
 ```
 
 Prefer declaring the action, as above: an `unchecked()` call is checked neither for its params nor its response.
+
+A handler for an `unchecked()` name must still return an answer: a JSON object, or `NOREPLY` to answer later or never. One that returns nothing, such as `() => { log(ctx) }`, is a type error (TS2769), because OCPP-J answers every CALL with a JSON object and a missing `return` is usually a mistake. Return `{}` for an empty answer.
 
 ### Protocols without types
 

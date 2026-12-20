@@ -107,6 +107,21 @@ export function isISODateTime(value: string): boolean {
   return true;
 }
 
+/** How many schema problems a CALLERROR lists in its details (SM-4, SM-9). */
+const MAX_REPORTED_ISSUES = 10;
+/**
+ * The longest field path a CALLERROR names. A field the schema does not allow
+ * is named by the peer, so its name can be as long as the payload.
+ */
+const MAX_REPORTED_PATH_LENGTH = 120;
+/** The longest CALLERROR description a schema failure gets. */
+const MAX_DESCRIPTION_LENGTH = 1024;
+
+/** `text` cut to `max` characters, ending in "…" when it was cut. */
+function shorten(text: string, max: number): string {
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
 /** A JSON Pointer segment: `~` and `/` escaped as RFC 6901 says. */
 function pointerSegment(key: string): string {
   return key.replaceAll("~", "~0").replaceAll("/", "~1");
@@ -284,8 +299,28 @@ export class Validator<S extends string = string> {
     const isValid = validateFn(params);
     if (!isValid && validateFn.errors && validateFn.errors.length > 0) {
       const primaryError = validateFn.errors[0]!;
-      const description = this._ajv.errorsText(validateFn.errors);
-      throw createRPCError(this._errorCode(primaryError.keyword), description);
+      // ajv reports every error (allErrors), and the peer chose how many: a
+      // 30 KB payload can have thousands. The CALLERROR names the first few
+      // and counts the rest, so it stays smaller than the call it answers.
+      const listed = validateFn.errors.slice(0, MAX_REPORTED_ISSUES);
+      const more = validateFn.errors.length - listed.length;
+      const text = this._ajv.errorsText(listed);
+      const details: JsonObject = {
+        errors: listed.map((error) => ({
+          path: shorten(issuePath(error), MAX_REPORTED_PATH_LENGTH),
+          keyword: error.keyword,
+          message: issueMessage(error),
+        })),
+      };
+      if (more > 0) details.more = more;
+      throw createRPCError(
+        this._errorCode(primaryError.keyword),
+        shorten(
+          more > 0 ? `${text}, and ${more} more` : text,
+          MAX_DESCRIPTION_LENGTH,
+        ),
+        details,
+      );
     }
   }
 
