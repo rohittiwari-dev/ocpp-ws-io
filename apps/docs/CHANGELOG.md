@@ -1,8 +1,10 @@
 # docs
 
-## Unreleased
+## 2.7.1
 
 ### Patch Changes
+
+- **Docs for ocpp-ws-io 3.2.1**: `maxPayloadBytes` defaults to 1 MiB (security, API reference, migration pages, upgrade guide); strict mode CALLERRORs list the schema problems in `errorDetails`; the framework pages say which contexts keep the server's protocols and how to type `OcppService`; the protocol proxy's events are typed as `ProxyEvents`; node-redis needs RESP2; `on()` does not chain to `listen()` in TypeScript; an `unchecked()` handler returns an object or `NOREPLY`; CI checks the published types on TypeScript 5.4.
 
 - **Upgrade guides**: a new [Upgrading to 3.2.1](/docs/ocpp-ws-io/upgrading-to-v3-2-1) page. The 3.0 and 3.1 guides are removed. Their URLs redirect to Upgrading to 3.2, which points 3.0 and 2.x users to the CHANGELOG.
 - **Docs match ocpp-ws-io after the 3.2.0 test report**: the payload limit page says OCPP sets no maximum size and that large device-model reports pass 64 KB; `close()`, `broadcastBatch()`, `send()`, `reconfigure()`, routing, `replayable` and the proxy (resent stops, `translateCallResult()`) describe what the code does.

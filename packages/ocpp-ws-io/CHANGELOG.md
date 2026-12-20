@@ -1,6 +1,6 @@
 # ocpp-ws-io
 
-## Unreleased
+## v3.2.1 - Fixes from the 3.2.0 test report, strict mode as in ocpp-rpc, and types checked on TypeScript 5.4 to 7.0 (2026-12-20)
 
 Fixes from a test report on 3.2.0 (findings B1, B2, B2b, B3, B4, B5, N4, R1, TR1). Two fixes change a documented behaviour: `broadcastBatch()` no longer rejects when the adapter fails, and `maxPayloadBytes` defaults to 1 MiB. [Upgrading to 3.2.1](https://ocpp-ws-io.rohittiwari.me/docs/ocpp-ws-io/upgrading-to-v3-2-1) lists each change that can affect your code, and what to do. Type fixes from a project moving from ocpp-rpc to 3.2.0 (T1, T3, T6) and from checking the published types on TypeScript 5.4 to 7.0 under each module setting (K3, E3, E4), and from a second pass over every type a user can name or pass (M3 to M6, B4, B6). Two type changes can stop code compiling: `sendBatch()` results and `reconfigure({ strictModeMethods })`, both under Changed.
 
