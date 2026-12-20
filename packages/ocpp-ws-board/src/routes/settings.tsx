@@ -143,7 +143,7 @@ export default function SettingsPage() {
     <>
       <PageHeading
         title="Workspace Preferences"
-        description="Visual appearance, operator session status, host runtime environment, and in-memory retention policies."
+        description="Appearance, your session, the server runtime and how long data is kept."
       >
         <Refresh onClick={() => server.refresh()} />
         <Export

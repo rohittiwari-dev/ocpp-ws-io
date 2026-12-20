@@ -122,7 +122,7 @@ export default function IntegrationsPage() {
     <>
       <PageHeading
         title="Subsystems & integrations"
-        description="Inspect core server bindings, cluster adapters, smart charging engines, and protocol proxies."
+        description="The server, cluster adapter, smart charging and protocol proxy this board reads."
       >
         <Refresh
           onClick={() => {

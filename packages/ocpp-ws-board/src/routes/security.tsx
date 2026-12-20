@@ -187,7 +187,7 @@ export default function SecurityPage() {
     <>
       <PageHeading
         title="Security events & audit"
-        description="Monitor authentication, rate limits, protocol violations, and TLS security profile events."
+        description="Failed logins, rate limits, protocol violations and TLS events."
       >
         <Status tone={stats.criticalHigh > 0 ? "rose" : "mint"}>
           <span
@@ -507,7 +507,7 @@ export default function SecurityPage() {
                       <td onClick={(e) => e.stopPropagation()}>
                         <Link
                           to={`/connection/view/${encodeURIComponent(event.identity)}`}
-                          className="font-mono text-xs font-semibold text-foreground hover:underline"
+                          className="font-semibold text-foreground hover:underline"
                         >
                           {event.identity || "Server"}
                         </Link>

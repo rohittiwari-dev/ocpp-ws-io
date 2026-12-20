@@ -23,7 +23,7 @@ export function ConnectionBadge({ status, className }: ConnectionBadgeProps) {
       <span
         className={cn(
           "size-1.5 rounded-full",
-          status === "online" && "bg-emerald-500 animate-pulse",
+          status === "online" && "bg-emerald-500",
           status === "offline" && "bg-muted-foreground/40",
           status === "evicted" && "bg-amber-500",
         )}

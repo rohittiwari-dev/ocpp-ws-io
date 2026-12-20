@@ -3,7 +3,6 @@ import {
   IconDotsVertical,
   IconMessage,
   IconPin,
-  IconPlug,
   IconPower,
   IconRoute,
   IconStar,
@@ -47,13 +46,6 @@ import { clock, time } from "@/lib/export";
 import { CHARGER_COLUMNS } from "@/lib/tabular";
 import { sentenceCase } from "@/lib/utils";
 import type { ConnectionRecord } from "@/types";
-
-const STATUS_OPTIONS: Record<string, string> = {
-  all: "All statuses",
-  online: "Online",
-  offline: "Offline",
-  evicted: "Evicted",
-};
 
 const SORT_OPTIONS: Record<string, string> = {
   newest: "Newest first",
@@ -216,15 +208,66 @@ export default function ConnectionsPage() {
   const attentionCount = (resource.data ?? []).filter(
     (station) => station.errorCount || station.status === "evicted",
   ).length;
-  const recentStations = [...(resource.data ?? [])]
-    .sort((a, b) => b.connectedAt.localeCompare(a.connectedAt))
-    .slice(0, 5);
-  const protocols = ["ocpp1.6", "ocpp2.0.1", "ocpp2.1"];
+  const evictedCount = (resource.data ?? []).filter(
+    (station) => station.status === "evicted",
+  ).length;
+  const pickStatus =
+    (next: string, attention = false) =>
+    () => {
+      const params = new URLSearchParams(query);
+      if (next) params.set("status", next);
+      else params.delete("status");
+      if (attention) params.set("view", "attention");
+      else if (view === "attention") params.delete("view");
+      setQuery(params);
+    };
+  const attentionView = view === "attention";
+  const statusFilters = [
+    {
+      key: "all",
+      label: "All",
+      count: totalCount,
+      active: !status && !attentionView,
+      select: pickStatus(""),
+    },
+    {
+      key: "online",
+      label: "Online",
+      count: onlineCount,
+      active: status === "online" && !attentionView,
+      select: pickStatus("online"),
+    },
+    {
+      key: "offline",
+      label: "Offline",
+      count: offlineCount,
+      active: status === "offline" && !attentionView,
+      select: pickStatus("offline"),
+    },
+    ...(evictedCount > 0 || status === "evicted"
+      ? [
+          {
+            key: "evicted",
+            label: "Evicted",
+            count: evictedCount,
+            active: status === "evicted" && !attentionView,
+            select: pickStatus("evicted"),
+          },
+        ]
+      : []),
+    {
+      key: "attention",
+      label: "Needs attention",
+      count: attentionCount,
+      active: attentionView,
+      select: pickStatus("", true),
+    },
+  ];
   return (
     <>
       <PageHeading
         title={VIEW_TITLES[view] ?? "All chargers"}
-        description="Your charging network, one charger at a time."
+        description={`${onlineCount} of ${totalCount} online. Updated ${resource.updatedAt ? clock(resource.updatedAt) : "\u2014"}.`}
       >
         <div className="segmented min-w-max">
           <Link
@@ -273,160 +316,26 @@ export default function ConnectionsPage() {
           </button>
         </div>
       )}
-      <div className="station-meta-bar">
-        <div className="fleet-summary">
-          <div className="station-stack">
-            {(resource.data ?? []).slice(0, 4).map((station, index) => (
-              <span key={station.identity} className={`avatar pastel-${index}`}>
-                {station.identity.slice(0, 1).toUpperCase()}
-              </span>
-            ))}
-          </div>
-          <span>
-            <strong>{onlineCount}</strong> chargers online
-          </span>
-          <span className="summary-divider" />
-          <span>
-            Updated {resource.updatedAt ? clock(resource.updatedAt) : "\u2014"}
-          </span>
-        </div>
-        {recentStations.length > 0 && (
-          <div
-            className="recent-strip"
-            aria-label="Recently connected chargers"
-          >
-            <span className="recent-label">Recently connected:</span>
-            <div className="recent-chips">
-              {recentStations.map((station) => (
-                <Link
-                  key={station.identity}
-                  to={`/connection/view/${encodeURIComponent(station.identity)}`}
-                  className="recent-chip"
-                  title={`Connected: ${station.identity}`}
-                >
-                  <span
-                    className={`status-dot ${station.status === "online" ? "mint" : ""}`}
-                  />
-                  <span>{station.identity}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
-      </div>
-      <div className="station-filter-strip" aria-label="Charger quick filters">
-        <div className="filter-chip-group">
-          <span className="filter-group-title">Status:</span>
-          <button
-            type="button"
-            className={`filter-chip ${!status && view !== "attention" ? "active" : ""}`}
-            onClick={() => {
-              const next = new URLSearchParams(query);
-              next.delete("status");
-              if (view === "attention") next.delete("view");
-              setQuery(next);
-            }}
-          >
-            <IconPlug size={15} />
-            <span>All</span>
-            <span className="count-badge">{totalCount}</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-chip ${status === "online" ? "active" : ""}`}
-            onClick={() => {
-              const next = new URLSearchParams(query);
-              if (status === "online") next.delete("status");
-              else next.set("status", "online");
-              if (view === "attention") next.delete("view");
-              setQuery(next);
-            }}
-          >
-            <span className="status-dot mint" />
-            <span>Online</span>
-            <span className="count-badge tone-mint">{onlineCount}</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-chip ${status === "offline" ? "active" : ""}`}
-            onClick={() => {
-              const next = new URLSearchParams(query);
-              if (status === "offline") next.delete("status");
-              else next.set("status", "offline");
-              if (view === "attention") next.delete("view");
-              setQuery(next);
-            }}
-          >
-            <span className="status-dot" />
-            <span>Offline</span>
-            <span className="count-badge">{offlineCount}</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-chip ${view === "attention" ? "active" : ""}`}
-            onClick={() => {
-              const next = new URLSearchParams(query);
-              if (view === "attention") next.delete("view");
-              else next.set("view", "attention");
-              next.delete("status");
-              setQuery(next);
-            }}
-          >
-            <span className="status-dot rose" />
-            <span>Needs attention</span>
-            <span className="count-badge tone-rose">{attentionCount}</span>
-          </button>
-        </div>
-        <div className="filter-strip-divider" />
-        <div className="filter-chip-group">
-          <span className="filter-group-title">Protocols:</span>
-          {protocols.map((proto) => {
-            const isSelected = protocol === proto;
-            const count = (resource.data ?? []).filter(
-              (station) => station.protocol === proto,
-            ).length;
-            return (
-              <button
-                key={proto}
-                type="button"
-                className={`filter-chip ${isSelected ? "active" : ""}`}
-                onClick={() => {
-                  const next = new URLSearchParams(query);
-                  if (isSelected) next.delete("protocol");
-                  else next.set("protocol", proto);
-                  setQuery(next);
-                }}
-              >
-                <span>OCPP {proto.replace("ocpp", "")}</span>
-                <span className="count-badge">{count}</span>
-              </button>
-            );
-          })}
-        </div>
-      </div>
       <div className="toolbar">
         <Search
           value={search}
           onChange={setSearch}
           placeholder="Search chargers or IP address..."
         />
-        <Select
-          items={STATUS_OPTIONS}
-          value={status || "all"}
-          onValueChange={(val) =>
-            filter("status", val === "all" ? "" : (val ?? ""))
-          }
-        >
-          <SelectTrigger className="w-36.25" aria-label="Filter status">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            <SelectItem value="online">Online</SelectItem>
-            <SelectItem value="offline">Offline</SelectItem>
-            <SelectItem value="evicted">Evicted</SelectItem>
-          </SelectContent>
-        </Select>
+        <div className="segmented" role="group" aria-label="Filter status">
+          {statusFilters.map((option) => (
+            <button
+              key={option.key}
+              type="button"
+              aria-pressed={option.active}
+              className={option.active ? "active" : ""}
+              onClick={option.select}
+            >
+              {option.label}
+              <span className="segment-count">{option.count}</span>
+            </button>
+          ))}
+        </div>
         <Select
           items={{
             all: "All protocols",
@@ -624,13 +533,15 @@ export default function ConnectionsPage() {
                       </td>
                     )}
                     <td>
-                      <Status
-                        tone={station.securityProfile >= 2 ? "blue" : "yellow"}
+                      <span
+                        className={
+                          station.securityProfile ? "nowrap" : "muted nowrap"
+                        }
                       >
                         {["None", "Basic auth", "TLS + auth", "Mutual TLS"][
                           station.securityProfile
                         ] ?? `Profile ${station.securityProfile}`}
-                      </Status>
+                      </span>
                     </td>
                     <td>
                       <span

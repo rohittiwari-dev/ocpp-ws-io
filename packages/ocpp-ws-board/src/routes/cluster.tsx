@@ -672,7 +672,7 @@ export default function ClusterPage() {
                           <td>
                             <Link
                               to={`/connection/view/${encodeURIComponent(charger.identity)}`}
-                              className="font-mono font-semibold hover:underline"
+                              className="font-semibold hover:underline"
                             >
                               {charger.identity}
                             </Link>

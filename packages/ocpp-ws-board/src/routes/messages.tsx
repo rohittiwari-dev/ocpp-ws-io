@@ -435,7 +435,7 @@ export default function MessagesPage() {
     <>
       <PageHeading
         title="Message traffic"
-        description="Follow every frame. Correlate RPC exchanges. Isolate protocol exceptions."
+        description="Every OCPP frame sent and received, newest first."
       >
         <Status tone={paused ? "yellow" : live.connected ? "mint" : "rose"}>
           <span
@@ -1127,7 +1127,7 @@ export default function MessagesPage() {
                       <td>
                         <Link
                           to={`/connection/view/${encodeURIComponent(msg.identity)}`}
-                          className="font-mono text-xs font-semibold"
+                          className="font-semibold"
                         >
                           {msg.identity}
                         </Link>
@@ -1203,7 +1203,7 @@ export default function MessagesPage() {
                     <IconPlug size={16} />
                     <Link
                       to={`/connection/view/${encodeURIComponent(item.identity)}`}
-                      className="font-mono text-sm font-semibold hover:underline"
+                      className="text-sm font-semibold hover:underline"
                     >
                       {item.identity}
                     </Link>

@@ -144,8 +144,7 @@ export function browserClientEventsAreTyped() {
   b16.on("error", (err: Error) => void err);
   // @ts-expect-error reconnect is emitted with an object
   b16.emit("reconnect", 1);
-  // An event the client does not declare takes any arguments.
-  b16.on("custom", (...args) => {
-    expectTypeOf(args).toEqualTypeOf<unknown[]>();
-  });
+  // BR1: an event the client does not emit is a type error.
+  // @ts-expect-error not a browser client event
+  b16.on("custom", () => {});
 }

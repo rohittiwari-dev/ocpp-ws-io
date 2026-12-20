@@ -255,7 +255,7 @@ export default function DiagnosticsPage() {
     <>
       <PageHeading
         title="Diagnostics & system trace"
-        description="Investigate protocol validation failures, WebSocket network drops, and host runtime lifecycle events."
+        description="Validation failures, dropped connections and server lifecycle events."
       >
         <Status
           tone={system ? "lavender" : errorStats.total > 0 ? "rose" : "mint"}
@@ -776,7 +776,7 @@ export default function DiagnosticsPage() {
                         {row.identity ? (
                           <Link
                             to={`/connection/view/${encodeURIComponent(row.identity)}`}
-                            className="font-mono text-xs font-semibold text-foreground hover:underline"
+                            className="font-semibold text-foreground hover:underline"
                           >
                             {row.identity}
                           </Link>

@@ -276,7 +276,7 @@ export default function HelpPage() {
     <>
       <PageHeading
         title="Help & Shortcuts Center"
-        description="Keyboard shortcuts cheat sheet, operational playbooks, and OCPP protocol specification reference."
+        description="Keyboard shortcuts, playbooks and OCPP references."
       />
 
       {/* ── Section 1: Keyboard Shortcuts Cheat Sheet ─────────────── */}

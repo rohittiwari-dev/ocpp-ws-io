@@ -285,7 +285,7 @@ export default function TelemetryPage() {
     <>
       <PageHeading
         title="Server telemetry & observability"
-        description="Real-time socket throughput, response latencies, memory footprint, and connection health."
+        description="Throughput, response latency, memory and connection health."
       >
         <div className="telemetry-header-actions">
           <Status tone={live.connected ? "mint" : "yellow"}>

@@ -53,7 +53,7 @@ export function StatCard({
                   <span className="size-1.5 rounded-full bg-emerald-500" />
                 )}
                 {trend === "down" && (
-                  <span className="size-1.5 rounded-full bg-destructive animate-pulse" />
+                  <span className="size-1.5 rounded-full bg-destructive" />
                 )}
                 {subtitle}
               </p>

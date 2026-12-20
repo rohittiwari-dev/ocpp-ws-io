@@ -234,6 +234,7 @@ export interface BrowserClientOptions<
 
 // ─── Browser Client Events ──────────────────────────────────────
 
+/** The events `BrowserOCPPClient` emits. Any other event name is a type error. */
 export interface BrowserClientEvents {
   open: [Event];
   close: [{ code: number; reason: string }];
@@ -254,7 +255,6 @@ export interface BrowserClientEvents {
   /** OCPP 2.1: the peer could not process a CALLRESULT this side sent. */
   callResultError: [OCPPCallResultError];
   badMessage: [{ message: string; error: Error }];
-  [key: string]: unknown[];
 }
 
 /**

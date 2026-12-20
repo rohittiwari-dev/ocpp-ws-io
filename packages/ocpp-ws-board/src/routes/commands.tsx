@@ -410,7 +410,7 @@ export default function CommandsPage() {
     <>
       <PageHeading
         title="Command center"
-        description="Compose requests, choose online chargers, and inspect real-time RPC responses."
+        description="Send an OCPP request to an online charger and read its response."
       >
         <Refresh onClick={history.refresh} />
         <ExportRows
@@ -489,10 +489,7 @@ export default function CommandsPage() {
                     <button
                       key={qp.label}
                       type="button"
-                      className={cn(
-                        "preset-chip-btn",
-                        method === qp.method && "active",
-                      )}
+                      className="preset-chip-btn"
                       onClick={() => handleQuickPreset(qp.label)}
                     >
                       <IconSparkles size={13} />

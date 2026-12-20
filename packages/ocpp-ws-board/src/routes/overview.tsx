@@ -86,7 +86,7 @@ export default function OverviewPage() {
     <>
       <PageHeading
         title="Network overview"
-        description="Real-time network operational health, charger fleet status, live traffic, and incident triage."
+        description="Charger status, live traffic and what needs attention."
       >
         <Status tone={allAttention.length === 0 ? "mint" : "yellow"}>
           {allAttention.length === 0
@@ -374,7 +374,7 @@ export default function OverviewPage() {
                   <tr key={station.identity}>
                     <td>
                       <div className="flex flex-col gap-0.5">
-                        <strong className="font-mono text-xs text-foreground">
+                        <strong className="font-semibold text-foreground">
                           {station.identity}
                         </strong>
                         <span className="text-[11px] text-muted-foreground">
@@ -391,7 +391,7 @@ export default function OverviewPage() {
                           station.status === "online"
                             ? "mint"
                             : station.status === "offline"
-                              ? "yellow"
+                              ? "neutral"
                               : "rose"
                         }
                       >

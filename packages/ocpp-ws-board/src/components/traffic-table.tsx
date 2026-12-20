@@ -232,9 +232,7 @@ export function TrafficTable({
                       </small>
                     </td>
                     <td>
-                      <Status
-                        tone={message.direction === "IN" ? "blue" : "lavender"}
-                      >
+                      <span className="direction-label">
                         {message.direction === "IN" ? (
                           <>
                             <IconArrowDownLeft size={13} />
@@ -246,23 +244,17 @@ export function TrafficTable({
                             Sent
                           </>
                         )}
-                      </Status>
+                      </span>
                     </td>
                     <td>
                       <strong>{message.method}</strong>
                     </td>
                     <td>
-                      <Status
-                        tone={
-                          message.type.includes("ERROR")
-                            ? "rose"
-                            : message.type === "CALLRESULT"
-                              ? "mint"
-                              : "neutral"
-                        }
+                      <span
+                        className={`frame-type${message.type.includes("ERROR") ? " is-error" : ""}`}
                       >
                         {message.type}
-                      </Status>
+                      </span>
                     </td>
                     <td className="muted nowrap">
                       {message.latencyMs == null

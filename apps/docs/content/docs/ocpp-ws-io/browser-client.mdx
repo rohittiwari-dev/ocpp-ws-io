@@ -294,6 +294,8 @@ client.removeAllHandlers(); // remove all
 
 ## Events
 
+The client takes only the events below (`BrowserClientEvents`), so a typo such as `client.on('conect', …)` is a type error.
+
 ```typescript
 client.on('open', event => {
 	/* WebSocket connected */
